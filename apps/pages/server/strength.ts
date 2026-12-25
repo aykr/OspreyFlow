@@ -15,8 +15,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -63,13 +63,13 @@ async function ask(conduit: Conduit, call: Call): Promise<Reply | undefined> {
 }
 
 async function open(req: Request, res: Response, settings: Settings): Promise<Conduit | undefined> {
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     draw(res, 503, { kind: "unreadable" });
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     draw(res, 502, { kind: "unreadable" });

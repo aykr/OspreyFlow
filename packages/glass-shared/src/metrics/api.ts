@@ -22,23 +22,4 @@ export interface ComputeMetricAccepted {
   job_id?: string;
 }
 
-export async function fetchComputeMetric(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-  metric: ComputeMetricName,
-  options: { kMin?: number; kMax?: number } = {},
-): Promise<ComputeMetricAccepted> {
-  const response = await fetch(
-    `${apiBaseUrl}/v1/investigations/${investigationId}/compute/${metric}`,
-    {
-      method: "POST",
-      headers: { Authorization: `Bearer ${bearerToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ k_min: options.kMin ?? 4, k_max: options.kMax ?? 30 }),
-    },
-  );
-  if (!response.ok) {
-    throw new Error(`POST .../compute/${metric} failed: ${response.status}`);
-  }
-  return (await response.json()) as ComputeMetricAccepted;
-}
+

@@ -1,0 +1,103 @@
+# Operation Ledger's short guide (docs/demo/operation-ledger.md), one picture a step (adviser 049). Played by
+# `scripts/capture_walkthrough.py --shots docs/walkthrough/shots-operation-ledger.yaml --case <the case's id> --home <the same>
+# --out docs/images/demo/operation-ledger`, on a deployment with Operation Ledger loaded. {case} is "Operation Ledger
+# (synthetic demo)". Each shot's id is its picture's file name. Synthetic data only; the marking strip is in every picture.
+
+viewport: {width: 1440, height: 900}
+callout_colour: "#d4351c"
+personas: [analyst]
+
+chapters:
+  - {n: "1", title: "Operation Ledger: the ten-minute script", parts: [1, 2, 3, 4, 5, 6, 7, 8, 9]}
+
+shots:
+  - id: 01-your-cases
+    step: "1.1"
+    title: 'Your cases'
+    persona: analyst
+    page: /cases
+    actions: []
+    callouts:
+      - {n: 1, target: {role: banner}, words: "The marking strip"}
+      - {n: 2, target: {role: link, name: "Operation Ledger (synthetic demo)"}, words: "The case"}
+    alt: "Your cases. 1: the marking strip. 2: Operation Ledger (synthetic demo)."
+
+  - id: 02-case-opens
+    step: "2.1"
+    title: 'The case opens'
+    persona: analyst
+    page: /cases
+    actions: ["click link Operation Ledger (synthetic demo)"]
+    callouts:
+      - {n: 1, target: {role: main}, words: "The case, opened"}
+    alt: "Operation Ledger, opened. 1: the case."
+
+  - id: 03-the-story
+    step: "3.1"
+    title: 'Open on the story'
+    persona: analyst
+    page: /cases?case={case}&settings=1
+    actions: []
+    callouts:
+      - {n: 1, target: {role: main}, words: "Its purpose and its question"}
+    alt: "Operation Ledger's case settings. 1: what the case is for, and its question."
+
+  - id: 04-the-sketch
+    step: "4.1"
+    title: 'The sketch'
+    persona: analyst
+    page: /cases/boards?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: main}, words: "The sketch of the ring"}
+    alt: "Operation Ledger's sketches. 1: the sketch of the structuring ring."
+
+  - id: 05-drumbeat
+    step: "5.1"
+    title: 'A drumbeat'
+    persona: analyst
+    page: /cases/timeline?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: main}, words: "Deposits just under the reporting line, again and again"}
+    alt: "Operation Ledger's timeline. 1: the deposits, in a drumbeat."
+
+  - id: 06-dossiers
+    step: "6.1"
+    title: 'The dossiers'
+    persona: analyst
+    page: /cases/dossiers?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: main}, words: "The case's dossiers"}
+    alt: "Operation Ledger's dossiers. 1: the case's dossiers."
+
+  - id: 07-who-is-behind
+    step: "7.1"
+    title: 'Who is behind Crescent'
+    persona: analyst
+    page: /cases/dossiers?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Crescent"}, words: "Who is behind Crescent"}
+    alt: "Operation Ledger's dossiers. 1: the dossier on who is behind Crescent."
+
+  - id: 08-reports
+    step: "8.1"
+    title: 'For the board'
+    persona: analyst
+    page: /reports?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: main}, words: "The case's reports"}
+    alt: "Operation Ledger's reports. 1: the case's reports."
+
+  - id: 09-published
+    step: "9.1"
+    title: 'The published dossier'
+    persona: analyst
+    page: /reports/published?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: main}, words: "The published dossier"}
+    alt: "Operation Ledger, Reports › Published. 1: the published dossier."

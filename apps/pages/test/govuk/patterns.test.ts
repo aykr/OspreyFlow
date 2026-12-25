@@ -58,7 +58,7 @@ import type { PatternBuilderState } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { CENSUS, NOT_OFFERED_PATTERN_ACTIONS, OFFERED_PATTERN_ACTIONS } from "../../server/views/patternsWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
@@ -910,7 +910,7 @@ describe("each check is red with one thing changed", () => {
     expect(idProblems(real.replace("</main>", '<p data-item="n-dock"></p></main>'))).not.toEqual([]);
     expect(idProblems(real.replace("</main>", "<p>MatchBuilder</p></main>"))).not.toEqual([]);
     expect(resultProblems(real, nodes, ["n-desk-a"])).toEqual([]);
-    expect(resultProblems(real.replace(/<tr>(?:(?!<tr>)[\s\S])*?Pallet yard phone[\s\S]*?<\/tr>/, ""), nodes, ["n-desk-a"])).not.toEqual([]);
+    expect(resultProblems(real.replace(/<tr\b[^>]*>(?:(?!<tr\b)[\s\S])*?Pallet yard phone[\s\S]*?<\/tr>/, ""), nodes, ["n-desk-a"])).not.toEqual([]);
     expect(resultProblems(real, nodes, [])).not.toEqual([]);
     expect(resultProblems(real.replace(" <strong class=\"govuk-tag\">pinned</strong>", ""), nodes, ["n-desk-a"])).not.toEqual([]);
     expect(structureProblems(real)).toEqual([]);
@@ -1023,7 +1023,7 @@ describe("Show on the graph (028 slice b)", () => {
   it("PQ-SG2: no link under a refused or failed run, a count, a job or nothing found; a result too large for the link is said, not cut", { timeout: 30_000 }, async () => {
     const e = await world();
     expect(showLink((await postAs(e, step("count", b19()))).text)).toBeUndefined();
-    for (const answer of [{ status: 403, body: { detail: { error: "right_required", right: "investigate" } } }, { status: 500, body: { detail: "boom" } }]) {
+    for (const answer of [{ status: 403, body: { detail: { error: "right_required", right: "watch_in_case" } } }, { status: 500, body: { detail: "boom" } }]) {
       const ran = await postAs(await world({ answers_over: { run: answer } }), step("run", b19()));
       expect(showLink(ran.text), String(answer.status)).toBeUndefined();
       // No result of the refused run is drawn (the pinned part's own name is the pattern's, and stays).

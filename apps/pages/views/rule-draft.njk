@@ -185,9 +185,12 @@
 {% elif view.kind == "pattern-draft" %}{% set EW = editorWords %}{% set E = view.editor %}
 <h1>{{ view.title }}</h1>
 {% if view.said %}{% set savedHtml %}<p>{{ view.said.text }}</p><p>{{ words.savedWhereBefore }} <a href="{{ view.said.href }}">{{ words.savedWhereLink }}</a>{{ words.savedWhereAfter }}</p>{% endset %}{{ notification({ kind: "success", title: words.savedTitle, html: savedHtml }) }}
+{% endif %}{% if view.changed %}{% if view.changed.title %}{{ notification({ kind: "success", title: view.changed.title, html: "<p>" ~ (view.changed.text | escape) ~ "</p>" }) }}{% else %}<div role="status">{{ inset({ text: view.changed.text }) }}</div>{% endif %}
 {% endif %}<p>{{ view.matches }}</p>
 {% if view.drawn %}<p>{{ view.drawn }}</p>{% endif %}
-{{ summaryList({ rows: [{ key: EW.severity, value: view.severity }, { key: EW.patternRunsKey, value: EW.patternRuns }] }) }}
+{% set rows = [] %}{% if view.pattern %}{% set rows = (rows.push({ key: "Pattern", value: view.pattern, action: { href: E.changePattern, text: EW.changePatternLead, hidden: EW.changePatternRest } if E.changePattern else none }), rows) %}{% endif %}
+{% set rows = (rows.push({ key: EW.severity, value: view.severity }), rows) %}{% set rows = (rows.push({ key: EW.patternRunsKey, value: EW.patternRuns }), rows) %}{% set rows = (rows.push({ key: EW.lastTestKey, value: view.lastTest }), rows) %}
+{{ summaryList({ rows: rows }) }}
 <p>{{ EW.neverRuns }}</p>
 {% if E.result %}<div role="status">{{ inset({ text: E.result }) }}</div>
 {% endif %}<h2>{{ EW.actionsHeading }}</h2>
@@ -197,6 +200,17 @@
 {% if E.deploy.offered %}{% if E.deploy.said %}<p>{{ E.deploy.said }}</p>{% endif %}<form method="post" action="{{ E.act }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="act" value="deploy">{{ button({ text: EW.deployButton }) }}</form>
 {% else %}<p>{{ E.deploy.said }}</p>
 {% endif %}<p><a href="{{ view.back }}">{{ words.back }}</a></p>
+{% elif view.kind == "pattern-change" %}{% set EW = editorWords %}
+{% if view.errors %}{% set listed = [] %}{% for key, message in view.errors %}{% set listed = (listed.push({ text: message, href: "#" + key }), listed) %}{% endfor %}{{ errorSummary({ title: words.errorTitle, errors: listed }) }}
+{% endif %}<h1>{{ view.title }}</h1>
+<p>{{ EW.changePatternLede }}</p>
+{% if view.patterns.length == 0 %}<p>{{ EW.noPatterns }}</p>
+{% else %}<form method="post" action="{{ view.action }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+{{ group("pattern_id", EW.pattern, view.patterns, EW.changePatternHint) }}
+{{ button({ text: EW.saveDraft }) }}
+</form>
+{% endif %}<p><a href="{{ view.back }}">{{ editorWords.backToDraft }}</a></p>
 {% elif view.kind == "deployed" %}
 {{ notification({ kind: "success", title: view.title, html: "<p>" ~ (view.said | escape) ~ "</p>" }) }}
 <p><a href="{{ view.href }}">{{ editorWords.allRules }}</a></p>

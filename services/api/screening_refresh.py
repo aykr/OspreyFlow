@@ -25,7 +25,7 @@ screening severity. An entry the update left unchanged is not read, and a match 
 not alerted again. A listed party is not itself a customer and is never screened.
 
 **When it runs.** A refresh is started by an administrator (the Lists screen's *Refresh now*,
-`POST /v1/admin/screening-lists/{name}/refresh`), an operator (`python -m
+the Admin route of that name, which left in 0.7.7), an operator (`python -m
 scripts.refresh_screening_list <name>`), or the list's own schedule (ADR-133 stage (d),
 `list_schedule.py`), run as the person who set it.
 """

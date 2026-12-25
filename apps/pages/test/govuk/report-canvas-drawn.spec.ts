@@ -20,6 +20,7 @@ test.beforeEach(async ({ context }) => {
 });
 
 test("RD1-RD4: the opened report draws bars, data bars, quiet place lines and dark title bars", async ({ page }) => {
+  // The picture goes to the run's own output folder (the machine's temporary folder, never the checkout), not a path on one person's Mac.
   await page.setViewportSize({ width: 1440, height: 900 });
   await withReportCanvas(assets, async (base) => {
     await page.goto(`${base}/session/sign-in`);
@@ -31,6 +32,6 @@ test("RD1-RD4: the opened report draws bars, data bars, quiet place lines and da
     expect((place?.width ?? 0) * (place?.height ?? 0), "the place line is for a screen reader only").toBeLessThanOrEqual(1);
     const bg = await page.locator(".report-block h2").first().evaluate((e) => getComputedStyle(e).backgroundColor);
     expect(bg).toBe("rgb(11, 12, 12)");
-    await page.screenshot({ path: "/private/tmp/claude-502/s/851419096903/scratchpad/qalink/izi_015_report.png" });
+    await page.screenshot({ path: test.info().outputPath("izi_015_report.png") });
   }, "alex", reportsSeed());
 });

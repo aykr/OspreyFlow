@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { LIVE_MODULE_WORDS, LIVE_WORDS } from "../../server/views/liveGraphWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import { startLive } from "../../modules/graph/liveLogic.js";
@@ -33,6 +33,7 @@ import { NOT_FOUND_CASE, byRole, casesConduit } from "./casesConduit.js";
 import type { Case, CasesConduit, Reader, View } from "./casesConduit.js";
 import { RANKED } from "./graphEmptyWalk.js";
 import { closedAddress } from "./pageChecks.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (...parts: string[]): string => readFileSync(join(...parts), "utf8");
@@ -71,7 +72,7 @@ interface World {
 
 async function world(options: { tree?: "govuk"; conduitUrl?: string; views_answer?: { status: number; body: unknown }; rights?: string[]; rights_answer?: { status: number; body: unknown }; most_connected?: Record<string, { node: unknown; degree: number }[]> } = {}): Promise<World> {
   const token = bearer();
-  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? ["investigate"], levels: { [CASE]: "viewer", "c-empty": "author" } };
+  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? [...INVESTIGATE_PARTS], levels: { [CASE]: "viewer", "c-empty": "author" } };
   const conduit = await casesConduit(byRole({ readers: [reader], cases: CASES, views: VIEWS, ...(options.views_answer ? { views_answer: options.views_answer } : {}), ...(options.rights_answer ? { rights_answer: options.rights_answer } : {}), ...(options.most_connected ? { most_connected: options.most_connected } : {}) }));
   conduits.push(conduit);
   const app = createApp({
@@ -225,10 +226,11 @@ describe("the live graph page (scenario GW)", () => {
     expect(calls(w.conduit)).toEqual([`GET /v1/investigations/${CASE}`, "GET /v1/me/rights", `GET /v1/investigations/${CASE}/resolution/threshold`, "POST /v1/analytics/histogram", `GET /v1/investigations/${CASE}/working-set/members`, `GET /v1/investigations/${CASE}/explore/most-connected?limit=5&offset=0`, "GET /v1/investigations", ...FRAME_READS]);
     // Batch 8 (R50 D): the timeline under the canvas reads the case's histogram; this fixture answers none, so nothing more is read.
     const data = JSON.parse(dataBlockOf(res.text)) as Record<string, unknown>;
-    // The R54 fixes' review (N2): and whether the reader holds the right to investigate, which the expansion's routes need.
+    // The R54 fixes' review (N2; S1-P): and whether the reader holds the graph's part, which the expansion's routes ask, and the matches'
+    // part, which Why these are matched asks.
     // FC9 (R94 (2)): and whether the reader may submit data (this reader investigates but does not hold Submit data), which the canvas's Add to a board and Attach evidence… need.
-    expect(Object.keys(data).sort()).toEqual(["case", "investigates", "page", "submits", "words"]);
-    expect(data).toMatchObject({ page: "live-graph", case: CASE, words: LIVE_MODULE_WORDS, investigates: true, submits: false });
+    expect(Object.keys(data).sort()).toEqual(["case", "graphs", "matches", "page", "submits", "words"]);
+    expect(data).toMatchObject({ page: "live-graph", case: CASE, words: LIVE_MODULE_WORDS, graphs: true, matches: true, submits: false });
     const nonce = /'nonce-([^']+)'/.exec(String(res.headers["content-security-policy"]))?.[1];
     expect(res.text).toContain(`<script type="module" src="/assets/pages/live-graph.page-ABCD1234.js" nonce="${nonce}"></script>`);
     // GG2g3 adds the groups worker's address, from the page's own asset list; the region stays hidden until the module shows it.

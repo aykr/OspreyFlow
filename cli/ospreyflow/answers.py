@@ -4,8 +4,6 @@ every question writes — the prompts, or a hand-written file passed to `ospreyf
 the same way. (The guided page that wrote it too went in 0.7.5, R12.)
 
     mode: lite                     # lite | small | enterprise
-    components:
-      dashboards: true             # the report sync (`reporting:`); on by default
     folders:                       # host folders; absolute, or under the home folder with ~
       ingest: ~/OspreyFlow/ingest  # what the Ingest Studio lists (read-only to the Conduit)
       tiles: ~/OspreyFlow/basemap  # where a built basemap lives
@@ -28,6 +26,7 @@ the same way. (The guided page that wrote it too went in 0.7.5, R12.)
       dns_zone: example.org        # optional: the Route 53 / Azure DNS zone to add the record to
       admin_email: ops@example.org # optional: the first administrator's email
       api_cidrs: [203.0.113.0/24]  # enterprise with --cloud: who reaches the cluster's API (05 §3b)
+      operator_cidrs: [203.0.113.7/32]  # small on azure: the public IPv4 the install is run from
     external:                      # written by OpenTofu for the server's first boot: the managed
       postgres: {host: …}          #   services (`05_DEPLOYMENT.md` §3a), copied into osprey.yaml
     cluster:                       # enterprise only (05 §3b)
@@ -81,6 +80,7 @@ from __future__ import annotations
 
 import copy
 import ipaddress
+import re
 import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -131,11 +131,22 @@ DEFAULT_ORGANISATION_LABEL = "Organisation account"
 #: The organisation's client secret: from the installer's environment only (Amendment 33
 #: decision 4).
 ORGANISATION_SECRET_VARIABLE = "OSPREY_ORG_SIGN_IN_SECRET"
+#: `components.dashboards` turned the report sync on until 0.7.7 (item 8.3; D-372, D-380): a saved
+#: file that names it is read and the answer ignored, never refused.
 _SECTIONS = {
     "components": {"dashboards"},
     "folders": {"ingest", "tiles", "backups"},
     "models": {"local_only"},
-    "cloud": {"provider", "region", "domain", "size", "dns_zone", "admin_email", "api_cidrs"},
+    "cloud": {
+        "provider",
+        "region",
+        "domain",
+        "size",
+        "dns_zone",
+        "admin_email",
+        "api_cidrs",
+        "operator_cidrs",
+    },
     "mail": {"host", "port", "from", "starttls", "username"},
     "cluster": {"namespace", "storage_class", "shared_storage_class"},
     "appearance": {"brand", "service_name", "organisation", "phase"},
@@ -249,7 +260,6 @@ def _implementation_party(value: object) -> str | None:
 @dataclass(frozen=True)
 class Answers:
     mode: str
-    dashboards: bool = True
     ingest: Path | None = None
     tiles: Path | None = None
     local_only: bool = True
@@ -265,6 +275,9 @@ class Answers:
     #: The addresses OpenTofu opens the cluster's API to (ADR-114 Amendment 19): an input to the
     #: build, not a setting of the deployment, so never in `osprey.yaml`.
     api_cidrs: tuple[str, ...] = ()
+    #: The operator's own public IPv4 ranges, which the Small Azure template's media account and
+    #: key vault take besides the server's subnet: an input to the build, never in `osprey.yaml`.
+    operator_cidrs: tuple[str, ...] = ()
     #: ADR-138: the starter the answers were pre-filled from, if any (recorded as a comment only).
     starter: starters.Starter | None = None
     #: `appearance.*` as the answers set it (brand, service_name, organisation, phase); empty
@@ -407,6 +420,60 @@ def _api_cidrs(value: object) -> tuple[str, ...]:
                 f"cloud.api_cidrs: {item} is a range shorter than /{MIN_API_PREFIX} "
                 f"(a /{network.prefixlen} holds {network.num_addresses:,} addresses); name the "
                 f"operator's own addresses, each a /{MIN_API_PREFIX} or longer"
+            )
+        kept.append(str(item))
+    return tuple(kept)
+
+
+#: Azure refuses these in a storage account's network rules; the operator's address is public.
+_PRIVATE_IPV4 = tuple(
+    ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
+
+
+def _operator_cidrs(value: object) -> tuple[str, ...]:
+    """The same rules as `deploy/opentofu/small/azure/variables.tf`'s `operator_cidrs`."""
+    key = "cloud.operator_cidrs"
+    if not isinstance(value, list):
+        raise AnswersRefused(f"{key} is a list of addresses, not {value!r}")
+    if not value:
+        raise AnswersRefused(
+            f"{key} names at least one address range the install is run from, such as "
+            "203.0.113.7/32"
+        )
+    kept = []
+    for item in value:
+        try:
+            network = ipaddress.ip_network(str(item), strict=False)
+        except ValueError:
+            raise AnswersRefused(
+                f"{key}: {item!r} is not an address range such as 203.0.113.0/24"
+            ) from None
+        if network.version != 4:
+            raise AnswersRefused(f"{key}: {item} is not IPv4; Azure's network rules take IPv4 only")
+        if "/" not in str(item):
+            raise AnswersRefused(
+                f"{key}: give {item} with its prefix ({item}/32 for the one address)"
+            )
+        if not re.fullmatch(r"[0-9]+", str(item).rsplit("/", 1)[1]):
+            # Python reads a netmask or a host mask here; the template, and Azure, do not.
+            raise AnswersRefused(
+                f"{key}: give {item}'s prefix length as a number, such as 203.0.113.0/24; a "
+                "netmask is refused"
+            )
+        if network.prefixlen == 0:
+            raise AnswersRefused(
+                f"{key}: {item} is the whole internet; name the operator's own addresses"
+            )
+        if network.prefixlen < MIN_API_PREFIX:
+            raise AnswersRefused(
+                f"{key}: {item} is a range shorter than /{MIN_API_PREFIX}; name the operator's "
+                f"own addresses, each a /{MIN_API_PREFIX} or longer"
+            )
+        if any(network.overlaps(private) for private in _PRIVATE_IPV4):
+            raise AnswersRefused(
+                f"{key}: {item} is a private range; give the public address your network reaches "
+                "the internet from"
             )
         kept.append(str(item))
     return tuple(kept)
@@ -753,12 +820,19 @@ def load_answers(
             "not both"
         )
 
-    cloud = {k: str(v) for k, v in sections["cloud"].items() if k != "api_cidrs"}
+    cloud = {
+        k: str(v) for k, v in sections["cloud"].items() if k not in ("api_cidrs", "operator_cidrs")
+    }
     api_cidrs: tuple[str, ...] = ()
     if "api_cidrs" in sections["cloud"]:
         if mode != "enterprise":
             raise AnswersRefused(f"cloud.api_cidrs is for the enterprise mode, not {mode}")
         api_cidrs = _api_cidrs(sections["cloud"]["api_cidrs"])
+    operator_cidrs: tuple[str, ...] = ()
+    if "operator_cidrs" in sections["cloud"]:
+        if mode != "small":
+            raise AnswersRefused(f"cloud.operator_cidrs is for the small mode, not {mode}")
+        operator_cidrs = _operator_cidrs(sections["cloud"]["operator_cidrs"])
     if mode == "lite" and cloud:
         raise AnswersRefused("cloud settings are for the small and enterprise modes, not lite")
     if cloud and cloud.get("provider") not in CLOUDS:
@@ -783,6 +857,12 @@ def load_answers(
             raise AnswersRefused(
                 "server.gpu is for a server of your own; a cloud's server (cloud: or external:) is "
                 "sized without a GPU. Nothing was installed"
+            )
+        if "operator_cidrs" in sections["cloud"]:
+            raise AnswersRefused(
+                "cloud.operator_cidrs opens a cloud server's media account and key vault to the "
+                "operator (Small on Azure, --cloud azure); a server of your own (server:) has "
+                "none, so take it out"
             )
         if raw.get("cloud"):
             raise AnswersRefused(
@@ -852,9 +932,6 @@ def load_answers(
     folders = sections["folders"]
     return Answers(
         mode=str(mode),
-        dashboards=_boolean(
-            "components.dashboards", sections["components"].get("dashboards", True)
-        ),
         ingest=server["ingest"]
         if "ingest" in server
         else _host_path("folders.ingest", folders["ingest"], home)
@@ -874,6 +951,7 @@ def load_answers(
         external=copy.deepcopy(dict(external)),
         cluster=cluster,
         api_cidrs=api_cidrs,
+        operator_cidrs=operator_cidrs,
         starter=starter,
         appearance=appearance,
         demo_accounts=demo_accounts,
@@ -953,8 +1031,8 @@ def osprey_config(answers: Answers, base: Mapping[str, Any]) -> dict[str, Any]:
     storage["ingest"] = str(answers.ingest)
     storage["tiles"] = str(answers.tiles)
     config.setdefault("models", {})["local_only"] = answers.local_only
-    # ADR-156: Superset left the product in 0.7.6; the report sync is all `reporting` holds.
-    config["reporting"] = {"sync": answers.dashboards}
+    # No `reporting:`: Superset left the product in 0.7.6 (ADR-156) and the report sync in 0.7.7
+    # (item 8.3), so a fresh install's `osprey.yaml` names neither.
     if answers.mail:
         config["mail"] = {
             "host": answers.mail.get("host"),

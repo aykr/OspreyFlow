@@ -18,6 +18,7 @@ import { announced } from "../kit/pageRules.js";
 import { request } from "../support/http.js";
 import { bodyConduit, closeBodies, forwardTo } from "./bodyConduit.js";
 import type { Answer, Recording } from "../kit/page.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 afterEach(closeBodies);
@@ -74,7 +75,7 @@ describe("the graph page's ways to its family (F1 look: the query builder and th
   });
 
   it("B2L2: neighbourhood risk is offered only to a holder of trace_ownership; the rest are offered to every reader", async () => {
-    const page = await openPage(GRAPH, { recording: withRights("investigate") });
+    const page = await openPage(GRAPH, { recording: withRights(...INVESTIGATE_PARTS) });
     const hrefs = linksIn(toolsOf(page.html)).map(([, href]) => href);
     expect(hrefs).not.toContain("/cases/risk?case=c-harbour");
     expect(hrefs).toContain("/cases/patterns?case=c-harbour");

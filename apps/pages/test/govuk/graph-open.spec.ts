@@ -125,3 +125,23 @@ test("GO16 at 1440: between the canvas and the timeline there is only what the p
     { snapshots: [fenwickOf(12)], level: "editor", world: ONTOLOGY },
   );
 });
+
+// 0.7.7 item 0.11 (p26; the owner's notes left from 0.7.6): the side column's panel headings (Inspector, Analyse) are 17px, as the prototype's
+// `.panel h2` draws them (the frame had them at 16px), at 1440 and at 1024.
+//  - a side panel's heading not 17px bold -> GO17
+for (const width of [1440, 1024]) {
+  test(`GO17 at ${width}: the side column's panel headings are 17px, as the prototype's`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await withLive(assets, async (server) => {
+      await opened(page, server.base);
+      const seen = await page.evaluate(() =>
+        Array.from(document.querySelectorAll(".panel-frames__side .panel-frames__header .panel-frames__title")).map((h) => ({ text: h.textContent, size: getComputedStyle(h).fontSize, weight: getComputedStyle(h).fontWeight })),
+      );
+      expect(seen.length).toBeGreaterThanOrEqual(2);
+      for (const h of seen) {
+        expect(h.size, h.text ?? "").toBe("17px");
+        expect(Number(h.weight), h.text ?? "").toBeGreaterThanOrEqual(600);
+      }
+    });
+  });
+}

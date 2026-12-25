@@ -67,7 +67,8 @@ const OTHER = { ...ENTRY, action: "set_person_roles", kind: "people_and_roles" }
 async function auditPage(kind: string, rights: string[], entries: unknown[] = [ENTRY]): Promise<{ page: string; asked: Record<string, unknown>[] }> {
   const asked: Record<string, unknown>[] = [];
   const conduit: Conduit = async (call) => {
-    asked.push({ ...(call.query ?? {}) });
+    // Only the log's own read: the rights read for the Ask AI parts is answered with an audit page and so reads no right (W10, W13).
+    if (call.path === "/v1/admin/audit") asked.push({ ...(call.query ?? {}) });
     return { status: 200, json: { entries, total: entries.length, offset: 0, note: null, people: [] }, text: "" };
   };
   const query: Record<string, string> = { section: "audit", ...(kind === "" ? {} : { kind }) };

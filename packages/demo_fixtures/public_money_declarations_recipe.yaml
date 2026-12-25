@@ -1,0 +1,46 @@
+# Public money: each officer's declaration of interest as a Document holding its text, linked from the officer. The
+# declarations are marked OFFICIAL-SENSITIVE, the recipe's own marking (a row's cannot raise one, D-213); the
+# officer, found or made, keeps the marking his own load gave him.
+id: public-money-declarations
+version: 1
+label: "Public money: declarations of interest"
+connector:
+  profile: public-money-generic
+ontology_version: 18
+pack_versions: {fibo: 1}
+
+defaults:
+  legal_basis: Synthetic demonstration data
+  provenance: {state: asserted}
+  handling: {classification: OFFICIAL, handling_code: P, originator: fennmere-counter-fraud, owning_unit: public-money}
+
+
+row_template:
+  entities:
+    - ref: officer
+      pole_class: person
+      type: Person
+      match_on: family_name
+      on_match: reference
+      properties:
+        family_name: {field: officer_family}
+        given_names: {field: officer_given}
+    - ref: declaration
+      pole_class: object
+      type: Document
+      on_match: create
+      properties:
+        title: {field: title}
+        document_kind: {literal: other}
+      content: {kind: document_text, field: declaration_text}
+      handling: {classification: OFFICIAL-SENSITIVE}
+  edges:
+    - type: MENTIONED_IN
+      from: officer
+      to: declaration
+      handling: {classification: OFFICIAL-SENSITIVE}
+
+unmapped_fields:
+  - {field: declared_on, action: ignore, note: "in the declaration's text"}
+  - {field: declared_interest, action: ignore, note: "in the declaration's text"}
+  - {field: companies_named, action: ignore, note: "in the declaration's text"}

@@ -24,7 +24,7 @@ import express from "express";
 
 import { ASSETS_PREFIX } from "../../server/assets.js";
 import { createApp } from "../../server/app.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { buildDrawingModule } from "../../scripts/assets.mjs";
 import { noSessionEvents } from "../support/noSessionEvents.js";
 import { startRangedConduit } from "../support/rangedConduit.js";

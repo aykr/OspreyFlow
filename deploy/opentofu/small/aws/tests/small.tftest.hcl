@@ -144,9 +144,9 @@ run "with_a_zone_the_name_and_its_id_and_bi_names_are_made" {
   }
   assert {
     condition = toset(keys(aws_route53_record.names)) == toset([
-      "osprey.example.org", "id.osprey.example.org", "bi.osprey.example.org",
+      "osprey.example.org", "id.osprey.example.org",
     ])
-    error_message = "the three names the front proxy answers (Amendment 4) each get a record"
+    error_message = "the two names the front proxy answers (Amendment 4; bi. went with Superset, ADR-156) each get a record"
   }
 }
 

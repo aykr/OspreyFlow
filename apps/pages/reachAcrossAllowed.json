@@ -1,0 +1,115 @@
+{
+  "//": "ADR-160 decision 7 (step 1b): the reach-across from one area into another that the walls let stand, each with its reason. A reach-across not named here fails test/kit/reach-across.test.ts (RA7); so does an entry that no longer matches one (stale). Keyed by importer and imported file.",
+  "allowed": [
+    {
+      "importer": "server/account.ts",
+      "imported": "server/views/casesWords.ts",
+      "reason": "The account page reads the cases list's rows (listingsOf) to show the person's cases, as the cases page does."
+    },
+    {
+      "importer": "server/admin/cases.ts",
+      "imported": "server/views/caseSettingsWords.ts",
+      "reason": "Admin's cases page hands a case over by the case settings page's own reader of the author candidates (authorCandidatesOf)."
+    },
+    {
+      "importer": "server/alert.ts",
+      "imported": "server/views/askWords.ts",
+      "reason": "The alert page adds an alert's items to the graph (the add-by-ids call) and says how many are not shown by the Ask page's reader of that reply (notShownOf)."
+    },
+    {
+      "importer": "server/alert.ts",
+      "imported": "server/views/batchWords.ts",
+      "reason": "The alert page adds an alert's items to the graph by the same add-to-graph call as Add by list, and says its cap refusal in the batch words (capOf)."
+    },
+    {
+      "importer": "server/alertMonitoring.ts",
+      "imported": "server/views/casesWords.ts",
+      "reason": "Alert monitoring remembers the case a person last opened by the cases list's own rule for which readers open on reports (opensOnReports, R121)."
+    },
+    {
+      "importer": "server/alertMonitoring.ts",
+      "imported": "server/views/reportsNav.ts",
+      "reason": "Alert monitoring is drawn in the Reports frame and tabs (placesFor, createOffer, RIGHT_HELP); it is a Reports page served from Rules and alerts' code (a question for F4: place it in Reports)."
+    },
+    {
+      "importer": "server/helpAsk.ts",
+      "imported": "server/cases.ts",
+      "reason": "Ask AI outside a case (shell) is Ask's start page scoped to the help guides (ADR-098 Amendment 18): it asks the Conduit through the cases page's ask() read, as Ask does."
+    },
+    {
+      "importer": "server/helpAsk.ts",
+      "imported": "server/views/askPanel.ts",
+      "reason": "Ask AI outside a case draws an answer's turn with Ask's own panel (turnOf), so an answer looks the same in and out of a case."
+    },
+    {
+      "importer": "server/helpAsk.ts",
+      "imported": "server/views/askWords.ts",
+      "reason": "Ask AI outside a case is Ask's start page scoped to the help guides: it reads and refuses an ask in Ask's own words and readers, so the two never differ."
+    },
+    {
+      "importer": "server/home.ts",
+      "imported": "server/views/casesWords.ts",
+      "reason": "Home's 'continue' card opens the last case where the cases list opens it (caseOpenHref, R121)."
+    },
+    {
+      "importer": "server/home.ts",
+      "imported": "server/views/datasetMapDrawing.ts",
+      "reason": "Home's Load data count is the dataset map's own count of types mapped (typesMapped, ruling R18), so the two never differ."
+    },
+    {
+      "importer": "server/liveGraph.ts",
+      "imported": "server/views/alertWords.ts",
+      "reason": "The graph page draws its 'from an alert' panel and link with the alert page's own words (ALERT_PATH, ALERT_WORDS), so the two say the same."
+    },
+    {
+      "importer": "server/published.ts",
+      "imported": "server/dossiers.ts",
+      "reason": "A published report is a dossier: Published offers Withdraw by the dossiers page's own offers() (what the person may change), so both agree on who may."
+    },
+    {
+      "importer": "server/published.ts",
+      "imported": "server/views/dossiersWords.ts",
+      "reason": "A published report is a dossier: Published says status, side words and links in the dossiers words (SIDE_WORDS, dossierOf, dossiersHref)."
+    },
+    {
+      "importer": "server/reportCanvas.ts",
+      "imported": "server/dossiers.ts",
+      "reason": "A report canvas edits a dossier: it asks the dossiers page's own offers() for what the person may change, so both agree on who may."
+    },
+    {
+      "importer": "server/ruleEditor.ts",
+      "imported": "server/views/caseMapWords.ts",
+      "reason": "The rule editor draws a map of where a rule fires on the same basemap the case map uses (basemapOf)."
+    },
+    {
+      "importer": "server/studio.ts",
+      "imported": "server/views/rulesRefusedWords.ts",
+      "reason": "The Studio's refusal for a person who may not edit pipelines says what to do and where to read about rights in Rules and alerts' words (RULES_REFUSED_WORDS.todo, .help)."
+    },
+    {
+      "importer": "server/views/publishedWords.ts",
+      "imported": "server/views/dossiersWords.ts",
+      "reason": "A published report is a dossier: Published says its status in the dossiers' STATUS_WORDS."
+    },
+    {
+      "importer": "server/views/reportsNav.ts",
+      "imported": "server/views/rulesAndAlertsNav.ts",
+      "reason": "Reports and Rules and alerts draw one tree (ADR-152 batch 9 part T): the Reports tabs are leaves of rulesAndAlertsNav.ts's tree (REPORTS_LEAVES, leafHref); both are F4's."
+    },
+    {
+      "importer": "server/views/reviewSubmittedWords.ts",
+      "imported": "server/views/submittedWords.ts",
+      "reason": "Review submitted (Load data) says a record's kind and type in the case's Submitted data words (SUBMITTED_WORDS.kindAndType), so both pages say it alike."
+    },
+    {
+      "importer": "server/views/verifyWords.ts",
+      "imported": "server/views/savedViewWords.ts",
+      "reason": "Verify (Load data) draws the saved view's module links and unnamed-node words (MODULE_WORDS, SAVED_VIEW_WORDS), so a graph shown there reads as it does in the case."
+    },
+    {
+      "importer": "views/alert-monitoring.njk",
+      "imported": "views/reports-parts.njk",
+      "reason": "Alert monitoring is drawn in the Reports frame (reportsFrame macro); see the question about its placement in Reports."
+    }
+  ]
+}

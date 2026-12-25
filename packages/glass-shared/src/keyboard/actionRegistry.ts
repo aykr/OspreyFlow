@@ -539,6 +539,10 @@ export const BOARD_ACTIONS = defineActionRegistry("BOARD_ACTIONS", [
   // its Withdraw page.
   "undo-the-last-arrange-or-add-by-ctrl-z",
   "withdraw-an-own-item-by-the-delete-key",
+  // 0.7.7 W7 (control 5): Show what is linked to it, on the sketch.
+  "show-what-is-linked-to-an-item-by-keyboard",
+  // 0.7.7 W7 (seat 2 030; D-379): Take off this sketch, for an item from the dataset, asked once where links go with it.
+  "take-an-item-off-the-sketch-by-keyboard",
 ] as const);
 
 /** The Ingest Studio's *Analyst promotions* (ADR-143 decision 10; Amendment 2 decision 1; L3.4):
@@ -861,6 +865,8 @@ export const INSPECTOR_ACTIONS = defineActionRegistry("INSPECTOR_ACTIONS", [
   "a-menu-hand-over-opens-its-part",
   // ADR-100 Amendment 7 decision 4.
   "ask-who-shares-contacts-and-add-a-pair-by-keyboard",
+  // 0.7.7 W8 (control 7): an item a model found, confirmed from the Inspector.
+  "confirm-an-item-a-model-found-by-keyboard",
   // ADR-102 decision 4.
   "lower-a-links-handling-with-a-confirmation-by-keyboard",
   // ADR-105 decision 6.
@@ -929,10 +935,9 @@ export const SHELL_ACTIONS = defineActionRegistry("SHELL_ACTIONS", [
   "back-to-the-glass-from-rules-and-monitoring-by-keyboard",
   "open-an-alert-from-home-by-keyboard",
   "open-rules-and-monitoring-from-home-by-keyboard",
-  // ADR-145 Amendment 15 (the owner's ruling, Q2): Build a report beside Reports, a link to Superset in a new tab.
-  "build-a-report-by-keyboard",
   // The owner's ruling of 14 November 2026 (spec 02 §3, `BAR_FOLD_ORDER`): when the bar runs out of room on one line,
-  // a folded view chosen under More views, a folded Build a report followed from it, and a place from the folded places.
+  // a folded view chosen under More views, and a place from the folded places. (Build a report, ADR-145 Amendment 15's
+  // link to Superset, went with Superset in 0.7.6, ADR-156; its entry in 0.7.7, item 8.3.)
   "folded-view-chosen-by-keyboard",
   "folded-place-chosen-by-keyboard",
 ] as const);
@@ -1263,7 +1268,6 @@ export const REPORTS_ACTIONS = defineActionRegistry("REPORTS_ACTIONS", [
 export const ALERT_FIGURES_ACTIONS = defineActionRegistry("ALERT_FIGURES_ACTIONS", [
   "open-the-newest-alert-from-the-alerts-panel-by-keyboard",
   "go-back-to-your-alerts-from-the-figures-by-keyboard",
-  "choose-the-alert-monitoring-board-and-a-superset-board-by-keyboard",
   "filter-the-alert-monitoring-board-by-keyboard",
   "go-back-to-your-alerts-from-the-board-by-keyboard",
   "open-an-alerts-case-figures-from-home-by-keyboard",
@@ -1417,4 +1421,6 @@ export const ANALYSE_ACTIONS = defineActionRegistry("ANALYSE_ACTIONS", [
   "connect-the-chosen-from-the-selection-menu-by-keyboard",
   // FC1 (the owner's R96, the conductor's ruling C-0154): Add them to the case, under a found route with items off the graph.
   "add-a-found-routes-items-to-the-case-by-keyboard",
+  // 0.7.7 W7 (FC5; C-0853): Submit a direct link, under a found route.
+  "submit-a-direct-link-from-a-found-route-by-keyboard",
 ] as const);

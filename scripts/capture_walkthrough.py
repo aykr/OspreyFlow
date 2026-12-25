@@ -46,6 +46,14 @@ PERSONAS = {
     "engineer": ("osprey-demo-engineer", "OSPREY_DEMO_ENGINEER_PASSWORD"),
 }
 
+#: Personas only some packs make (adviser 049, the short demo guides): given to the capture when
+#: the deployment's `deployment.env` holds them, never required. Public money's load makes the
+#: senior analyst.
+OPTIONAL_PERSONAS = {
+    "senior": ("osprey-demo-senior-analyst", "OSPREY_DEMO_SENIOR_ANALYST_PASSWORD"),
+    "reportviewer": ("osprey-demo-report-viewer", "OSPREY_DEMO_REPORT_VIEWER_PASSWORD"),
+}
+
 
 #: The one deployment `--settings` may change: the owner's demo, `sweep` (cowork 013).
 SETTINGS_HOST = "sweep.localhost"
@@ -54,10 +62,11 @@ SETTINGS_HOST = "sweep.localhost"
 def passwords(env_file: Path) -> dict[str, str]:
     """The three personas' passwords from `env_file`, and nothing else of it."""
     wanted = {key for _user, key in PERSONAS.values()}
+    optional = {key for _user, key in OPTIONAL_PERSONAS.values()}
     found: dict[str, str] = {}
     for line in env_file.read_text().splitlines():
         name, sep, value = line.partition("=")
-        if sep and name.strip() in wanted:
+        if sep and name.strip() in wanted | optional:
             found[name.strip()] = value.strip().strip('"').strip("'")
     missing = sorted(wanted - set(found))
     if missing:
@@ -96,6 +105,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--out", type=Path, default=OUT)
     parser.add_argument(
+        "--shots", type=Path, default=SHOTS, help="a shot list (default: Part 1's walkthrough)"
+    )
+    parser.add_argument(
         "--settings",
         action="store_true",
         help="make the demo's settings through its pages (cowork 013), not a capture; sweep only",
@@ -113,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         plan_file = sessions / "plan.json"
         ids = {"case": args.case, "home": args.home, "ds": args.dataset, "empty": args.empty_case}
-        plan_file.write_text(json.dumps(plan(SHOTS, ids)))
+        plan_file.write_text(json.dumps(plan(args.shots, ids)))
         child = dict(os.environ)
         child.update(
             {
@@ -122,7 +134,8 @@ def main(argv: list[str] | None = None) -> int:
                 "OSPREY_CAPTURE_OUT": str(args.out.resolve()),
             }
         )
-        for persona, (user, key) in PERSONAS.items():
+        given = {**PERSONAS, **{p: v for p, v in OPTIONAL_PERSONAS.items() if v[1] in secrets}}
+        for persona, (user, key) in given.items():
             name = persona.upper()
             child[f"OSPREY_CAPTURE_USER_{name}"] = user
             child[f"OSPREY_CAPTURE_PASSWORD_{name}"] = secrets[key]

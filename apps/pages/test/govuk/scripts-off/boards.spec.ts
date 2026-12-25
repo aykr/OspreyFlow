@@ -55,7 +55,7 @@ test.describe("the boards page with scripts switched off", () => {
       await focusThenEnter(page, page.getByRole("link", { name: "Sketches in this case" }));
       await expect(page.getByRole("heading", { level: 2, name: "Sketches in this case", exact: true })).toBeVisible();
       await focusThenEnter(page, page.getByRole("link", { name: "Back to Home" }));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find anyone or anything in your cases");
     });
   });
 
@@ -120,6 +120,32 @@ test.describe("the boards page with scripts switched off", () => {
       await focusThenEnter(page, page.getByRole("button", { name: "Withdraw it" }));
       await expect(page.getByRole("alert")).toContainText("Harbour Lines Ltd withdrawn. It is kept in the audit.");
     }, DRAWS);
+  });
+
+  test("BO12 (ET-S, 0.7.7): a new type is proposed by its GET form and its item's form with no script, each by Enter", async ({ page }) => {
+    await withBoards(assets, async (base) => {
+      await openBoards(page, base, `${QUAY_PATH}&add=item`);
+      await page.getByRole("textbox", { name: "Another type" }).focus();
+      await page.keyboard.type("Drone");
+      await focusThenEnter(page, page.getByRole("button", { name: "Continue" }));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("New Drone");
+      await page.getByRole("group", { name: "What kind of thing is it?" }).getByRole("radio", { name: "Object: a thing, such as a device or a vehicle" }).focus();
+      await page.keyboard.press("Space");
+      await page.getByRole("textbox", { name: "Why is a new type needed?" }).focus();
+      await page.keyboard.type("Seen over the wall twice");
+      await page.getByRole("textbox", { name: "The drone's name" }).focus();
+      await page.keyboard.type("Grey quadcopter");
+      await page.getByRole("combobox", { name: "Handling marking" }).first().focus();
+      await page.keyboard.press("ArrowDown");
+      for (const [part, grade] of [["Source", "B"], ["Intelligence", "2"], ["Handling", "1"]] as const) {
+        await page.getByRole("group", { name: part, exact: true }).getByRole("radio", { name: grade, exact: true }).focus();
+        await page.keyboard.press("Space");
+      }
+      await page.getByRole("textbox", { name: "Source note" }).focus();
+      await page.keyboard.type("Wing officer report");
+      await focusThenEnter(page, page.getByRole("button", { name: "Add to sketch" }));
+      await expect(page.getByRole("alert")).toContainText("Grey quadcopter added to the sketch, with a watch for it.");
+    }, [...DRAWS, "propose_types"]);
   });
 
   test("BO5: Not the same is decided by its link and its form with no script (slice GG4f1, BD68)", async ({ page }) => {
@@ -200,6 +226,22 @@ test.describe("the boards page with scripts switched off", () => {
     }, DRAWS);
   });
 
+  test("BO12: an item from the dataset is taken off the sketch by its row's form, the confirm step saying how many links go, each by Enter, with no script (0.7.7 W7)", async ({ page }) => {
+    await withBoards(assets, async (base) => {
+      await openBoards(page, base, QUAY_PATH);
+      // With no script Show what is linked to it is shown, with its own choice of item; the panel's Take off this sketch waits for a script.
+      await expect(page.locator("#board-expand")).toBeVisible();
+      await expect(page.locator("#board-takeoff")).toBeHidden();
+      await openTables(page);
+      await focusThenEnter(page, page.getByRole("button", { name: "Take off this sketch Evening Tide", exact: true }));
+      await expect(page.getByRole("heading", { level: 1, name: "Take Evening Tide off this sketch?" })).toBeVisible();
+      await expect(page.locator("main")).toContainText("1 link you drew to it on this sketch will be withdrawn with it.");
+      await focusThenEnter(page, page.getByRole("button", { name: "Take it off and withdraw the link", exact: true }));
+      await expect(page.getByRole("alert")).toContainText("Evening Tide is taken off this sketch. 1 link drawn to it was withdrawn with it.");
+      await expect(page.locator(".board-picture__item")).toHaveCount(1);
+    }, DRAWS);
+  });
+
   test("BO10: evidence is attached by its form with no script (FC9)", async ({ page }) => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base, "/cases/boards?case=k-harbour&board=k-quay&evidence=k-mann");
@@ -230,7 +272,8 @@ test.describe("the boards page with scripts switched off", () => {
         expect(await dropFields.evaluateAll((els) => els.every((el) => (el as HTMLElement).offsetParent === null))).toBe(true);
         await page.getByRole("radio", { name: "Hierarchy" }).focus();
         await page.keyboard.press("Space");
-        await page.getByRole("radio", { name: "Tall man" }).focus();
+        // Arrange's own choice of its top item (the panel's Show what is linked to it names the same items: 0.7.7 W7).
+        await page.locator("form.board-arrange").getByRole("radio", { name: "Tall man" }).focus();
         await page.keyboard.press("Space");
         await focusThenEnter(page, page.getByRole("button", { name: "Arrange", exact: true }));
         await expect(page.getByRole("alert")).toContainText("The sketch is arranged: Hierarchy.");

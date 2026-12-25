@@ -19,7 +19,8 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SOURCE_DIRS = ["server", "scripts", "modules", "compute-tier1"];
+// ADR-163 step 1: the area folders' server code (the shell's frame files among them) ships in the image as `server/` does.
+const SOURCE_DIRS = ["server", "areas", "scripts", "modules", "compute-tier1"];
 const SOURCE = /\.(ts|mts|mjs|js)$/;
 
 function sourceFiles(dir: string): string[] {

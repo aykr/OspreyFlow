@@ -30,7 +30,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { closeAll, openPage } from "./page.js";
 import { compare, packFile, readPack, stateOf, structureOf } from "./structural.js";
 import type { Finding, PackState, Structure } from "./structural.js";
-import { trackerFile } from "./trackerFile.js";
+import { legacyPages } from "./trackerFile.js";
 
 afterEach(closeAll);
 
@@ -103,9 +103,8 @@ describe("the structural check finds each fault it is for (rule 15)", () => {
 });
 
 const trackerPrototypes = (): Record<string, string> | null => {
-  const file = trackerFile();
-  if (file === null) return null;
-  return Object.fromEntries([...readFileSync(file, "utf8").matchAll(/^\s*- \{id: ([a-z0-9-]+),.*?\bprototype: ([a-z0-9]+),/gm)].map((m) => [m[1] as string, m[2] as string]));
+  const pages = legacyPages();
+  return pages === null ? null : Object.fromEntries(pages.map((p) => [p.id, p.prototype]));
 };
 const packPath = packFile();
 const prototypes = trackerPrototypes();

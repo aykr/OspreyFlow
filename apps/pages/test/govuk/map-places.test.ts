@@ -3,7 +3,7 @@
  * MP35 to MP47 of `spec/08_ACCEPTANCE_SCENARIOS.md`, written first). MP48 (the keyboard ids) is `keyboard/case-map.spec.ts`'s.
  *
  * The proof is the real service, the real page list and the fixture Conduit (`caseMapConduit.ts`), which refuses as the routes do: the
- * search's `investigate` and its 2-to-100 query, the change routes' `run_pipelines` first, a dataset not the reader's unit's 404, a
+ * search's `work_graph` and its 2-to-100 query, the change routes' `run_pipelines` first, a dataset not the reader's unit's 404, a
  * composite or a drawing 409, a gazetteer of another unit the same 404 as none.
  *
  * Which test fails if the invariant is broken (rule 12):
@@ -29,7 +29,7 @@ import { PLACE_ZOOM } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { EMPTY_WORDS, PLACES_WORDS } from "../../server/views/mapPlacesWords.js";
 import { cameraOf } from "../../modules/map/caseMapLogic.js";
 import { testClock } from "../support/clock.js";
@@ -40,6 +40,7 @@ import { bearer, textOf } from "../support/studioWorld.js";
 import { NO_SUCH_GAZETTEER, REMOVED_WORDS, caseMapConduit } from "./caseMapConduit.js";
 import type { CaseDataset, CaseMapConduit, CaseMapConduitOptions, MapReader } from "./caseMapConduit.js";
 import type { Item, View } from "./savedViewConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CORE = join(PAGES_DIR, "..", "..");
@@ -97,7 +98,7 @@ async function world(options: Omit<Partial<CaseMapConduitOptions>, "readers"> & 
     unit: UNIT,
     cases: [CASE],
     clearance: "SECRET",
-    rights: ["investigate", "run_pipelines"],
+    rights: [...INVESTIGATE_PARTS, "run_pipelines"],
     ...over,
   }));
   const { readers: _r, ...rest } = options;
@@ -273,7 +274,7 @@ describe("the case map's place search and gazetteers (scenario MP, GG5d1)", () =
   });
 
   it("MP40: a reader without run_pipelines sees the names alone, and no form", async () => {
-    const w = await world({ readers: [{ rights: ["investigate"] }] });
+    const w = await world({ readers: [{ rights: [...INVESTIGATE_PARTS] }] });
     const res = await getAs(w, BASE);
     expect(rowsOf(res.text, "case-map-gazetteers").map((r) => r[0])).toEqual(["North region", "South region"]);
     expect(res.text).not.toContain('method="post" action="/cases/map"');
@@ -338,7 +339,7 @@ describe("the case map's place search and gazetteers (scenario MP, GG5d1)", () =
 
   it("MP43: a 403, a 404 and a 409 from the change routes, and no answer, are each in their sentence, never the Conduit's detail", async () => {
     const cases: Array<[Omit<Partial<CaseMapConduitOptions>, "readers"> & { readers?: Array<Partial<MapReader>> }, string, string]> = [
-      [{ readers: [{ rights: ["investigate"] }] }, "gazetteer-south", PLACES_WORDS.refused[403]],
+      [{ readers: [{ rights: [...INVESTIGATE_PARTS] }] }, "gazetteer-south", PLACES_WORDS.refused[403]],
       [{}, "gazetteer-elsewhere", PLACES_WORDS.refused[404]],
       [{ caseDatasets: { [CASE]: [{ ...SOURCE, kind: "composite" }] } }, "gazetteer-south", PLACES_WORDS.refused[409]],
     ];

@@ -58,6 +58,41 @@ def _library(version: str) -> str | None:
     return f"Splink {parts[1]}" if len(parts) > 1 and parts[0] == "splink" else None
 
 
+def _from_vector(raw: Any) -> list[MatchedField]:
+    """019 (a′): the fields a link with no `match_provenance` compared, from its
+    `comparison_vector` in its writer's own shape, with what their levels say and no weight (none
+    was kept). The resolution engine before 18 December 2026 wrote `match_weight` and each field's
+    `gamma_<field>` level: "not" at 0, "no value" below it, and above it "not recorded", since the
+    field's top level was not kept to tell "exactly" from "partly". The ingest's fuzzy links write
+    the comparisons as configured (`compare`: each a column of each table): those columns, each
+    "not recorded". Any other shape, or none, gives no field."""
+    try:
+        vector = json.loads(raw) if isinstance(raw, str) and raw else None
+    except ValueError:
+        return []
+    if not isinstance(vector, dict):
+        return []
+    named: dict[str, FieldAgreement] = {}
+    compare = vector.get("compare")
+    if isinstance(compare, list):
+        for c in compare:
+            if isinstance(c, dict) and isinstance(c.get("left"), str):
+                right = c.get("right")
+                name = c["left"] if right in (None, c["left"]) else f"{c['left']} and {right}"
+                named.setdefault(name, "not recorded")
+        return [MatchedField(name=n, agreed=named[n], weight=None) for n in named]
+    for key, level in vector.items():
+        if not key.startswith("gamma_") or isinstance(level, bool):
+            continue
+        if isinstance(level, int | float):
+            named[key.removeprefix("gamma_")] = (
+                "no value" if level < 0 else "not" if level == 0 else "not recorded"
+            )
+        else:
+            named[key.removeprefix("gamma_")] = "not recorded"
+    return [MatchedField(name=n, agreed=named[n], weight=None) for n in sorted(named)]
+
+
 def provenance_of(edge: Edge) -> MatchProvenance:
     where = _where(edge)
     score = edge.properties.get("score")
@@ -72,6 +107,10 @@ def provenance_of(edge: Edge) -> MatchProvenance:
         )
         for name, given in sorted((kept.get("fields") or {}).items())
     ]
+    # 019 (a′): no provenance kept: the fields its vector names, with no weight.
+    from_vector = not kept and where != "analyst"
+    if from_vector:
+        fields = _from_vector(edge.properties.get("comparison_vector"))
     library = kept.get("library") or (None if where == "analyst" else _library(version))
     weights: Literal["default", "trained"] | None = (
         "trained" if kept.get("weights") == "trained" else None if where == "analyst" else "default"
@@ -84,12 +123,18 @@ def provenance_of(edge: Edge) -> MatchProvenance:
         words.append(
             "Compared: "
             + "; ".join(
-                f"{f.name} agreed {f.agreed}"
+                (
+                    f"{f.name}, how it compared not recorded"
+                    if f.agreed == "not recorded"
+                    else f"{f.name} agreed {f.agreed}"
+                )
                 + ("" if f.weight is None else f" (weight {f.weight:+.2f})")
                 for f in fields
             )
             + "."
         )
+        if from_vector:
+            words.append("Each field's weight was not recorded when it was made.")
     elif where != "analyst":
         words.append("The fields it compared were not recorded when it was made.")
     if library:

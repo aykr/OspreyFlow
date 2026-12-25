@@ -45,7 +45,7 @@ export const ADMIN_SYSTEM_WORDS = {
   askAgain: "Ask again",
   owners: "Dataset owners",
   ownersLede:
-    "Who may be named to answer for a dataset, at its first Make live and in Admin › Datasets' Change owner. Choose teams only if no person's name should be shown as an owner. Teams arrive with teams themselves: until then a dataset's owners are people, and teams only refuses every owner.",
+    "Who may be named to answer for a dataset, at its first Make live and in Admin › Datasets' Change owner. A team is a role made a team in Admin › Roles; it can own a dataset beside people. Choose people only to allow no team, or teams only if no person's name should be shown as an owner: then a dataset is given one team and no people.",
   ownersLegend: "Dataset owners may be",
   save: "Save",
   ownersSaved: (label: string): string => `Dataset owners may now be: ${label.toLowerCase()}.`,

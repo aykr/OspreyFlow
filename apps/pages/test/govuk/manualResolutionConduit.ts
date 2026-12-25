@@ -21,6 +21,7 @@
  */
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { withParts } from "@ospreyflow/glass-shared";
 
 type Json = Record<string, unknown>;
 interface Row {
@@ -35,7 +36,9 @@ const row = (name: string): Row => {
 };
 
 export const ROUTE = /^\/v1\/investigations\/([^/]+)\/resolution\/(link|split)$/;
-export const isManualPath = (path: string): boolean => ROUTE.test(path);
+/** M1 (0.7.7): the kept routes the graph and the saved view now call. */
+export const KEPT = /^\/v1\/investigations\/([^/]+)\/matches\/(confirm|not-the-same)$/;
+export const isManualPath = (path: string): boolean => ROUTE.test(path) || KEPT.test(path);
 
 export interface ManualReader {
   token: string;
@@ -46,7 +49,7 @@ export interface ManualReader {
 }
 
 export interface ManualWrite {
-  route: "link" | "split";
+  route: "link" | "split" | "confirm" | "not-the-same";
   body: Json;
   status: number;
 }
@@ -55,14 +58,15 @@ export function manualFixture(options: { caseId: string; readers: ManualReader[]
   const calls: ManualWrite[] = [];
   const handle = (req: IncomingMessage, res: ServerResponse, text: string): void => {
     const path = decodeURIComponent((req.url ?? "").split("?")[0] ?? "");
-    const [, caseId, route] = ROUTE.exec(path) ?? [];
+    const kept = KEPT.exec(path);
+    const [, caseId, route] = kept ?? ROUTE.exec(path) ?? [];
     let parsed: Json = {};
     try {
       parsed = JSON.parse(text) as Json;
     } catch {
       parsed = {};
     }
-    const call: ManualWrite = { route: route as "link" | "split", body: parsed, status: 0 };
+    const call: ManualWrite = { route: route as ManualWrite["route"], body: parsed, status: 0 };
     calls.push(call);
     const send = (status: number, body: unknown): void => {
       call.status = status;
@@ -77,6 +81,7 @@ export function manualFixture(options: { caseId: string; readers: ManualReader[]
     if (token === "") return send(401, { detail: "Not authenticated" });
     const reader = options.readers.find((r) => r.token === token);
     if (!reader) return send(401, { detail: "token is missing required claim: subject ('sub')" });
+    if (kept) return keptRoute(route as "confirm" | "not-the-same", reader, caseId ?? "", parsed, send, as);
     if (!reader.rights.includes("resolve_entities")) return as("no_right");
     if (caseId !== options.caseId || reader.level === undefined) return as("other_case");
     if (reader.level === "viewer") return as("viewer");
@@ -99,6 +104,52 @@ export function manualFixture(options: { caseId: string; readers: ManualReader[]
     if (!seen(a) || !seen(b)) return as("not_in_case");
     options.push?.({ op: "reproject", reason: "manual_resolution", affected_cluster_ids: {} });
     return as(route === "link" ? "link" : "split");
+  };
+  /**
+   * M1 (0.7.7): `matches/not-the-same` and `matches/confirm`, in their own order, each answer the real route's (the `m1_*` rows):
+   *  - the rights: *Not the same* `resolve_entities`, then `investigate`; *Confirm* `submit_data` or `resolve_entities` (Q1 (a)),
+   *    refused naming `submit_data`, then `investigate`;
+   *  - the case's Editor gate, as the old routes';
+   *  - the body: a reason over 1,000 characters 422; *Not the same* a reason required (missing: the model's 422; blank: `reason_required`);
+   *  - *Not the same*: the split's own refusals (the same item 422, an item the reader may not see or not in the case 404), then 201,
+   *    `kept` only for a pair joined by a match the reader sees; *Confirm*: a pair joined by a match the reader sees, or the one 422
+   *    `no_match_to_decide` (the same item too), then 201 and nothing linked at once: it waits for a second analyst (D-376).
+   */
+  const keptRoute = (route: "confirm" | "not-the-same", reader: ManualReader, caseId: string, parsed: Json, send: (status: number, body: unknown) => void, as: (name: string) => void): void => {
+    const nts = route === "not-the-same";
+    const has = (right: string): boolean => withParts(reader.rights).includes(right);
+    if (nts && !has("resolve_entities")) return as("m1_nts_no_right");
+    if (!nts && !has("submit_data") && !has("resolve_entities")) return as("m1_confirm_no_right");
+    if (!has("work_matches")) return send(403, { detail: { error: "right_required", right: "work_matches" } });
+    if (caseId !== options.caseId || reader.level === undefined) return as(nts ? "m1_nts_other_case" : "m1_confirm_other_case");
+    if (reader.level === "viewer") return as(nts ? "m1_nts_viewer" : "m1_confirm_viewer");
+    const { node_a: a, node_b: b, reason } = parsed;
+    if (typeof a !== "string" || typeof b !== "string" || (reason !== undefined && reason !== null && typeof reason !== "string")) {
+      return send(500, { detail: "not modelled: a body the page never sends" });
+    }
+    if (typeof reason === "string" && reason.length > 1000) {
+      const refused = structuredClone(row(nts ? "m1_nts_too_long" : "m1_confirm_too_long").body) as { detail: { input: string }[] };
+      if (refused.detail[0]) refused.detail[0].input = reason;
+      return send(422, refused);
+    }
+    if (nts && typeof reason !== "string") {
+      const refused = structuredClone(row("m1_nts_no_reason").body) as { detail: { input: unknown }[] };
+      if (refused.detail[0]) refused.detail[0].input = parsed;
+      return send(422, refused);
+    }
+    if (nts && (reason as string).trim() === "") return as("m1_nts_blank");
+    const seen = (id: string): boolean => options.items().includes(id) && !(reader.hidden ?? []).includes(id);
+    const joined = a !== b && seen(a) && seen(b) && (options.joined?.() ?? []).some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+    if (!nts) {
+      if (!joined) return as("m1_confirm_no_link");
+      return send(201, row("m1_confirm").body);
+    }
+    if (a === b) return as("m1_nts_same_node");
+    if (!seen(a) || !seen(b)) return as("m1_nts_not_in_case");
+    options.push?.({ op: "reproject", reason: "manual_resolution", affected_cluster_ids: {} });
+    const answer = structuredClone(row(joined ? "m1_nts_scored" : "m1_nts_unscored").body) as Json;
+    Object.assign(answer, { node_a: a, node_b: b, reason: (reason as string).trim() });
+    return send(201, answer);
   };
   return { calls, handle };
 }

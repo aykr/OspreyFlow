@@ -160,6 +160,12 @@ def _parser() -> argparse.ArgumentParser:
         "--clearance",
         help="a single-marking deployment's one marking (markings.mode off), every person's",
     )
+    # INS-2 part 3: the install's own channel for the codes (see `harness.first_admin --code-fd`).
+    parser.add_argument(
+        "--codes-fd", type=int,
+        help="write each made person's username and code, tab-separated, a line each, to this open "
+        "descriptor and close it; the codes are then not printed",
+    )
     return parser
 
 
@@ -179,7 +185,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"The install's people: {refused}", file=sys.stderr)
         return 1
     if made is None:
+        if args.codes_fd is not None:
+            os.close(args.codes_fd)
         print("The install's people were added already, so nobody was added or changed.")
+        return 0
+    if args.codes_fd is not None:
+        with os.fdopen(args.codes_fd, "w", encoding="utf-8") as channel:
+            channel.writelines(f"{username}\t{code}\n" for username, code in made)
+        print(
+            f"{len(made)} of the install's people were added. "
+            "Each one-time code is shown once, at the end."
+        )
+        left = len(people) - len(made)
+        if left:
+            print(f"{left} of the people already had an account, which was left as it was.")
         return 0
     print(
         "Each person's one-time code, shown once and kept nowhere. They choose their own password "

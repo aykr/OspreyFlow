@@ -11,7 +11,9 @@ import { rightName } from "@ospreyflow/glass-shared";
 export function rightRefusalProblems(res: { status: number; text: string }, right: string): string[] {
   const found: string[] = [];
   if (res.status !== 403) found.push(`answered ${res.status}, not 403`);
-  if (!res.text.includes(`You need the right ${rightName(right)} to open `)) found.push(`does not name the right ${rightName(right)}`);
+  // The page is HTML: a right's name with an apostrophe (061: "See who watches Ask AI's safeguards") is escaped in it.
+  const said = rightName(right).replace(/&/g, "&amp;").replace(/'/g, "&#39;").replace(/"/g, "&quot;");
+  if (!res.text.includes(`You need the right ${said} to open `)) found.push(`does not name the right ${rightName(right)}`);
   if (res.text.includes('class="admin-nav"')) found.push("draws the side navigation");
   if (res.text.includes("Page not found")) found.push('says "Page not found"');
   return found;

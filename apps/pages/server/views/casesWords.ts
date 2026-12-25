@@ -22,7 +22,7 @@
  * dataset sent is offered, in the order sent, and what a new case sends (`createCaseBody`) is `CREATE_FIELDS`, built one at a time
  * from the form: nothing else of the post goes on, its anti-forgery token least of all.
  */
-import { DOMAIN_PACKS, LEVEL_WORDS, POLE_LABEL, UNTITLED_CASE, caseLabel, datasetChoiceLabel, domainLabels, utcStampOf } from "@ospreyflow/glass-shared";
+import { DOMAIN_PACKS, LEVEL_WORDS, POLE_LABEL, UNTITLED_CASE, caseLabel, datasetChoiceLabel, domainLabels, rightName, utcStampOf, withParts } from "@ospreyflow/glass-shared";
 import type { DomainPack } from "@ospreyflow/glass-shared";
 
 /** The case picker's way of writing a moment, for the saved views' words too (`caseViewsWords.ts`, slice GR1d): this file is the one
@@ -135,9 +135,10 @@ export const CASES_WORDS = {
   howLink: "How cases and data work",
   howHref: "/how-this-works#analyst",
   rightsUnread: "Whether you can make cases could not be read just now, so New case is not offered.",
-  // The review's M1 (R54): About this case reads the case's brief, which needs the right to investigate; it is offered only to a holder
-  // of the right, and a reader without it is told which right (REQ-044). Said in the list and in the case bar alike.
-  aboutNeedsRight: "About this case needs the right to investigate, which your account does not hold. Ask an administrator to give it to you.",
+  // The review's M1 (R54): About this case reads the case's brief and its history (S1-P: `work_brief` and `work_graph`); it is offered only
+  // to a holder of both, and a reader without them is told which rights, by the names Admin gives them (`rightName`; REQ-044). Said in the
+  // list and in the case bar alike.
+  aboutNeedsRight: `About this case needs the rights “${rightName("work_brief")}” and “${rightName("work_graph")}”, which your account does not hold together. Ask an administrator to give them to you.`,
   aboutUnread: "Whether you may read About this case could not be read just now, so it is not offered.",
   cannot: "You cannot make cases",
   caseName: "Case name",
@@ -307,10 +308,13 @@ export const caseHref = (id: string): string => `/cases?case=${encodeURIComponen
 /** Where a case is opened (the owner's ruling R54, as in 0.7.0): its graph. The case's own page, `caseHref`, is About this case. */
 export const caseGraphHref = (id: string): string => `/cases/graph?case=${encodeURIComponent(id)}`;
 
-/** The owner's R121 (6 December 2026): a case opens on its reports for a reader who may read reports but not investigate (a Reports
- * viewer: the graph asks investigate, R103). Rights that cannot be read (`null`), or any other reader: the graph, as R54 has it. */
+/** The owner's R121 (6 December 2026): a case opens on its reports for a reader who may read reports but not the graph (a Reports
+ * viewer: the graph asks its part, `work_graph`, R103; S1-P). Rights that cannot be read (`null`), or any other reader: the graph, as R54
+ * has it. A whole (`investigate`) is read as its parts. */
 export function opensOnReports(rights: ReadonlySet<string> | null | undefined): boolean {
-  return rights !== null && rights !== undefined && !rights.has("investigate") && rights.has("read_reports");
+  if (rights === null || rights === undefined) return false;
+  const held = new Set(withParts(rights));
+  return !held.has("work_graph") && held.has("read_reports");
 }
 
 /** Where opening a case goes for a reader with these rights: its reports (R121), else its graph (R54). */

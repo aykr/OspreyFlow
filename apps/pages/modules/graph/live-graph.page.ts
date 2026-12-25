@@ -1,7 +1,7 @@
 // The case's live graph (slices GG2e1 and GG2e2; ADR-152 decisions 1, 3, 5 and 6; scenario GW): a page entry of the graph module, built
 // into the production bundle by `apps/pages/scripts/assets.mjs` under the `graph` folder's allowance, and loaded by `tree-govuk/live-graph.njk` alone.
 //
-// It opens the case's stream on the page's own origin (the page service's proxy, `server/stream.ts`, which signs the stream in as the
+// It opens the case's stream on the page's own origin (the page service's proxy, `areas/shell/server/stream.ts`, which signs the stream in as the
 // person on the server: no credential reaches the browser), runs the shared delta client and store over it (`liveLogic.ts`), and draws the
 // store's graph with `mountGraph`: the first snapshot mounts it, and each change after brings the drawing into line with the store. Each
 // item is named by its label, never its id (rule 7).
@@ -69,6 +69,8 @@ import { answerParam, answerSelection, readConversation } from "./liveAnswer.js"
 import { ASK_LIGHT_WORDS, askLightOf } from "./liveAskLight.js";
 import { attachMetrics, centreOn } from "./liveMetricsUi.js";
 import { attachExplain } from "./liveExplainUi.js";
+import { groupOf } from "./liveExplain.js";
+import { attachMatchPanel } from "./liveMatchUi.js";
 import type { LiveWords, SocketLike } from "./liveLogic.js";
 import { DEFAULT_LIVE_QUERY, matrixOf, selectionOf, sortController, strengthReread } from "./liveMatrix.js";
 import { LIT_WORDS, litSelection, litWindowOf, readLitLive } from "./liveLit.js";
@@ -105,17 +107,23 @@ interface PageData {
   /** F02 (the visual sweep): the case's own count of dated events, the one the timeline's summary says; absent when it was not read. */
   datedEvents?: number;
   words: LiveWords & { canvasLabel: string; connecting: string; noName: string; showBelow?: string; showBelowSays?: string };
-  /** The R54 fixes' review (N2): whether the reader holds the right to investigate, as the page read it; absent when it could not. */
-  investigates?: boolean;
+  /** The R54 fixes' review (N2; S1-P): whether the reader holds the graph's part (`work_graph`), which the expansion, links among and How
+   * are these connected? ask, as the page read it; absent when it could not. */
+  graphs?: boolean;
+  /** S1-P (027, choice 4): whether the reader holds the matches' part (`work_matches`), which Why these are matched asks (the match
+   * strictness and the decisions); absent when not read. */
+  matches?: boolean;
   /** FE5 (R97): what the case's search chose for How are these connected?, 2 to 25 ids (`server/searchConnect.ts`). */
   choose?: string[];
   /** FC2 (R97): the route How are these connected? found, as this reader may see it (`server/analyse.ts`): lit on the graph. */
   analyseLit?: { nodes: string[]; edges: string[] };
   /** 028: Metrics' most connected, in the order the panel says them (`server/analyse.ts`), for its Show on the graph. */
   analyseMost?: string[];
+  /** 0.7.7 W7: whether *Submit a direct link…* is offered to this reader under a route found beside the graph (`server/liveGraph.ts`). */
+  analyseSubmit?: boolean;
   /** 0.7.6 item 3b.1: per source number of Ask's answer beside the graph, its items on the reader's graph (`server/views/askPanel.ts` `besideOf`). */
   askLight?: Record<string, string[]>;
-  /** FC9 (R94 (2)): whether the reader holds the rights a board's writes need (`submit_data`, `investigate`); absent when not read. */
+  /** FC9 (R94 (2)): whether the reader holds the rights a board's writes need (`submit_data`, `work_boards`); absent when not read. */
   submits?: boolean;
 }
 
@@ -500,8 +508,27 @@ function start(): void {
     const drawnGraph = handle.graph;
     canvas.setAttribute("data-layout", drawnGraph.nodes().slice(0, 50).map((id) => `${Number(drawnGraph.getNodeAttribute(id, "x")).toFixed(4)},${Number(drawnGraph.getNodeAttribute(id, "y")).toFixed(4)}`).join(";"));
   };
+  // W1 (0.7.7; M1, D-376): the match panel, in the explanation's place: *Why these records are probably the same person* on a same-as
+  // link, and *Explain the cluster*. Each button to its holder, as the page read the reader's rights and level.
+  const matchPanel = attachMatchPanel({
+    caseId: data.case,
+    csrf,
+    canvas,
+    graph: () => graph(),
+    labelOf: (id) => labelOfId(id) ?? "",
+    may: () => ({ confirm: mayConfirm && expansion.canChange(), notSame: mayResolve && expansion.canChange(), ai: mayAsk }),
+    clusterOf: (id) => {
+      const g = graph();
+      return (g ? groupOf(g, id) : null)?.clusterId ?? null;
+    },
+    say: (words) => {
+      const box = byId("live-graph-notice");
+      if (box) box.textContent = words;
+    },
+  });
   // A group shown as one, and why (GG4i3): the selected item's panel, the item's menu and the explanation's panel.
   const explain = attachExplain({
+    panel: matchPanel,
     caseId: data.case,
     csrf,
     canvas,
@@ -516,7 +543,7 @@ function start(): void {
   const expansion = attachExpansion({
     caseId: data.case,
     csrf,
-    investigates: typeof data.investigates === "boolean" ? data.investigates : null,
+    graphs: typeof data.graphs === "boolean" ? data.graphs : null,
     canvas,
     region,
     graph: () => graph(),
@@ -788,10 +815,10 @@ function start(): void {
     // went to the board as *Same as…* (C-2309); *Confirm as the same* stays on a same-as link's menu.
     ...(ring.length === 2 && mayResolve && expansion.canChange() ? (["manualSplit"] as const) : []),
   ];
-  /** FC2 (R97): How are these connected? with 2 to 25 chosen, to a holder of the right to investigate (B8O12: a tool that needs it is
+  /** FC2 (R97): How are these connected? with 2 to 25 chosen, to a holder of the graph's part, its paths route's (B8O12: a tool that needs it is
    * offered to a holder alone), after Expand and Show links, which also act on the chosen; Save, Remove and Clear after it. */
   const withConnect = (actions: SelectionAction[]): SelectionAction[] => {
-    if (ring.length < 2 || ring.length > MAX_CHOSEN || data.investigates !== true) return actions;
+    if (ring.length < 2 || ring.length > MAX_CHOSEN || data.graphs !== true) return actions;
     const at = actions.filter((a) => a === "expand" || a === "linksAmong").length;
     return [...actions.slice(0, at), "connectChosen", ...actions.slice(at)];
   };
@@ -936,6 +963,9 @@ function start(): void {
   const marking = markCalls(data.case, csrf);
   let mayMark = false;
   let mayResolve = false;
+  // W1 (0.7.7): *Confirm* to a holder of `submit_data` or `resolve_entities` (Q1 (a)); the AI line to a holder of `ask_model`.
+  let mayConfirm = false;
+  let mayAsk = false;
   // GG2h3: the manual same-as and split, and a same-as link's menu (`liveResolutionUi.ts`).
   const resolution = attachResolution({
     caseId: data.case,
@@ -944,6 +974,8 @@ function start(): void {
     nameOf: (id) => labelOfId(id) ?? "",
     linkOf: (id) => (graph()?.hasEdge(id) ? { type: graph()?.getEdgeAttribute(id, "data").type ?? "", source: graph()?.source(id) ?? "", target: graph()?.target(id) ?? "" } : undefined),
     may: () => mayResolve && expansion.canChange(),
+    mayRead: () => data.matches === true,
+    why: (linkId, a, b) => matchPanel.openLink(linkId, a, b),
     say: (words) => {
       if (noticeBox) noticeBox.textContent = words;
     },
@@ -971,6 +1003,8 @@ function start(): void {
     mayMark = may;
     // GG2h3: the manual same-as and split, to a holder of `resolve_entities` (the routes' own right) at Editor and above.
     mayResolve = rights.includes("resolve_entities");
+    mayConfirm = rights.includes("submit_data") || mayResolve;
+    mayAsk = rights.includes("ask_model");
     drawBar();
     readMarks();
     // GG2h1: the picture's markings, read only for a reader who may set one: `GET /v1/markings`' choices (UX21 M8).
@@ -2604,6 +2638,7 @@ function start(): void {
     clear: putBack,
     go: (href) => window.location.assign(href),
     reduced: prefersReducedMotion,
+    submitLink: data.analyseSubmit === true,
   });
   // 0.7.6 item 3b.1: a source number in Ask's answer beside the graph, chosen (by pointer, or Enter on its link), lights its items on the
   // graph as Analyse's route is lit, the rest quiet, and says so; the link still leads to its row in Sources. Only the items the page's

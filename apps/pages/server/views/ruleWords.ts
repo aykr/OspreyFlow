@@ -37,6 +37,8 @@ export const RULE_WORDS = {
   runs: (schedule: string): string => `Runs ${schedule}`,
   nextRun: (when: string | undefined): string => `Next run ${when ?? "not yet known"}.`,
   notRunYet: "It has not run yet.",
+  /** 0.7.7 item 0.19: the last run failed because its owner, who it runs as, cannot read its drawn pattern. */
+  cannotReadPattern: "This rule can't run: its owner can't read the pattern it uses",
   filesTitle: "The rule's files",
   filesLede: "The rule as the standards write it: BPMN 2.0 for the steps, DMN for the decision.",
   download: (kind: string): string => `Download as ${kind.toUpperCase()}`,
@@ -51,7 +53,7 @@ export const RULE_WORDS = {
   someone: "someone",
   changesTitle: "Changes to this case's rules",
   changesLede:
-    "Every rule made live and retired, every run, alert raised and failure, and every hold, release and rejection, newest first. " +
+    "Every rule made live and stopped, every run, alert raised and failure, and every hold, release and rejection, newest first. " +
     "An entry about something you cannot see is not shown, and is not counted.",
   showing: (first: number, last: number, total: number): string =>
     total === 0
@@ -64,6 +66,43 @@ export const RULE_WORDS = {
   showMore: "Show more",
   unreadable: "The rule could not be read just now. Nothing is shown. Try again in a few minutes.",
   auditUnreadable: "The changes could not be read just now. Nothing is shown. Try again in a few minutes.",
+  // W14 (ADR-146 Amendment 14; the 0.7.7 drawing's rule page): stopping a rule, asking to stop one for every case, deciding or withdrawing
+  // that request, and starting a paused private rule again. On screen the word is "Stopped", never "retired".
+  stopButton: "Stop this rule",
+  stopTitle: (name: string): string => `Stop “${name}”?`,
+  stopPoints: [
+    "It raises no more alerts, for anyone in this case.",
+    "Its open alerts stay open, and still need closing.",
+    "It can't be started again. To run it again, write a new rule.",
+  ],
+  keepRunning: "Keep it running",
+  everyCase: "This rule covers every case. Only an administrator can ask to stop it, and a second one approves.",
+  askButton: "Ask to stop this rule",
+  youAsked: "You asked to stop this rule. It keeps running until a second administrator approves.",
+  withdrawButton: "Withdraw the request",
+  /** The reason `…/reject` is sent when the person who asked withdraws (the route asks for one). */
+  withdrawReason: "Withdrawn by the administrator who asked.",
+  askedOfYou: "An administrator asked to stop this rule. It keeps running until you decide.",
+  approveButton: "Approve: stop the rule",
+  turnDownButton: "Turn down",
+  whyLabel: "Why are you turning it down?",
+  whyHint: "The person who asked sees this.",
+  whyMissing: "Enter why you are turning it down",
+  whyTooLong: "Why you are turning it down must be 1,000 characters or fewer",
+  back: "Back",
+  paused: "An administrator paused this rule. It raises no alerts while it is paused.",
+  startAgainButton: "Start it again",
+  successTitle: "Success",
+  done: {
+    stopped: "The rule is stopped. It raises no more alerts.",
+    asked: "Your request to stop this rule is with a second administrator.",
+    withdrawn: "Request withdrawn. The rule keeps running.",
+    approved: "The rule is stopped in every case. Alerts already open stay open.",
+    "turned-down": "Turned down. The rule keeps running.",
+    "started-again": "The rule is running again, for you alone.",
+  } as Record<string, string>,
+  refusedNow: "That could not be done: the rule may have changed since you opened it. It is shown as it is now.",
+  actFailed: "That could not be done just now. Nothing was changed. Try again in a few minutes.",
 } as const;
 
 // ------------------------------------------------------------------------------------------------ React's words, carried
@@ -205,16 +244,17 @@ function runsWords(rule: Fields): string {
 
 const sentenceCase = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** `RulesPanel.tsx`'s `statusWords`, its first letter a capital. */
+/** `RulesPanel.tsx`'s `statusWords`, its first letter a capital. W14: a retired rule reads "Stopped" (the owner's word on screen). */
 function statusWords(rule: Fields): string {
-  if (rule["status"] === "retired") return sentenceCase(`retired ${isText(rule["retired_at"]) ? (whenOf(rule["retired_at"])?.words ?? "") : ""}`.trim());
+  if (rule["status"] === "retired") return sentenceCase(`stopped ${isText(rule["retired_at"]) ? (whenOf(rule["retired_at"])?.words ?? "") : ""}`.trim());
+  if (rule["status"] === "paused") return "Paused by an administrator: it raises no alerts until it is started again";
   if (rule["status"] === "pending") return "Not running: waiting for a second person's approval";
   if (rule["status"] === "draft") return isText(rule["pending_action"]) ? "A draft, waiting for a second person's approval to go live" : "A draft: not live";
   const version = isNumber(rule["version"]) ? rule["version"] : 1;
   return `Active${version > 1 ? `, version ${version}` : ""}`;
 }
 
-const PENDING_WORDS: Record<string, string> = { deploy: "deploying it", change: "a change to it", retire: "retiring it" };
+const PENDING_WORDS: Record<string, string> = { deploy: "deploying it", change: "a change to it", retire: "stopping it" };
 
 /** `RuleChanges.tsx`'s `pendingWords`: the proposer by the name the list sends, "someone" otherwise (never the id). */
 function pendingWords(rule: Fields): string | undefined {
@@ -231,7 +271,7 @@ const VERSION_STATUS: Record<string, string> = {
   rejected: "rejected",
   applied: "applied",
 };
-const ACTION_DONE: Record<string, string> = { deploy: "deployed", change: "changed", retire: "retired" };
+const ACTION_DONE: Record<string, string> = { deploy: "deployed", change: "changed", retire: "stopped" };
 
 /** `RuleChanges.tsx`'s `RuleHistory` line for one version. */
 function versionWords(v: Fields): string {
@@ -243,7 +283,7 @@ function versionWords(v: Fields): string {
 
 const AUDIT_ACTION_WORDS: Record<string, string> = {
   rule_deployed: "Rule deployed",
-  rule_retired: "Rule retired",
+  rule_retired: "Rule stopped",
   rule_evaluated: "Rule ran",
   rule_fired: "Rule raised an alert",
   rule_failed: "Rule could not run",
@@ -287,7 +327,7 @@ function isRule(r: unknown): r is Fields {
     isText(r["id"]) &&
     isText(r["investigation_id"]) &&
     isText(r["owner_id"]) &&
-    optional(r, "status", oneOf("draft", "pending", "active", "retired")) &&
+    optional(r, "status", oneOf("draft", "pending", "active", "retired", "paused")) &&
     isDay(r["created_at"]) &&
     optional(r, "retired_at", isDay, true) &&
     optional(r, "dataset_id", isText, true) &&
@@ -297,9 +337,13 @@ function isRule(r: unknown): r is Fields {
     optional(r, "pending_version", isNumber, true) &&
     optional(r, "pending_make_live", (v) => typeof v === "boolean") &&
     optional(r, "pending_asked_by", isText, true) &&
-    optional(r, "pending_by_name", isText, true)
+    optional(r, "pending_by_name", isText, true) &&
+    CONTROLS.every((key) => optional(r, key, (v) => typeof v === "boolean", true))
   );
 }
+
+/** W14: what the list says this reader may do with each rule (`TypologyRule`'s `may_…`), each a yes or no, `null` or absent. */
+const CONTROLS = ["may_stop", "may_approve", "may_turn_down", "may_withdraw", "may_start_again"] as const;
 
 /** `GET …/rules`'s `list[TypologyRule]`, strictly; `undefined` when it is not one. */
 export function readRules(body: unknown): Fields[] | undefined {
@@ -357,6 +401,20 @@ export interface ScheduleView {
   schedule: string;
   state: string | undefined;
   runs: string[];
+  /** 0.7.7 item 0.19: said when the last run failed for want of its pattern (`cannotReadPattern`). */
+  cannotRun: string | undefined;
+}
+
+/**
+ * The failure a run records when its owner cannot read its drawn pattern: `pattern_rules.judge_pattern`'s and `sentence_rules._context`'s
+ * own words, as `rule_schedule._record` keeps them ("Failed: …").
+ */
+const PATTERN_UNREADABLE = /drawn pattern is no longer its (deployer|author)'s to read; the rule cannot run/;
+
+/** Whether the newest run (the route sends them newest first) failed for want of its pattern. */
+function lastRunCannotReadPattern(runs: Fields[]): boolean {
+  const last = runs[0];
+  return last !== undefined && last["outcome"] === "failed" && PATTERN_UNREADABLE.test(String(last["words"]));
 }
 
 /** `GET …/rules/{id}/runs`'s `RuleScheduleView`, strictly, as `RuleSchedule` draws it; `undefined` when it is not one. */
@@ -373,10 +431,12 @@ export function readSchedule(body: unknown): ScheduleView | undefined {
     return undefined;
   }
   const next = isText(body["next_run"]) ? whenOf(body["next_run"])?.words : undefined;
+  const runs = (body["runs"] as Fields[] | undefined) ?? [];
   return {
     schedule: RULE_WORDS.runs(body["schedule"]),
     state: body["state"] === "scheduled" ? RULE_WORDS.nextRun(next) : isText(body["words"]) ? body["words"] : undefined,
-    runs: ((body["runs"] as Fields[] | undefined) ?? []).map((run) => `${whenOf(run["slot"])?.words ?? ""}: ${String(run["outcome"])} — ${String(run["words"])}`),
+    runs: runs.map((run) => `${whenOf(run["slot"])?.words ?? ""}: ${String(run["outcome"])} — ${String(run["words"])}`),
+    cannotRun: lastRunCannotReadPattern(runs) ? RULE_WORDS.cannotReadPattern : undefined,
   };
 }
 
@@ -445,4 +505,50 @@ export function readAudit(body: unknown): AuditView | undefined {
     entryDetail(isObject(e["detail"]) ? e["detail"] : {}),
   ]);
   return { rows, total: body["total"] };
+}
+
+/**
+ * W14 (ADR-146 Amendment 14; the 0.7.7 drawing, "All alert rules", then a rule): the controls a rule's page draws for this reader. Each is
+ * drawn only on the list's own yes for it (`may_stop`, `may_approve`, `may_turn_down`, `may_withdraw`, `may_start_again`: the Conduit's
+ * answer from the routes' own checks), so a control is offered only to someone the route would let through; the route still decides.
+ * As drawn: a case rule running is stopped after a confirmation; a rule for every case is asked to stop by one administrator, and a
+ * second approves or turns it down with a reason, the first may withdraw; a private rule an administrator paused is started again by its
+ * owner. A stopped rule has none, and a private rule running has none (the drawing gives it none).
+ */
+export interface RuleControls {
+  /** Stop this rule: offered as a link to its confirmation, or (`confirming`) the confirmation itself. */
+  stop: { confirming: boolean } | undefined;
+  ask: boolean;
+  /** The inset that says where a request or a pause stands, or why no one here may ask. */
+  note: string | undefined;
+  withdraw: boolean;
+  approve: boolean;
+  /** Turn down: offered, or (`open`) its reason asked for. */
+  turnDown: { open: boolean } | undefined;
+  startAgain: boolean;
+}
+
+const yes = (rule: Fields, key: (typeof CONTROLS)[number]): boolean => rule[key] === true;
+
+export function ruleControls(rule: Fields, asked: { stop: boolean; turnDown: boolean }): RuleControls {
+  const none: RuleControls = { stop: undefined, ask: false, note: undefined, withdraw: false, approve: false, turnDown: undefined, startAgain: false };
+  const params = rule["params"] as Fields;
+  const scope = isObject(params["sentence"]) ? params["sentence"]["scope"] : undefined;
+  const status = rule["status"] ?? "active";
+  if (status === "retired") return none;
+  if (rule["just_me"] === true || scope === "just_me") {
+    return status === "paused" && yes(rule, "may_start_again") ? { ...none, note: RULE_WORDS.paused, startAgain: true } : none;
+  }
+  if (scope === "deployment") {
+    if (rule["pending_action"] === "retire") {
+      if (yes(rule, "may_withdraw")) return { ...none, note: RULE_WORDS.youAsked, withdraw: true };
+      const approve = yes(rule, "may_approve");
+      const turnDown = yes(rule, "may_turn_down");
+      if (!approve && !turnDown) return none;
+      return { ...none, note: RULE_WORDS.askedOfYou, approve, turnDown: turnDown ? { open: asked.turnDown } : undefined };
+    }
+    if (status !== "active" || isText(rule["pending_action"])) return none;
+    return yes(rule, "may_stop") ? { ...none, ask: true } : { ...none, note: RULE_WORDS.everyCase };
+  }
+  return status === "active" && yes(rule, "may_stop") ? { ...none, stop: { confirming: asked.stop } } : none;
 }

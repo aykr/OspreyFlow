@@ -1,0 +1,73 @@
+{#- Search results' "Everything you can open" (W15, hand-off 024; scenario SP19 to SP25), drawn on the server and whole without a script:
+    the frozen 0.7.6 prototype's Search results opened from Home (`search.html`, its "everything" view). The words, the reading of the
+    route's answer and the view are `server/views/everythingWords.ts`'s; the page is `server/searchEverything.ts`.
+
+    v9 draws, in order: "For “…”. To search again, use the search bar at the top of the page.", the frame's bar at the top being the everything search on this page (hand-off 032), then the two tabs (drawn only when the page
+    was opened from a case's search, whose In this case it goes back to: from Home there is no case to go back to), "Results for “…” in
+    every case you can open.", then Show and Probable matches beside the results. Show and Probable matches are one GET form of their own
+    that keeps the words, applied by its Filter button (no script: v9 applies a choice at once). Each result is its kind, its name as a
+    heading link, and one line: why it matched (the route's words, as the case's search draws them; hand-off 032), the datasets it
+    is in, then "· in" the cases it is in, each a link; records probably one person carry
+    the tag and See why. A case is "You are the …" and what it reads. Nothing here counts, sorts or leaves out what the route sent; there
+    is no inline style and no script. -#}
+{% extends "layout.njk" %}
+{% from "ui/button.njk" import button %}
+{% from "ui/checkboxes.njk" import checkboxes %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/emptyState.njk" import emptyState %}
+{% from "ui/problem.njk" import problem %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/tag.njk" import tag %}
+{% from "ui/pagination.njk" import pagination %}
+{% block content %}
+<h1 id="search-heading">{{ words.title }}</h1>
+{% if view.kind == "ended" %}
+<p role="alert">{{ ended }}</p>
+{% elif view.kind == "needsRight" %}
+{{ problem({ happened: view.happened, todo: view.todo }) }}
+{% elif view.kind == "refused" %}
+{#- Hand-off 032 (answer 12): the summary's line links to the frame's bar, which searches everything on this page and keeps the words. -#}
+{{ errorSummary({ title: words.problem, errors: view.errors }) }}
+{% else %}
+<p class="app-measure" data-search-again>{{ words.againFor(form.q) }}</p>
+{% if tabs %}<nav class="app-sub-tabs" aria-label="{{ words.tabsLabel }}" data-search-tabs><ul class="app-sub-tabs__list">
+<li class="app-sub-tabs__item"><a href="{{ tabs.here }}">{{ words.tabHere }}</a></li>
+<li class="app-sub-tabs__item app-sub-tabs__item--current"><strong aria-current="page">{{ words.tabAcross }}</strong></li>
+</ul></nav>{% endif %}
+{% if view.kind == "unreadable" %}
+<p role="alert">{{ words.unreadable }}</p>
+{% elif view.kind == "results" %}
+{% if view.limited %}<p class="search-limited app-measure">{{ view.limited }}</p>
+{% endif %}{% if not view.nothing %}<p class="search-everything__summary" data-everything-summary><b>{{ view.summaryBold }}</b>{{ view.summaryRest }}</p>
+{% endif %}<div class="search-layout">
+<div class="search-layout__side">
+<form method="get" action="/cases/search" class="search-filters" data-everything-filters>
+<input type="hidden" name="scope" value="everything">
+<input type="hidden" name="q" value="{{ form.q }}">
+{% if form.caseId %}<input type="hidden" name="case" value="{{ form.caseId }}">
+{% endif %}{% set typeItems = [] %}{% for option in form.types %}{% set typeItems = (typeItems.push({ value: option.value, text: option.label, checked: option.checked }), typeItems) %}{% endfor %}
+{{ checkboxes({ name: "type", id: "everything-type", legend: words.show, legendSize: "s", small: true, items: typeItems }) }}
+{% set strictItems = [] %}{% for option in form.strictness %}{% set strictItems = (strictItems.push({ value: option.value, text: option.label, checked: option.checked }), strictItems) %}{% endfor %}
+{{ radios({ name: "strictness", id: "everything-strictness", legend: words.grouping, items: strictItems }) }}
+<div class="search-filters__apply">{{ button({ text: words.filter }) }}</div>
+</form>
+</div>
+<div class="search-layout__results">
+{% if view.nothing %}{{ emptyState({ text: view.nothing }) }}
+{% else %}
+{% for row in view.rows %}<div class="search-everything__result" data-everything-result>
+<p class="app-hint" data-everything-kind>{{ row.kind }}</p>
+<h2>{% if row.href %}<a href="{{ row.href }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</h2>
+<p data-everything-line>{{ row.said }}{% if row.cases.length %}{% if row.said %} · {% endif %}{{ words.inCases }} {% for c in row.cases %}{% if not loop.first %}{% if loop.last %} and {% else %}, {% endif %}{% endif %}{% if c.href %}<a href="{{ c.href }}">{{ c.text }}</a>{% else %}{{ c.text }}{% endif %}{% endfor %}{% endif %}</p>
+{% if row.grouped %}<p>{{ tag({ text: row.grouped.tag, kind: "info" }) }}{% if row.grouped.seeWhy %} <a href="{{ row.grouped.seeWhy.href }}" aria-label="{{ row.grouped.seeWhy.label }}">{{ row.grouped.seeWhy.text }}</a>{% endif %}</p>
+{% endif %}</div>
+{% endfor %}{% endif %}
+{% if view.pager %}{{ pagination(view.pager) }}{% endif %}
+</div>
+</div>
+{% endif %}
+{% endif %}
+{% include "help-guides.njk" %}
+{% if form.caseId %}<p><a href="/cases/graph?case={{ form.caseId | urlencode }}">{{ words.toCase }}</a></p>
+{% endif %}<p><a href="/">{{ words.back }}</a></p>
+{% endblock %}

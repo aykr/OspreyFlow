@@ -412,7 +412,7 @@ describe("batch 9, part C: the pages' content", { timeout: 60_000 }, () => {
   });
 
   it("B9C14: an About read refused or failing leaves the page whole: the rules not known, a rule over several items 'Several items'", async () => {
-    let rec = answering("GET /v1/investigations/case-b9/patterns", 403, { detail: { error: "right_required", right: "investigate" } }, RULES_REC);
+    let rec = answering("GET /v1/investigations/case-b9/patterns", 403, { detail: { error: "right_required", right: "watch_in_case" } }, RULES_REC);
     rec = { ...rec, answers: rec.answers.map((a) => (a.request === "GET /v1/investigations/case-b9/rules" ? { ...a, status: 500, body: { detail: "Internal Server Error" } } : a)) };
     const page = await openPage(RULES, { recording: rec });
     expect(page.status).toBe(200);

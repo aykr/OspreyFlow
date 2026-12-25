@@ -33,9 +33,11 @@ const section = (page: Page): Locator => page.locator("#match-strictness");
 const group = (page: Page): Locator => page.locator("#live-graph-panel-group");
 const why = (page: Page): Locator => group(page).getByRole("button", { name: "Why are these shown as one?" });
 const panel = (page: Page): Locator => page.locator("#live-explain");
-const pairs = (page: Page): Locator => panel(page).locator("table.live-explain__pairs > tbody > tr");
+// W1 (0.7.7; M1 Q3 (a)): the group's explanation is the match panel's *Explain the cluster*, from `GET …/clusters/{cluster}/explained`:
+// the records as the reader may see them, where each came from and how sure, then the Conduit's plain words. The old table of pairs went.
+const records = (page: Page): Locator => panel(page).locator("table.live-match__cluster > tbody > tr");
 const notice = (page: Page): Locator => page.locator("#live-graph-notice");
-const explainCalls = (server: LiveServer) => server.resolutionCalls.filter((c) => c.path.includes("/resolution/explain/"));
+const explainCalls = (server: LiveServer) => server.resolutionCalls.filter((c) => c.path.includes("/explained"));
 
 async function opened(page: Page, server: LiveServer): Promise<void> {
   await openLive(page, server.base);
@@ -77,54 +79,49 @@ test("RS20: B9 on the GOV.UK tree: from Strict to Balanced by the form, one PUT,
   await expect(why(page)).toBeVisible();
 }));
 
-test("RS21: B10 on the GOV.UK tree: the merged group explained, each comparison's weight in its own row, not only the score", run(one("analyst", "editor"), async (page, server) => {
+test("RS21: B10 on the GOV.UK tree: the merged group explained, each record by its name with how sure, and the plain words", run(one("analyst", "editor"), async (page, server) => {
   await select(page, "Dana Whitlok");
   await why(page).click();
   await expect(panel(page)).toBeVisible();
-  await expect(pairs(page)).toHaveCount(2);
-  const model = pairs(page).filter({ hasText: "Dana Whitlock" });
-  await expect(model.locator(":scope > th")).toHaveText("Dana Whitlock and Dana Whitlok");
-  await expect(model).toContainText("the same as");
-  await expect(model).toContainText("A model's score: 0.97, model supplier-match-v3, inferred");
-  const comparisons = model.locator("table.live-explain__comparisons tbody tr");
-  await expect(comparisons).toHaveText([/Given name\s*4\.20/, /Family name\s*2\.90/, /Postcode\s*3\.10/]);
-  await expect(model.locator("table.live-explain__comparisons thead th")).toHaveText(["Comparison", "Weight"]);
-  expect(explainCalls(server).map((c) => c.path)).toEqual(["/v1/investigations/k-harbour/resolution/explain/p-dana-1"]);
+  await expect(panel(page).getByRole("heading", { name: "The cluster: 3 records" })).toBeVisible();
+  await expect(records(page).locator(":scope > th")).toHaveText(["Dana Whitlock", "Dana Whitlok", "D. Whitlock"]);
+  await expect(records(page).filter({ hasText: "Dana Whitlok" })).toContainText("97%");
+  await expect(panel(page)).toContainText("In plain words.");
+  // The engine's kept weights (the world's link in the writer's own shape since 017): the field that weighs most is said.
+  await expect(panel(page)).toContainText("The strongest match is R-1 with R-2 (score 0.97), where given name weighs most.");
+  expect(explainCalls(server).map((c) => c.path)).toEqual(["/v1/investigations/k-harbour/clusters/p-dana-1/explained"]);
 }));
 
-test("RS9: the table: each pair by its labels, the link, the basis, the current setting, and the comparisons as their own table", run(one("analyst", "editor"), async (page) => {
+test("RS9: the cluster's table: each record, where it came from and how sure, with its headers", run(one("analyst", "editor"), async (page) => {
   await select(page, "Dana Whitlock");
   await why(page).click();
-  await expect(panel(page).locator("table.live-explain__pairs > thead th")).toHaveText(["Items", "Link", "Basis", "Meets the current setting", "Comparisons"]);
-  await expect(panel(page).locator("table.live-explain__pairs > caption")).toHaveText("Each pair of items in this group, and how they were matched");
-  // Never the vector joined into one string: one row a comparison.
-  await expect(pairs(page).first().locator("table.live-explain__comparisons tbody tr")).toHaveCount(3);
-  await expect(pairs(page).first()).not.toContainText("given_name");
+  await expect(panel(page).locator("table.live-match__cluster > thead th")).toHaveText(["Record", "From", "How sure"]);
+  await expect(records(page)).toHaveCount(3);
+  // Never an id: each record by its name.
+  await expect(panel(page)).not.toContainText("p-dana");
 }));
 
-test("RS11: a pair a person asserted says so, with no score and no comparisons", run(one("analyst", "editor"), async (page) => {
+test("RS11: a record joined by a person's link alone says so, with no score", run(one("analyst", "editor"), async (page) => {
   await select(page, "D. Whitlock");
   await why(page).click();
-  const person = pairs(page).filter({ hasText: "D. Whitlock" });
-  await expect(person).toContainText("Asserted by a person");
-  await expect(person).toContainText("Holds at every setting: a person's assertion");
-  await expect(person).not.toContainText("score");
-  await expect(person.locator("table")).toHaveCount(0);
+  const person = records(page).filter({ hasText: "D. Whitlock" });
+  await expect(person).toContainText("Linked by a person");
+  await expect(person).not.toContainText("%");
 }));
 
-test("RS12: a model's pair is inferred, and nothing the part draws says confirmed", run(one("analyst", "editor"), async (page) => {
+test("RS12: a model's match is never said to be confirmed", run(one("analyst", "editor"), async (page) => {
   await select(page, "Dana Whitlok");
   await why(page).click();
-  await expect(pairs(page).filter({ hasText: "Dana Whitlock" })).toContainText("A model's score: 0.97, model supplier-match-v3, inferred");
+  await expect(records(page)).toHaveCount(3);
   await expect(panel(page)).not.toContainText(/confirmed/i);
   await expect(page.locator("#match-strictness")).not.toContainText(/\bconfirmed\b/i);
 }));
 
-test("RS10: a pair whose end the page's store does not hold is left out, never shown redacted", run(one("analyst", "editor", { extraPair: true }), async (page) => {
+test("RS10: a record the reader may not see is neither named nor counted", run(one("analyst", "editor"), async (page) => {
   await select(page, "Dana Whitlok");
   await why(page).click();
-  await expect(pairs(page)).toHaveCount(2);
-  await expect(panel(page)).not.toContainText(/unknown|p-not-held|hidden|left out/i);
+  await expect(panel(page).getByRole("heading", { name: "The cluster: 3 records" })).toBeVisible();
+  await expect(panel(page)).not.toContainText(/Dana J\. Whitlock|unknown|hidden|left out/i);
 }));
 
 test("RS13: a group gone since is said as no longer shown as one, the panel closed, never an error to retry", run(one("analyst", "editor"), async (page, server) => {
@@ -161,7 +158,7 @@ test("RS8: an item in no group is offered no explanation; the group's id comes f
   await select(page, "Dana Whitlock");
   await expect(group(page)).toContainText("Shown as one with");
   await why(page).click();
-  await expect(pairs(page)).toHaveCount(2);
+  await expect(records(page)).toHaveCount(3);
   expect(explainCalls(server).map((c) => c.reader)).toEqual(["viewer"]);
   // The form is an Editor's: none for a Viewer.
   await expect(section(page).locator("form")).toHaveCount(0);
@@ -211,14 +208,14 @@ test("RS14: two readers of different clearance on one browser: each explanation 
       await opened(page, server);
       await select(page, "Dana Whitlock");
       await why(page).click();
-      await expect(pairs(page)).toHaveCount(3);
+      await expect(records(page)).toHaveCount(4);
       await expect(panel(page)).toContainText("Dana J. Whitlock");
       expect(await kept(page)).toEqual({ local: [], session: [] });
       // The second reader signs in on the same browser: a new session, the same storage.
       await opened(page, server);
       await select(page, "Dana Whitlock");
       await why(page).click();
-      await expect(pairs(page)).toHaveCount(2);
+      await expect(records(page)).toHaveCount(3);
       await expect(page.locator("body")).not.toContainText("Dana J. Whitlock");
       expect(await kept(page)).toEqual({ local: [], session: [] });
       expect(explainCalls(server).map((c) => c.reader)).toEqual(["cleared", "analyst"]);
@@ -232,7 +229,7 @@ test("RS15: no id of an item or a group in visible text, the live regions or an 
   page.on("request", (request) => origins.push(new URL(request.url()).origin));
   await select(page, "Dana Whitlok");
   await why(page).click();
-  await expect(pairs(page)).toHaveCount(2);
+  await expect(records(page)).toHaveCount(3);
   const ids = /p-dana|p-dara|o-northgate|d-order|d-note|s-dana/;
   expect(await page.locator("body").innerText()).not.toMatch(ids);
   for (const region of await page.locator('[role="status"], [aria-live]').all()) expect(await region.innerText()).not.toMatch(ids);

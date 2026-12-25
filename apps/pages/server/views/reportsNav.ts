@@ -13,8 +13,9 @@
  * drawn where their pages are served, as on every page of the place.
  */
 
+
 import type { Conduit } from "../conduit.js";
-import { atLeast, levelOfPerson, mayDo, rightsOfPerson } from "../mayDo.js";
+import { atLeast, heldOf, levelOfPerson, mayDo, rightsOfPerson } from "../mayDo.js";
 import { canvasHref } from "./reportCanvasWords.js";
 import { REPORTS_LEAVES, leafHref } from "./rulesAndAlertsNav.js";
 import type { LeafId, PlaceTree } from "./rulesAndAlertsNav.js";
@@ -34,13 +35,14 @@ export interface CreateOffer {
 
 /**
  * Create a new report, for one who may make a report and for no one else (D-225: hidden, not disabled): the rights the create route asks
- * (`services/api/app.py` `_CHANGE_DOSSIERS`: `record_assessment` and `investigate`) and an Editor's level on the case
+ * (`services/api/app.py` `_as_part(_CHANGE_DOSSIERS, Right.WRITE_CASE_REPORTS)`: `record_assessment` and `write_case_reports`) and an
+ * Editor's level on the case
  * (`InvestigationEditorDep`), read through `mayDo.ts`, this request's own reads reused. Unread: no offer. Presentation only: the route
  * refuses whoever it refuses all the same.
  */
 export async function createOffer(conduit: Conduit, caseId: string): Promise<CreateOffer | undefined> {
   const held = await rightsOfPerson(conduit);
-  if (held === "ended" || !mayDo(held, "record_assessment", "investigate")) return undefined;
+  if (held === "ended" || !mayDo(held, "record_assessment", "write_case_reports")) return undefined;
   const level = await levelOfPerson(conduit, caseId);
   return level !== "ended" && atLeast(level, "editor") ? { text: REPORTS_FRAME_WORDS.create, action: canvasHref(caseId) } : undefined;
 }
@@ -58,12 +60,10 @@ export const REPORTS_PLACES = REPORTS_LEAVES;
  */
 export const RIGHT_HELP = { text: "See what each right lets you do", href: "/help/roles#help-rights" } as const;
 
-/** The rights of `GET /v1/me/rights`'s body, or `undefined` when it is not the route's (`{"rights": [<text>, ...]}`). */
-export function rightsOf(body: unknown): ReadonlySet<string> | undefined {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) return undefined;
-  const rights = (body as Record<string, unknown>)["rights"];
-  return Array.isArray(rights) && rights.every((r) => typeof r === "string") ? new Set(rights as string[]) : undefined;
-}
+export { rightsOf } from "./rightsBody.js";
+
+/** A Reports page's places, or none (a page whose places are not read draws none). */
+export type Place = PlaceTree | null;
 
 /**
  * The tree for a person on the Reports page `current`, for `caseId`: Figures always; each other Reports leaf where its page is served

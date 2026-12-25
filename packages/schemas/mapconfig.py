@@ -370,6 +370,12 @@ class PublicMapProvider(BaseModel):
     #: reference — those get a proxy-relative URL once the tile proxy
     #: itself is built.
     source: str | None
+    #: For a local `source` alone: whether its file is on the Conduit's disk
+    #: now (`True`) or not built (`False`), read on each answer; `None` for
+    #: any other provider. The page then asks nothing of a basemap it already
+    #: knows is not there (the adviser's 066), and says so in words; a file
+    #: gone after this answer is still met by the local-source route's 404.
+    built: bool | None = None
 
 
 class PublicMapConfig(BaseModel):

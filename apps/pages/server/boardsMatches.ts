@@ -18,6 +18,7 @@
  */
 import { keepUndo } from "./boardsArrange.js";
 import { v1 } from "./conduit.js";
+import { requestContext } from "./door.js";
 import type { Request } from "express";
 import type { DrawContext } from "./boardsDraw.js";
 import { BOARDS_WORDS, boardHref, boardsHref, cannotView, matchesView } from "./views/boardsWords.js";
@@ -77,7 +78,7 @@ export async function decideGet(ctx: DrawContext, view: BoardView, deciding: Dec
   if (view.draw === undefined) return ctx.notFound();
   const s = await suggestionFor(ctx, view, deciding.drawn, deciding.loaded);
   if (s === undefined) return;
-  ctx.req.session.deciding = { board: `${ctx.caseId}\n${ctx.boardId}`, drawn: s.drawnId, loaded: s.loadedId, drawnLabel: s.drawnLabel, loadedLabel: s.loadedLabel };
+  requestContext(ctx.req).pageState.set("deciding", { board: `${ctx.caseId}\n${ctx.boardId}`, drawn: s.drawnId, loaded: s.loadedId, drawnLabel: s.drawnLabel, loadedLabel: s.loadedLabel });
   const page = decideView(ctx, s, deciding.same, []);
   ctx.render(page.title, page);
 }
@@ -118,11 +119,11 @@ export async function decidePost(ctx: DrawContext): Promise<void> {
   }
   if (reply.status !== 201) return ctx.unreadable();
   const key = `${ctx.caseId}\n${ctx.boardId}`;
-  const asked = ctx.req.session.deciding;
+  const asked = requestContext(ctx.req).pageState.get("deciding");
   const names = asked !== undefined && asked.board === key && asked.drawn === drawn && asked.loaded === loaded ? asked : { drawnLabel: "The drawn item", loadedLabel: "the loaded item" };
-  ctx.req.session.boardSaid = { board: key, words: same ? BOARDS_WORDS.keptSame(names.drawnLabel, names.loadedLabel) : BOARDS_WORDS.keptApart(names.drawnLabel, names.loadedLabel) };
+  requestContext(ctx.req).pageState.set("boardSaid", { board: key, words: same ? BOARDS_WORDS.keptSame(names.drawnLabel, names.loadedLabel) : BOARDS_WORDS.keptApart(names.drawnLabel, names.loadedLabel) });
   // The last thing done on the board: Undo's step is forgotten (the Undo review's S1).
   keepUndo(ctx, undefined);
-  delete ctx.req.session.deciding;
+  requestContext(ctx.req).pageState.clear("deciding");
   ctx.res.redirect(303, boardHref(ctx.caseId, ctx.boardId));
 }

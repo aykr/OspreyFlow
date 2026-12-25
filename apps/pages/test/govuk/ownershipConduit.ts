@@ -70,8 +70,9 @@ export const ownershipWorld = (): World => JSON.parse(readFileSync(new URL("./ow
 /** The rights each role of the world holds, of those the page and the routes ask about (`rights_for` in `packages/schemas/rights.py`,
  * which `test_govuk_ownership_scenario.py` holds this to): `GET /v1/me/rights` answers these, sorted, for the page reads no other. */
 export const ROLE_RIGHTS: Record<string, string[]> = {
-  analyst: ["investigate", "trace_ownership"],
-  data_engineer: ["investigate"],
+  // S1 (0.7.7): `rights_for` gives the nine parts, never the retired whole; written out, as the Python check reads them.
+  analyst: ["work_graph", "search_records", "work_boards", "work_dossiers", "write_case_reports", "read_documents", "work_brief", "watch_in_case", "work_matches", "trace_ownership"],
+  data_engineer: ["work_graph", "search_records", "work_boards", "work_dossiers", "write_case_reports", "read_documents", "work_brief", "watch_in_case", "work_matches"],
 };
 
 /** The order of the world's markings, for whether a reader may see a node: the fixture's own stand-in for the adapters' access step,
@@ -179,7 +180,7 @@ export async function ownershipConduit(options: OwnershipConduitOptions): Promis
     const caseId = (match as RegExpExecArray)[1] as string;
     const refusals = w.refusals[route];
     // The route's right, before the case's gate.
-    const right = route === "case" ? undefined : route === "suggest" ? "investigate" : "trace_ownership";
+    const right = route === "case" ? undefined : route === "suggest" ? "search_records" : "trace_ownership";
     if (right !== undefined && !rights.includes(right)) return sendCanned(refusals["no_right"] as Canned);
     // The case's gate: no such case, another unit, no level: one 404.
     if (caseId !== w.case_id || reader.unit !== w.unit || reader.level === null) return sendCanned(refusals["no_case"] as Canned);

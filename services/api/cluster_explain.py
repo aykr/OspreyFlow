@@ -205,6 +205,25 @@ def plain_words(records: Sequence[ClusterRecord], matches: Sequence[ClusterMatch
             f"{'its fields were' if older == 1 else 'their fields were'} recorded; only "
             f"{'its score is' if older == 1 else 'their scores are'} known."
         )
+    # 019 (a′): a match whose fields came from its vector carries no weight: made before its weights
+    # were kept.
+    unweighted = [
+        m
+        for m in recorded
+        if all(f.weight is None for f in m.provenance.fields)  # type: ignore[union-attr]
+    ]
+    if unweighted:
+        n = len(unweighted)
+        out.append(
+            f"{n} {_matches_word(n)} {'was' if n == 1 else 'were'} made before "
+            f"{'its weights were' if n == 1 else 'their weights were'} recorded; only "
+            + (
+                "its score and the fields it compared are"
+                if n == 1
+                else "their scores and the fields they compared are"
+            )
+            + " known."
+        )
     for m in same:
         if m.provenance and m.provenance.where == "analyst":
             out.append(

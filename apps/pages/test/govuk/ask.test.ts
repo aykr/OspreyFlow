@@ -46,7 +46,7 @@ import { sharedPackageEntries } from "../../scripts/sharedEntries.mjs";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import type * as Stub from "../../server/types/glassShared.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ASK_FORM_WORDS, ASK_WORDS, CENSUS, askView } from "../../server/views/askWords.js";
 import { traceOf } from "./askTrace.js";
 import { refusalWords } from "../../server/views/studioWords.js";
@@ -265,7 +265,7 @@ const STOPS = ["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", `/cas
 const VIEWER_STOPS = ["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", `/cases/ask?case=${CASE}&conversation=q-junior`, `/cases?case=${CASE}`, "/", ...FOOTER_HREFS];
 /** The Viewer's conversation page (0.7.6 P1): the conversation said (not a link), New conversation, then its one turn's links (none: its
  * graph fact stands for an item, but a Viewer is offered no *Show on the graph*) but its source number, the ways back. */
-const VIEWER_CONVERSATION_STOPS = ["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", `/cases/ask?case=${CASE}`, `/help/ask-safeguards?case=${CASE}`, "#answer-1-v1-src-1", `/cases?case=${CASE}`, "/", ...FOOTER_HREFS];
+const VIEWER_CONVERSATION_STOPS = ["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", `/cases/ask?case=${CASE}`, `/help/ask-safeguards?case=${CASE}`, "#answer-1-v1-src-1", "Wrong?", `/cases?case=${CASE}`, "/", ...FOOTER_HREFS];
 const stopProblems = (html: string, want: string[] = STOPS): string[] => {
   const made = focusable(html).map((s) => s.href ?? s.text);
   return JSON.stringify(made) === JSON.stringify(want) ? [] : [`the page's stops are ${JSON.stringify(made)}, not ${JSON.stringify(want)}`];
@@ -551,7 +551,7 @@ const OTHER: Record<Model, Record<string, unknown>> = {
     trace: traceOf({ used: 9, carried: 2 }),
     // S.6: the guide sections a help answer cites, drawn in Sources since P1.
     help_citations: [{ number: 1, label: "[H-1]", guide: "User guide", section: "Another section" }],
-    // 3.13: the asker's "Wrong?" mark, left out by P1 (marking it is a write P1 does not make).
+    // 3.13: the asker's "Wrong?" mark, left out by P1 and drawn since 0.7.7 W3 (Marked as wrong, and Undo, on the reader's own answer).
     marked_wrong: true,
     // ADR-098 Amendment 16 (proposed): the names in "What it read", drawn for the asker's own answer.
     read_names: { names: [{ id: "n-renamed", name: "Another item", type: "Vessel" }], more: 3 },
@@ -786,7 +786,7 @@ describe("a case's Ask & Chat on the GOV.UK tree (scenario AC)", () => {
       const w = await signedIn({ as: "no-right" });
       const res = await getAs(w, pageOf(address));
       expect(res.status, address).toBe(403);
-      expect(mainText(res.text), address).toContain("You need the right “Investigate” to read a case's conversation with the model. Ask an administrator to give it to you.");
+      expect(mainText(res.text), address).toContain("You need the right “Work brief” to read a case's conversation with the model. Ask an administrator to give it to you.");
       expect(mainText(res.text), address).not.toContain("If you typed the web address, check it is correct");
       // The way back from the refusal is read for (`wayBack.ts`): the person's rights, true whatever the case.
       expect(calls(w.conduit), address).toEqual([`GET /v1/investigations/${address}/questions`, "GET /v1/me/rights"]);

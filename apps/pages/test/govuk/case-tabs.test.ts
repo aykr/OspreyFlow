@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { caseTabsFor } from "../../server/caseTabs.js";
 import { closeAll, openPage, recording } from "../kit/page.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
@@ -107,7 +108,7 @@ describe("the case's own navigation (FE2)", () => {
       ["Case settings", "/cases?case=c-quay&settings=1"],
     ]);
     const rec = recording("timeline-days");
-    const reports = { ...rec, answers: rec.answers.map((a) => (a.request === "GET /v1/me/rights" ? { ...a, body: { rights: ["investigate", "read_reports"] } } : a)) };
+    const reports = { ...rec, answers: rec.answers.map((a) => (a.request === "GET /v1/me/rights" ? { ...a, body: { rights: [...INVESTIGATE_PARTS, "read_reports"] } } : a)) };
     const d = doc((await openPage("/cases/timeline?case=c-quay&view=time", { recording: reports })).html);
     // P7 (R223): Reports opens on its list, the canvas, not on Alert monitoring (`/reports`, Figures), for one who holds investigate too.
     expect(links(d).slice(0, 2)).toEqual([["Reports", "/reports/canvas?case=c-quay"], ["Dossiers", "/cases/dossiers?case=c-quay"]]);

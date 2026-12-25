@@ -28,7 +28,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { LIVE_PANEL_WORDS, PANEL_FILLERS, slotsOf } from "../../server/views/livePanels.js";
 import type { PanelFiller } from "../../server/views/livePanels.js";
 import { testClock } from "../support/clock.js";
@@ -39,6 +39,7 @@ import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { byRole, casesConduit } from "./casesConduit.js";
 import type { Case, CasesConduit, Reader } from "./casesConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 // The build's declaration of the panel ids, held to the package's own both ways (as the other pages' stubs are).
 type Conforms<R, S> = R extends S ? true : never;
@@ -60,7 +61,7 @@ afterEach(async () => {
 });
 async function world(): Promise<{ app: Express; conduit: CasesConduit; cookie: string }> {
   const token = bearer();
-  const reader: Reader = { token, unit: UNIT, rights: ["investigate"], levels: { [CASE]: "viewer" } };
+  const reader: Reader = { token, unit: UNIT, rights: [...INVESTIGATE_PARTS], levels: { [CASE]: "viewer" } };
   const conduit = await casesConduit(byRole({ readers: [reader], cases: CASES, views: [{ id: "v-quay", case_id: CASE, name: "Quay sketch", created_by: "acct-reader", created_at: "2026-11-10T09:30:00Z", shared: true, items: [] }] }));
   conduits.push(conduit);
   const app = createApp({

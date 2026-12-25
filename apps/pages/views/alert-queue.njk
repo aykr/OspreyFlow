@@ -46,7 +46,7 @@
 {#- D-202: where in the queue this page is, and the way to the others; every link keeps the case and the filters. -#}
 {% if q.pager %}{{ pagination(q.pager) }}{% endif %}
 {% elif q.kind == "cases" %}
-<p>{{ words.casesLede }}</p>
+<p>{{ q.lede or words.casesLede }}</p>
 <ul>
 {% for item in q.cases %}<li><a href="{{ item.href }}">{{ item.name }}</a></li>
 {% endfor %}</ul>

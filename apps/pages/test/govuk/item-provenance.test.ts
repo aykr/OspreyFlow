@@ -151,9 +151,10 @@ describe("one item's provenance (FC4; C-2135)", () => {
   });
 
   it("PV6: the route's refusals: the right, the item or case not found, and a fault, each in its own words", async () => {
-    const right = await openPage(PATH, { recording: answering(403, { detail: { error: "right_required", right: "investigate" } }) });
+    // S1-P: the provenance read asks the graph's part, which its refusal names (rule 15), and the page names as Admin does.
+    const right = await openPage(PATH, { recording: answering(403, { detail: { error: "right_required", right: "work_graph" } }) });
     expect(right.status).toBe(403);
-    expect(right.text).toContain("investigate cases");
+    expect(right.text).toContain("You need the right “Work graph” to see where an item comes from.");
     const gone = await openPage(PATH, { recording: answering(404, { detail: "Not Found" }) });
     expect(gone.status).toBe(404);
     expect(gone.text).toContain("This item could not be found in this case, or you cannot see it.");

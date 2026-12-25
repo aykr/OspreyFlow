@@ -12,6 +12,7 @@
 {% from "ui/button.njk" import button %}
 {% from "ui/radios.njk" import radios %}
 {% from "ui/select.njk" import select %}
+{% from "markingSelect.njk" import markingSelect %}
 {% macro analysePanel(a, caseId, csrf) %}
 <div id="analyse" class="analyse-panel"{% if a.asked %} data-open-asked{% endif %}>
 {% if a.tabs.length %}<nav aria-label="{{ a.words.tabsLabel }}"><ul class="analyse-panel__tabs">
@@ -55,7 +56,7 @@
 <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="save_result" value="1"><input type="hidden" name="pattern" value="{{ a.querySave.pattern }}">
 <button type="submit" class="analyse-panel__act">{{ a.words.saveResult }}</button>
 </form>
-<a href="{{ a.querySave.citeHref }}" data-analyse-cite-open>{{ a.words.citeInDossier }}</a>{% endif %}
+{% if a.querySave.citeHref %}<a href="{{ a.querySave.citeHref }}" data-analyse-cite-open>{{ a.words.citeInDossier }}</a>{% endif %}{% endif %}
 <a href="{{ a.clearHref }}" data-analyse-clear>{{ a.words.clear }}</a>
 </div>
 {% if a.querySave and a.cite %}{% if a.cite.said %}<p data-analyse-cite-said>{{ a.cite.said }}</p>
@@ -130,7 +131,8 @@
 <input type="hidden" name="steps" value="{{ a.save.steps }}">
 <button type="submit" class="analyse-panel__act">{{ a.words.saveResult }}</button>
 </form>
-<a href="{{ a.save.citeHref }}" data-analyse-cite-open>{{ a.words.citeInDossier }}</a>{% endif %}
+{% if a.save.citeHref %}<a href="{{ a.save.citeHref }}" data-analyse-cite-open>{{ a.words.citeInDossier }}</a>{% endif %}{% endif %}
+{% if a.submit %}<a href="{{ a.submit.href }}" data-analyse-submit-open>{{ a.words.submitLink }}</a>{% endif %}
 {% if a.clearHref %}<a href="{{ a.clearHref }}" data-analyse-clear>{{ a.words.clear }}</a>{% endif %}
 </div>
 {#- 065 item 2: Cite in a dossier's step: which dossier (radios below seven, else a select: REQ-006) and for or against; one post saves the
@@ -148,6 +150,36 @@
 {{ radios({ name: "side", id: "analyse-cite-side", legend: a.words.citeSide, items: [{ value: "for", text: a.words.citeFor, checked: true }, { value: "against", text: a.words.citeAgainst }] }) }}
 {{ button({ text: a.words.citeButton }) }}
 </form>{% endif %}{% endif %}
+{#- 0.7.7 W7 (FC5; C-0853): Submit a direct link's step: which of the person's own sketches, the kind of link, the marking and the grade;
+    one post sends the search and the shown route's check (never an id), and the page asks the route again. -#}
+{% if a.submit and a.submit.open %}<section class="analyse-panel__submit" data-analyse-submit aria-labelledby="analyse-submit-title">
+<h3 id="analyse-submit-title" tabindex="-1">{{ a.words.submitTitle }}</h3>
+{% if a.submit.said %}<p data-analyse-submit-said>{{ a.submit.said }}</p>
+<p><a href="{{ a.submit.cancelHref }}">{{ a.words.submitCancel }}</a></p>
+{% else %}{% set f = a.submit.form %}<p>{{ a.words.submitLede(a.steps[0].label, a.steps[a.steps.length - 1].label) }}</p>
+<form method="post" action="/cases/graph?case={{ caseId | urlencode }}" data-analyse-submit-form novalidate>
+<input type="hidden" name="_csrf" value="{{ csrf }}">
+<input type="hidden" name="submit_link" value="1">
+<input type="hidden" name="source" value="{{ a.submit.source }}">
+<input type="hidden" name="target" value="{{ a.submit.target }}">
+<input type="hidden" name="steps" value="{{ a.submit.steps }}">
+<input type="hidden" name="route" value="{{ a.submit.route }}">
+<input type="hidden" name="scheme" value="{{ f.scheme }}">
+{% set bs = [] %}{% for b in f.boards %}{% set bs = (bs.push({ value: b.value, text: b.text, checked: b.checked, selected: b.checked }), bs) %}{% endfor %}
+{% if f.boards.length < 7 %}{{ radios({ name: "board", id: "analyse-submit-board", legend: a.words.submitBoard, items: bs }) }}
+{% else %}{{ select({ name: "board", id: "analyse-submit-board", label: a.words.submitBoard, items: bs }) }}{% endif %}
+{% set ts = [] %}{% for t in f.types %}{% set ts = (ts.push({ value: t.value, text: t.text, checked: t.checked, selected: t.checked }), ts) %}{% endfor %}
+{% if f.types.length < 7 %}{{ radios({ name: "type", id: "analyse-submit-type", legend: a.words.submitType, items: ts }) }}
+{% else %}{{ select({ name: "type", id: "analyse-submit-type", label: a.words.submitType, items: ts }) }}{% endif %}
+{% if f.choices.length %}{{ markingSelect({ choices: f.choices, name: "marking", id: "analyse-submit-marking", value: f.marking, label: a.words.submitMarking, hint: a.words.submitMarkingHint }) }}{% endif %}
+<fieldset class="govuk-fieldset"><legend class="govuk-fieldset__legend">{{ a.words.submitGrade(f.scheme) }}</legend>
+{% for g in f.grades %}{% set os = [] %}{% for o in g.options %}{% set os = (os.push({ value: o.value, text: o.text, selected: o.value == g.chosen }), os) %}{% endfor %}{{ select({ name: g.name, id: g.id, label: g.label, items: os }) }}
+{% endfor %}</fieldset>
+<p class="analyse-panel__note">{{ a.words.submitSource }}</p>
+{{ button({ text: a.words.submitButton }) }}
+</form>
+<p><a href="{{ a.submit.cancelHref }}">{{ a.words.submitCancel }}</a></p>
+{% endif %}</section>{% endif %}
 <p class="analyse-panel__note">{% if a.save %}{{ a.words.noteKeep }}{% else %}{{ a.words.note }}{% endif %}</p>{% endif %}
 {% if a.said and not a.steps and a.clearHref %}<div class="analyse-panel__acts"><a href="{{ a.clearHref }}" data-analyse-clear>{{ a.words.clear }}</a></div>{% endif %}
 {% endif %}

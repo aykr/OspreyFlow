@@ -4,7 +4,7 @@
     {
       "request": "GET /v1/investigations/k-depots/sites",
       "status": 403,
-      "body": { "detail": { "error": "right_required", "right": "investigate" } }
+      "body": { "detail": { "error": "right_required", "right": "work_graph" } }
     },
     {
       "request": "GET /v1/handling-scheme",
@@ -31,7 +31,7 @@
       "body": {
         "detail": {
           "error": "right_required",
-          "right": "investigate"
+          "right": "work_graph"
         }
       }
     },
@@ -106,7 +106,7 @@
       "body": {
         "detail": {
           "error": "right_required",
-          "right": "investigate"
+          "right": "work_graph"
         }
       }
     },
@@ -116,7 +116,7 @@
       "body": {
         "detail": {
           "error": "right_required",
-          "right": "investigate"
+          "right": "work_graph"
         }
       }
     },
@@ -175,7 +175,7 @@
       "body": {
         "detail": {
           "error": "right_required",
-          "right": "investigate"
+          "right": "work_graph"
         }
       }
     }

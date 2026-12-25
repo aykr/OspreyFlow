@@ -15,8 +15,10 @@
  *  - The rows are grouped by case (a merge takes one case), a new type first within its case; a row the reader added or verified, or a
  *    link that waits for its end, has no box and no *Reject*; any other has a box (its id the value, its content token a hidden field
  *    and never words) and *Reject*, a link to the asking page.
- *  - A rejection is one `POST /v1/submissions/{item}/reject` with the reason alone, after one read of the queue for the words that say it
- *    (the label and the adder's name, which the route's answer for a rejected item does not carry); it is said once after a 303.
+ *  - A rejection is one `POST /v1/investigations/{case}/submissions/{item}/reject?via=merge_queue` with the reason alone (P2 of 0.7.7: the
+ *    case's own reject, come in from the merge queue, a shared route of ADR-145 Amendment 30), after one read of the queue for the words
+ *    that say it (the label and the adder's name, which the route's answer for a rejected item does not carry) and for the item's case;
+ *    it is said once after a 303. An item the queue does not hold names no case: nothing is sent, and it is said as a missing item.
  *  - A dry run is one `POST /v1/submissions/merge` with `confirm` false; the page it answers offers *Merge N into the dataset*, which
  *    posts exactly the same items and tokens with `confirm` true. The page keeps no memory of the dry run: the route checks the content
  *    tokens again and decides, whichever was posted.
@@ -57,6 +59,13 @@ declare module "express-session" {
 const PATH = "/studio/review-submitted";
 const MAX_ID_CHARS = 200;
 const QUEUE = v1("submissions", "queue");
+/** The Conduit's answer for an item that is not in the reader's queue (`_SUBMISSION_MISSING`), said without asking: such an item names
+ * no case to ask under, and the route answers every other way in to it exactly so. */
+const NOT_IN_THE_QUEUE: Reply = {
+  status: 404,
+  json: { detail: { error: "submission_not_found", message: "There is no such submitted item." } },
+  text: "",
+};
 
 interface RowView {
   label: string;
@@ -148,7 +157,8 @@ function groupsOf(rows: QueueRow[], datasetId: string, ticked: ReadonlySet<strin
         const choosable = !r.own && !waiting;
         return {
           label: r.label,
-          what: W.kindAndType(W.kinds[r.kind] ?? W.kinds["node"] ?? "Item", r.type),
+          // ET-S (0.7.7): a new entity type says the class it sits under, as the case's Submitted data says it.
+          what: W.kindAndType(W.kinds[r.kind] ?? W.kinds["node"] ?? "Item", r.kind === "type_proposal" && r.newTypeClass ? `under ${r.newTypeClass.charAt(0).toUpperCase()}${r.newTypeClass.slice(1)}` : r.type),
           caseName: r.caseName,
           addedBy: r.addedByName,
           verifiedBy: W.verifiedBy(r.verifiedByName, r.verifiedComment),
@@ -265,7 +275,12 @@ async function rejectPost(req: Request, res: Response, frame: Frame): Promise<vo
   const before = await readQueue(req, res, frame);
   if (before === undefined) return;
   const row = before.rows.find((r) => r.itemId === item);
-  const reply = await ask(conduit, { method: "POST", path: v1("submissions", item, "reject"), json: { reason } });
+  // P2 (0.7.7; ADR-145 Amendment 30): the case's own reject, come in from the merge queue, under the case the queue names for
+  // the item. An item the queue does not hold names no case: nothing is sent, and it is said as the Conduit says a missing item.
+  const reply =
+    row === undefined
+      ? NOT_IN_THE_QUEUE
+      : await ask(conduit, { method: "POST", path: v1("investigations", row.caseId, "submissions", item, "reject"), query: { via: "merge_queue" }, json: { reason } });
   if (reply?.status === 200) {
     req.session.reviewSaid = { datasetId, lines: [W.rejected(row?.label ?? "The item", row?.addedByName ?? "")] };
     res.redirect(303, listHref(datasetId));

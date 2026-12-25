@@ -4,7 +4,7 @@ import type { Express } from "express";
 import supertest from "supertest";
 import type { Response, Test } from "supertest";
 
-import { COOKIE_NAME } from "../../server/sessionPolicy.js";
+import { COOKIE_NAME } from "../../areas/shell/server/sessionPolicy.js";
 import { SENTINEL_SUBJECT, SENTINEL_TOKENS } from "./fakeProvider.js";
 import { PLAIN_PAGE } from "./plainPage.js";
 import { generateSecret } from "./secret.js";

@@ -18,7 +18,7 @@
  *  - the local source's detail (a server path) on the page                                                               -> MP26
  *  - no place drawn as an empty table, a camera fitted to an empty box                                                   -> MP27
  *  - the first places drawn past the cap                                                                                 -> MP28
- *  - a refusal told apart, or in the Conduit's words; a reader without `investigate` shown an empty map                  -> MP29
+ *  - a refusal told apart, or in the Conduit's words; a reader without `work_graph` shown an empty map                   -> MP29
  *  - a colour that is not a `--ch-*` token by the ontology's channel; a name not the Matrix's                            -> MP30
  *  - a node id or a reference in the page                                                                                -> MP32
  *  - the moved steps defined twice, or imported from the old path                                                        -> MP33
@@ -37,7 +37,7 @@ import type * as Stub from "../../server/types/glassShared.js";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { CASE_MAP_WORDS, GEOMETRY_CENSUS, MODULE_WORDS, positionWords, readGeometries } from "../../server/views/caseMapWords.js";
 import { SAVED_VIEW_WORDS } from "../../server/views/savedViewWords.js";
 import { archiveCentre, boundsOf, channelToken } from "../../modules/map/caseMapLogic.js";
@@ -50,6 +50,7 @@ import { NOT_FOUND_CASE, NOT_FOUND_VIEW } from "./savedViewConduit.js";
 import type { Item, View } from "./savedViewConduit.js";
 import { caseMapConduit } from "./caseMapConduit.js";
 import type { CaseMapConduit, CaseMapConduitOptions, Geometry, MapReader } from "./caseMapConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CORE = join(PAGES_DIR, "..", "..");
@@ -179,7 +180,7 @@ interface World {
 }
 
 interface WorldOptions extends Partial<Omit<CaseMapConduitOptions, "readers">> {
-  /** The readers to sign in, in order: default Alex alone (OFFICIAL-SENSITIVE, investigate). */
+  /** The readers to sign in, in order: default Alex alone (OFFICIAL-SENSITIVE, the nine parts `rights_for` gives an investigator). */
   readers?: Array<Partial<MapReader>>;
   tree?: "govuk";
 }
@@ -191,7 +192,7 @@ async function world(options: WorldOptions = {}): Promise<World> {
     unit: UNIT,
     cases: [CASE, "c-other", "c-elsewhere"],
     clearance: "OFFICIAL-SENSITIVE",
-    rights: ["investigate"],
+    rights: [...INVESTIGATE_PARTS],
     ...over,
   }));
   const { readers: _r, tree, ...rest } = options;
@@ -267,6 +268,7 @@ interface PlaceData {
 interface Data {
   page: string;
   basemap: string | null;
+  basemapBuilt: boolean;
   worker: string;
   places: PlaceData[];
   words: Record<string, string>;
@@ -304,7 +306,9 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
     // GG5d1 added `centre`: a chosen place's, or null. Batch 7 (piece 2) added `shapes`: the places drawn as their own polygons; batch 7
     // (piece 3) added `respond`: each place's detail by index, for the hover card and the detail beside the map. Batch 7 (piece 4) added
     // `draw`: the drawing module's words, under its part's key (`caseMapParts.ts`; its own test is draw-controls DR2).
-    expect(Object.keys(data).sort()).toEqual(["basemap", "centre", "draw", "links", "page", "places", "respond", "shapes", "words", "worker"]);
+    // 066: `basemapBuilt`, what the Conduit says of the basemap, so the module asks nothing of one not built.
+    expect(Object.keys(data).sort()).toEqual(["basemap", "basemapBuilt", "centre", "draw", "links", "page", "places", "respond", "shapes", "words", "worker"]);
+    expect(data.basemapBuilt).toBe(true);
     expect(data.page).toBe("case-map");
     expect(data.worker).toBe(`/assets/pages/${WORKER_FILE}`);
     expect(data.basemap).toBe(`/v1/map/local-source/${PROVIDER}`);
@@ -475,7 +479,7 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
     expect(calls(w.conduit)).toEqual([`GET /v1/investigations/${CASE}`, `GET /v1/investigations/${CASE}/working-set/members`, "GET /v1/handling-scheme", "GET /v1/me"]);
   });
 
-  it("MP29: every refusal of the case is the 404 page of a path nothing serves, and any view is too (C-0154, Q3); a reader without investigate is told the right, with no map and no table", async () => {
+  it("MP29: every refusal of the case is the 404 page of a path nothing serves, and any view is too (C-0154, Q3); a reader without work_graph is told the right, with no map and no table", async () => {
     const w = await world({ readers: [{ cases: [CASE, "c-other", "c-elsewhere"] }] });
     const nowhere = await notFoundPage(w);
     for (const path of [mapPath("c-nolevel"), mapPath("c-elsewhere"), mapPath("c-missing")]) {
@@ -494,11 +498,11 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
       expect(withoutNonce(res.text), path).toBe(nowhere);
       expect(w.conduit.calls, path).toEqual([]);
     }
-    // R103: the members read asks the right to investigate, and the page names it (REQ-044), never "Page not found".
+    // R103 (S1): the members read asks `work_graph`, the part of the retired whole it needs, and the page names it (REQ-044), never "Page not found".
     const noRight = await world({ readers: [{ rights: [] }] });
     const res = await getAs(noRight, mapPath());
     expect(res.status).toBe(403);
-    expect(mainText(res.text)).toContain("You need the right “Investigate” to open the case's map.");
+    expect(mainText(res.text)).toContain("You need the right “Work graph” to open the case's map.");
     expect(res.text).not.toContain("<table");
     expect(res.text).not.toContain('id="case-map"');
     expect(res.text).not.toContain("right_required");

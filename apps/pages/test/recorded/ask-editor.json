@@ -363,7 +363,15 @@
         "rights": [
           "ask_model",
           "extract_files",
-          "investigate"
+          "read_documents",
+          "search_records",
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
         ]
       }
     },

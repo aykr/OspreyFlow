@@ -78,7 +78,9 @@ describe("the case frame's breadcrumb leaf (uxf 022)", () => {
 
   it("WL3: the pages that hand their name over as `whereHere` are these, and no page draws a crumb of its own (a page wired later is added here, by its owner)", () => {
     const naming = readdirSync(join(PAGES, "server")).filter((f) => f.endsWith(".ts") && f !== "places.ts" && /\bwhereHere\s*:/.test(readFileSync(join(PAGES, "server", f), "utf8"))).sort();
-    expect(naming).toEqual(["caseHistoryAll.ts", "cases.ts", "document.ts", "dossiers.ts", "mapsAndSites.ts", "model.ts", "search.ts", "sitePlans.ts", "timeline.ts"]);
+    // W2 (0.7.7, seat 1): the person page names itself (`person.ts`); added here, as this test asks of a page wired later (adviser 034).
+    // W15 (0.7.7, seat 4): Search results' Everything you can open names itself by its heading (`searchEverything.ts`); added likewise.
+    expect(naming).toEqual(["caseHistoryAll.ts", "cases.ts", "document.ts", "dossiers.ts", "mapsAndSites.ts", "model.ts", "person.ts", "search.ts", "searchEverything.ts", "sitePlans.ts", "timeline.ts"]);
     // No template writes a trail of its own: the bar is the frame's, and the only template that draws "Where you are" is `context-bar.njk`.
     const own = readdirSync(join(PAGES, "views")).filter((f) => f.endsWith(".njk") && f !== "context-bar.njk" && /Where you are:/.test(readFileSync(join(PAGES, "views", f), "utf8")));
     expect(own).toEqual([]);

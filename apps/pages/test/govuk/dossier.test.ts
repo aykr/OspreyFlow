@@ -131,12 +131,13 @@ describe("one item's documents, the dossier (slice DS)", () => {
     expect(notFound.status).toBe(404);
     expect(notFound.text).toBe(nowhere.text);
 
-    const right = await openPage(PATH, { recording: answering(403, { detail: { error: "right_required", right: "investigate" } }) });
+    // S1-P: the item's documents read asks the graph's part (`work_graph`), which its refusal names (rule 15), and the page names as Admin does.
+    const right = await openPage(PATH, { recording: answering(403, { detail: { error: "right_required", right: "work_graph" } }) });
     expect(right.status).toBe(403);
-    expect(right.text).toContain("You need the right to investigate to see an item's documents.");
+    expect(right.text).toContain("You need the right “Work graph” to see an item's documents.");
     expect(right.text).toContain("Ask your administrator");
     expect(right.text).not.toContain("Page not found");
-    expect(announced(right.html)).toContain("You need the right to investigate");
+    expect(announced(right.html)).toContain("You need the right “Work graph”");
     await checkPage(right);
 
     const level = await openPage(PATH, { recording: answering(403, { detail: "Forbidden" }) });

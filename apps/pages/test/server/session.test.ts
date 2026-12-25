@@ -10,8 +10,8 @@
 import express from "express";
 import { describe, expect, it } from "vitest";
 
-import { ABSOLUTE_SECONDS, COOKIE_NAME, IDLE_SECONDS } from "../../server/sessionPolicy.js";
-import { MemorySessionStore, SESSION_KEY_PREFIX } from "../../server/sessionStore.js";
+import { ABSOLUTE_SECONDS, COOKIE_NAME, IDLE_SECONDS } from "../../areas/shell/server/sessionPolicy.js";
+import { MemorySessionStore, SESSION_KEY_PREFIX } from "../../areas/shell/server/sessionStore.js";
 import { build } from "../support/build.js";
 import { SENTINEL_TOKENS } from "../support/fakeProvider.js";
 import { generateSecret } from "../support/secret.js";

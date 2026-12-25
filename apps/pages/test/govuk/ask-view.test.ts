@@ -30,7 +30,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { FRAME_READS } from "../support/frameRead.js";
@@ -42,6 +42,7 @@ import { byRole, casesConduit } from "./casesConduit.js";
 import type { CasesConduit } from "./casesConduit.js";
 import { FOOTER_TEXTS } from "../support/footerStops.js";
 import { withoutCaseBar } from "../support/caseBar.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const WORLD: World = askWorld();
 const CASE = WORLD.case_id;
@@ -277,7 +278,7 @@ describe("a saved view's own conversation is gone from the GOV.UK Ask & Chat pag
   it("AC54: the case's page links to no view's conversation (GR1d's list and its Ask about this view are gone)", async () => {
     const token = bearer();
     const cases: CasesConduit = await casesConduit(byRole({
-      readers: [{ token, unit: WORLD.unit, rights: ["investigate"], levels: { [CASE]: "editor" }, account: "acct-senior" }],
+      readers: [{ token, unit: WORLD.unit, rights: [...INVESTIGATE_PARTS], levels: { [CASE]: "editor" }, account: "acct-senior" }],
       cases: [{ id: CASE, name: "Harbour watch", created_at: "2026-08-01T09:00:00Z", created_by: "acct-senior", owning_unit: WORLD.unit, domains: [], datasets: [], brief: { priority: "", requirements: [] } }],
       views: WORLD.saved_views.map((v) => ({ ...v, filter: v.filter as { entity_types: string[] | null; valid_from: string | null; valid_to: string | null } })),
     }));

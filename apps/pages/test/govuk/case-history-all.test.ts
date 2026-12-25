@@ -21,7 +21,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { ALL_PAGES } from "../../server/allPages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type { OpenedPage, RecordedConduit } from "../kit/page.js";
 import { checkPage } from "../kit/pageRules.js";
 import { follow } from "../kit/scriptsOff.js";
@@ -112,7 +112,8 @@ describe("the case's History (FS7)", () => {
   it("CH5: a Reports viewer is told which right; no level is the page of a path nothing serves", async () => {
     const reports = await open("reports", PATH);
     expect(reports.status).toBe(403);
-    expect(reports.text).toContain("You need the right to investigate");
+    // S1-P: the history read asks the graph's part, which the refusal names (rule 15) and the page names as Admin does.
+    expect(reports.text).toContain("You need the right “Work graph” to see a case's history.");
     const stranger = await open("stranger", PATH);
     expect(stranger.status).toBe(404);
     for (const path of ["/cases/case-history", `${PATH}&other=1`, `${PATH}&kind=`]) {

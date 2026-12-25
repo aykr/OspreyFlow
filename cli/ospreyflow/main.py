@@ -10,6 +10,7 @@ injectable, which is how the tests drive it without Docker.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import getpass
 import importlib.util
@@ -21,7 +22,7 @@ import subprocess
 import sys
 import time
 import webbrowser
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -30,6 +31,8 @@ import yaml
 from . import (
     conduit_client,
     demo,
+    install_routes,
+    install_steps,
     local_models,
     questions,
     screen_ask,
@@ -55,21 +58,25 @@ from .answers import (
 )
 from .cloud import build_enterprise, build_small
 from .doctor import (
-    TRUST_EMAIL_FIX,
-    TRUST_EMAIL_SAYS,
+    TRUST_EMAIL_WARNING,
     Check,
     GpuPlan,
     Probes,
     ServerPlan,
     SystemProbes,
     backups_checks,
+    certificate_checks,
     deployment_name_of,
+    final_server_checks,
     format_check,
     gpu_checks,
     gpu_plan,
+    graph_heap,
     joins_by_email,
+    pack_memory_check,
     retired_model_checks,
     run_doctor,
+    server_machine_checks,
 )
 from .home import (
     CommandRefused,
@@ -86,10 +93,13 @@ from .progress import (
     Finished,
     Output,
     PlainReporter,
+    Ready,
     Reporter,
+    ServerReady,
     StageBegan,
     StageEnded,
     StageEvents,
+    StepsPlanned,
 )
 from .run import (
     Capture,
@@ -164,6 +174,23 @@ class _Context:
         #: (and said again, plainly, once it has gone) instead of printed.
         self.on_screen = False
         self.said_after: list[str] = []
+        #: The folder a refused removal left (`HoldsWhatAnInstallDidNotMake`): the failure screen.
+        self.refusal_folder = ""
+        #: The install's steps (`install_steps.plan`) once it has said them, for the words that
+        #: name one ("step 5 of 7").
+        self.plan: list[install_steps.Planned] | None = None
+        #: INS-1: what the questions decided about the map ("none", or the region), once they have
+        #: been asked; None while they have not (then the install, as with `--yes`, asks nothing).
+        self.map_answer: str | None = None
+        #: INS-2: a server's answers as the questions made them, saved to install.yaml as the
+        #: install begins writing; None when they came from a file or `--yes`.
+        self.answers_to_save: Mapping[str, Any] | None = None
+        #: INS-2 part 3: each one-time code the install made (username, code), read from the
+        #: harness's own channel and held here alone, never a step's line, a log or a file; said
+        #: once at the end (`_say_the_codes`), then forgotten.
+        self.one_time_codes: list[tuple[str, str]] = []
+        #: The end screen's hold of them (`screen_code.OneTimeCodes`), where it has one.
+        self.end_codes: Any = None
         #: The ports a named install's checks use, once `_prepare_named` has run (the screen's first
         #: screen shows the checks before the answers, so it prepares first).
         self.named_ports: tuple[int, ...] | None = None
@@ -244,6 +271,28 @@ class _Context:
         """`harness.apply` is given a descriptor for its stages only on the screen, never in plain
         mode, and only where a descriptor can be handed to a child (POSIX; untested elsewhere)."""
         return self.on_screen and "harness.apply" in argv and _descriptors_can_be_passed()
+
+    @contextlib.contextmanager
+    def stage(self, name: str) -> Iterator[dict[str, bool]]:
+        """A stage of the install's own that runs here, not as a command (a server's checks, its
+        final checks: INS-2 point 1): begun now, ended as the block ends, failed where it raised or
+        set `failed` in what it is given."""
+        began = self.clock()
+        said = {"failed": False}
+        self.report(StageBegan(name, name, screen_only=True))
+        try:
+            yield said
+        except BaseException:
+            self.report(StageEnded(name, name, self.clock() - began, "failed", screen_only=True))
+            raise
+        outcome: Literal["done", "failed"] = "failed" if said["failed"] else "done"
+        self.report(StageEnded(name, name, self.clock() - began, outcome, screen_only=True))
+
+    def stage_after(self, name: str, seconds: float, done: bool = True) -> None:
+        """A stage that ran before the screen began, said on it with the time it took."""
+        self.report(StageBegan(name, name, screen_only=True))
+        outcome: Literal["done", "failed"] = "done" if done else "failed"
+        self.report(StageEnded(name, name, seconds, outcome, screen_only=True))
 
     def step(self, name: str, argv: Sequence[str], **kwargs: Any) -> None:
         began = self.clock()
@@ -688,11 +737,54 @@ def _doctor(args: argparse.Namespace, probes: Probes, product: Path, env: Mappin
             model_states=getattr(probes, "model_key_states", lambda: None)(),
             # Review3's second S2: submitted items the Conduit could not read the markings of.
             submissions_waiting=getattr(probes, "submissions_waiting", lambda: None)(),
+            # 0.7.7 item 0.2 (hand-off 008): the heap a demo pack would load under.
+            heap_env=env,
+            deployment_env=_deployment_env_of(product),
         )
         + _backups_checks(probes, product, made, env)
         + retired_model_checks(made)
     )  # fmt: skip
     return 0 if ok else 1
+
+
+def _deployment_env_of(product: Path) -> Path | None:
+    """The checkout's own deployment's `deployment.env`, or None where there is no checkout."""
+    try:
+        return deployment_dir(product) / "deployment.env"
+    except (OSError, ValueError, yaml.YAMLError, CommandRefused):
+        return None
+
+
+def _memory_is_short(ctx: _Context, lines: Sequence[str]) -> bool:
+    """Whether a demonstration that lost its graph store has memory as the evident cause: Docker
+    has less than the load needs at the graph store's heap (the doctor's own comparison,
+    `pack_memory_check`). False where the load did not lose its store, or Docker did not say. The
+    technical detail (Docker's memory, the heap, where it is set) goes to install.log, not the
+    screen."""
+    if not any(install_steps.GRAPH_STORE_LOST_MARK in line for line in lines):
+        return False
+    info = ctx.probes.docker_info() or {}
+    total = info.get("MemTotal")
+    heap = graph_heap(ctx.env, ctx.deployment / "deployment.env", total)
+    check = pack_memory_check(total, heap)
+    ctx.report(
+        Output(
+            "install: the demonstration's load lost the graph store; "
+            + (f"memory is the evident cause: {check.says}" if check is not None
+               else "Docker's memory is not under what the load needs at the store's heap")
+        )
+    )
+    return check is not None
+
+
+def _say_the_pack_memory(ctx: _Context) -> None:
+    """0.7.7 item 0.2 (hand-off 008): before a demo pack loads, a warning where Docker has less
+    memory than the load needs at the graph store's heap. It does not stop the load."""
+    info = ctx.probes.docker_info() or {}
+    total = info.get("MemTotal")
+    heap = graph_heap(ctx.env, ctx.deployment / "deployment.env", total)
+    if (check := pack_memory_check(total, heap)) is not None:
+        print(format_check(check))
 
 
 def _backups_checks(
@@ -741,7 +833,6 @@ def server_plan(answers: Answers) -> ServerPlan | None:
     return ServerPlan(
         host=origin.hostname or "",
         port=origin.port or 443,
-        dashboards=answers.dashboards,
         certificate=tls["certificate"],
         key=tls["key"],
         ca=tls.get("ca"),
@@ -772,7 +863,35 @@ def _flow_flags(args: argparse.Namespace) -> dict[str, str]:
         **({"implementation_party": party} if party else {}),
         **({"markings_profile": profile} if profile else {}),
         **({"marking_label": label} if label else {}),
+        **({"map_region": str(args.map_region)} if getattr(args, "map_region", None) else {}),
     }
+
+
+def _map_offer(
+    ctx: _Context, args: argparse.Namespace
+) -> tuple[tuple[str, ...] | None, Callable[[Sequence[str]], str | None]]:
+    """What the questions need to ask about the map (INS-1: asked with the other answers, not after
+    the install): the regions to offer, or None where nothing is asked (`--quiet`; `--map-region`
+    answers for the person), and the region the chosen packs declare. What `scripts.demo_packs`
+    says is asked of the checkout once, when it is first wanted, never to a person who says no."""
+    declared: dict[str, str] | None = None
+
+    def suggest(chosen: Sequence[str]) -> str | None:
+        nonlocal declared
+        if not chosen:
+            return None
+        if declared is None:
+            declared = demo.pack_regions(ctx.product, ctx.capture)
+        return map_verbs.suggested_region(chosen, declared)
+
+    return (None if ctx.quiet else map_verbs.KNOWN_REGIONS), suggest
+
+
+def _take_map_answer(ctx: _Context, raw: dict[str, Any]) -> dict[str, Any]:
+    """The map's answer is not an install answer: it is kept for the install's last step."""
+    answer = raw.pop("_map", None)
+    ctx.map_answer = None if answer is None else str(answer)
+    return raw
 
 
 def _prompted_answers(
@@ -781,12 +900,63 @@ def _prompted_answers(
     packs: Sequence[str],
     starter: starters.Starter | None = None,
     flags: Mapping[str, str] | None = None,
+    map_regions: Sequence[str] | None = None,
+    suggest: Callable[[Sequence[str]], str | None] | None = None,
+    *,
+    server: bool = False,
+    people: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
-    """The guided install's questions, asked with `ctx.ask`. They are `questions.flow`'s, which
-    the terminal screen drives too."""
-    return questions.drive(
-        questions.flow(mode, packs, starter, flags, demo.REAL_DATA_PACKS), ctx.ask
+    """The guided install's questions, asked with `ctx.ask`, each saying its number. They are
+    `questions.flow`'s, which the terminal screen drives too. `server`: Small on a server the
+    organisation provides (INS-2), whose `people` the flags already name."""
+
+    def again() -> questions.Flow:
+        return questions.flow(
+            mode, packs, starter, flags, demo.REAL_DATA_PACKS, map_regions, suggest,
+            server=server, people=people,
+        )  # fmt: skip
+
+    if server and questions.demo_needs_admin(people):
+        print(questions.DEMO_NEEDS_ADMIN)
+    return questions.drive(again(), ctx.ask, again)
+
+
+def _server_route(args: argparse.Namespace) -> bool:
+    """Whether the questions are a server the organisation provides (INS-2): Small, not built in a
+    cloud (`--cloud`)."""
+    return args.mode == "small" and not args.cloud
+
+
+def _flag_people(args: argparse.Namespace, base: Mapping[str, Any] | None = None) -> list[Any]:
+    """The people the answers will name (`sign_in.initial_people` of `base`, with `--admin`,
+    `--person` and `--people-file` merged in, as the install merges them after the questions)."""
+    merged = people_into_answers(
+        dict(base or {}), admins=args.admin, persons=args.person, people_file=args.people_file
     )
+    return list((merged.get("sign_in") or {}).get("initial_people") or [])
+
+
+#: Where the questions save a server's answers (INS-2, the drawing's step 5: "Your answers are
+#: saved to install.yaml"), beside the checkout's `osprey.yaml`.
+ANSWERS_FILE = "install.yaml"
+
+
+def _save_answers(ctx: _Context, raw: Mapping[str, Any], force: bool) -> None:
+    """The answers the questions made, saved to `install.yaml` (the person's own: it names people),
+    so the same install can be run again, or on another server, with `--config`. A file there that
+    says something else is replaced only with `--force`, as `osprey.yaml` is."""
+    path = ctx.product / ANSWERS_FILE
+    text = yaml.safe_dump(dict(raw), sort_keys=False)
+    if path.is_file() and path.read_text(encoding="utf-8") != text and not force:
+        raise CommandRefused(
+            f"{path} already exists and differs from these answers. Nothing was changed; run "
+            "again with --force to replace it."
+        )
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(text)
+    print(f"Saved your answers to {path}.")
 
 
 def _starter_into(raw: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
@@ -854,6 +1024,61 @@ def _uses_screen(args: argparse.Namespace, ctx: _Context) -> bool:
     )
 
 
+def _cloud_screen(args: argparse.Namespace, ctx: _Context) -> bool:
+    """Whether a cloud server's or a cluster's install runs on the progress and plan screens (D-393;
+    seat 1's 060). It starts from the settings file, so, unlike `_uses_screen`, `--config` does not
+    turn the screen off: at a terminal with the screen's extra installed it is on, unless `--yes`,
+    `--plain` or `--quiet` (then the plan's counts and its question are typed, or `--yes` asks
+    nothing, as before)."""
+    stdin_tty, stdout_tty = ctx.terminal
+    return (
+        selection.choose(
+            stdin_tty=stdin_tty,
+            stdout_tty=stdout_tty,
+            plain=args.plain,
+            no_questions=bool(args.yes or ctx.quiet),
+            extra=ctx.screen_available(),
+        )  # fmt: skip
+        == "screen"
+    )
+
+
+def _cloud_on_the_screen(
+    ctx: _Context,
+    args: argparse.Namespace,
+    answers: Answers,
+    route: Literal["cloud", "cluster"],
+    build: Callable[..., int],
+) -> int:
+    """A cloud server's or a cluster's install under the progress screen (D-393): its steps and
+    waits drawn from its table, its plan on the plan screen, where "Make it" alone makes anything
+    (`cloud._decided`). Its one-time code is said once, after the screen has gone."""
+    steps = (install_routes.CLOUD if route == "cloud" else install_routes.CLUSTER).plan(
+        demo=None, map_region=None
+    )
+
+    def work(session: Session) -> int:
+        before = ctx.reporter
+        ctx.reporter, ctx.on_screen = session.report, True
+        ctx.report(StepsPlanned(tuple(steps), route))
+        session.set_plan(steps)
+        try:
+            return build(ctx, args, answers, session)
+        finally:
+            ctx.reporter, ctx.on_screen = before, False
+
+    try:
+        code = ctx.progress(work, log_path=ctx.product / "install.log")
+    finally:
+        for line in ctx.said_after:
+            print(line)
+        ctx.said_after = []
+        # As the server's route (seat 1's 065): a code shown on the Ready screen (S) and passed on
+        # (Enter) is forgotten; one never shown is said here, once, so nobody is left without it.
+        _end_the_codes(ctx)  # after the screen, once: never a line of its log
+    return code
+
+
 def _starter_named(args: argparse.Namespace) -> starters.Starter | None:
     if not args.starter:
         return None
@@ -875,15 +1100,20 @@ def _screen_answers(
     args: argparse.Namespace, ctx: _Context, packs: Sequence[str]
 ) -> dict[str, Any]:
     """The same questions as the plain prompts, asked on the screen (`screen_form.Form` over
-    `questions.flow`). Its first screen shows the up-front checks, so a named install's address
+    `questions.flow`), the map's included. Its first screen shows the up-front checks, so a named
+    install's address
     and ports are prepared before it. Sets `args.mode` when the screen asked for it."""
     starter = _starter_named(args)
     if ctx.target.named:
         ctx.named_ports = _prepare_named(ctx, args)
     flag = f" --name {ctx.target.name}" if ctx.target.named else ""
+    regions, suggest = _map_offer(ctx, args)
+    # INS-2: a server's screens start from the install.yaml its last run saved, if one is here.
+    base = _saved_server_answers(ctx, args)
     form = screen_form.Form(
         packs=packs, real_data_packs=demo.REAL_DATA_PACKS, flags=_flow_flags(args),
-        mode=args.mode, starter=starter, name_flag=flag,
+        mode=args.mode, starter=starter, name_flag=flag, map_regions=regions, suggest=suggest,
+        base=base, people=tuple(_flag_people(args, base)),
     )  # fmt: skip
 
     def checks(mode: str) -> list[Check]:
@@ -907,14 +1137,62 @@ def _screen_answers(
         except (AnswersRefused, CommandRefused) as refusal:
             return f"These answers cannot be installed as they stand: {refusal}"
 
+    def server_checks(raw: dict[str, Any]) -> list[Check]:
+        return server_machine_checks(ctx.probes, ctx.product, _screen_server_plan(raw))
+
+    def certificate(raw: dict[str, Any]) -> list[Check]:
+        return certificate_checks(ctx.probes, ctx.product, _screen_server_plan(raw))
+
     deployment = ""
     if ctx.target.named:
         deployment = f"Deployment: {ctx.target.name}, at {ctx.named_install[0]}"
-    done = ctx.screen(screen_form.Request(form, checks, folder_checks, review, deployment))
+    done = ctx.screen(
+        screen_form.Request(
+            form, checks, folder_checks, review, deployment,
+            server_checks=server_checks, certificate_checks=certificate,
+            answers_file=ctx.product / ANSWERS_FILE,
+        )
+    )  # fmt: skip
     if done is None:
         raise _Quit
     args.mode = done.mode
-    return done.raw()
+    return _take_map_answer(ctx, done.raw())
+
+
+def _saved_server_answers(ctx: _Context, args: argparse.Namespace) -> dict[str, Any]:
+    """The install.yaml a server's screens saved (INS-2), to start them from: only a server's
+    (`mode: small` with `server:`), and only where no other mode was asked for."""
+    path = ctx.product / ANSWERS_FILE
+    if args.mode not in (None, "small") or args.cloud or ctx.target.named or not path.is_file():
+        return {}
+    try:
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    if not isinstance(loaded, dict) or loaded.get("mode") != "small" or not loaded.get("server"):
+        return {}
+    return loaded
+
+
+def _screen_server_plan(raw: Mapping[str, Any]) -> ServerPlan:
+    """What a server's screens have answered so far, as the doctor's server checks read it: the
+    machine's own checks need only the port and the backups folder; the certificate's need the
+    address and the files (`~` read as the install reads it)."""
+    from urllib.parse import urlsplit
+
+    server = raw.get("server") or {}
+
+    def path(key: str) -> str:
+        value = str(server.get(key) or "")
+        return str(Path(value).expanduser()) if value else ""
+
+    return ServerPlan(
+        host=(urlsplit(str(server.get("address") or "")).hostname or "").lower(),
+        certificate=path("certificate"),
+        key=path("key"),
+        ca=path("ca") or None,
+        backups=path("backups") or None,
+    )
 
 
 def _raw_answers(args: argparse.Namespace, ctx: _Context, packs: Sequence[str]) -> dict[str, Any]:
@@ -923,7 +1201,22 @@ def _raw_answers(args: argparse.Namespace, ctx: _Context, packs: Sequence[str]) 
             return _screen_answers(args, ctx, packs)
         _say_when_screen_is_missing(args, ctx)
         starter = _starter_named(args)
-        return _prompted_answers(ctx, args.mode, packs, starter, _flow_flags(args))
+        regions, suggest = _map_offer(ctx, args)
+        server = _server_route(args)
+        return _take_map_answer(
+            ctx,
+            _prompted_answers(
+                ctx,
+                args.mode,
+                packs,
+                starter,
+                _flow_flags(args),
+                regions,
+                suggest,
+                server=server,
+                people=_flag_people(args) if server else (),
+            ),  # fmt: skip
+        )
     return _starter_into(_file_or_default_answers(args), args)
 
 
@@ -1094,17 +1387,105 @@ class _Retry(Exception):
         self.said = list(said)
 
 
+class _StoppedHere(Exception):
+    """The person chose "Stop here, and keep what works" on the failure screen of an optional step
+    (a demonstration, the map: INS-1 part 3). `step` says which ("step 5 of 7"); `pack_lines` and
+    `map_lines` are what is left to do, as the end would have said it."""
+
+    def __init__(
+        self, step: str, pack_lines: Sequence[str] = (), map_lines: list[str] | None = None
+    ) -> None:
+        super().__init__("stopped")
+        self.step = step
+        self.pack_lines = list(pack_lines)
+        self.map_lines = map_lines
+
+
+class _Seen:
+    """Standard output while a demonstration loads: every line passes through to where it went
+    before (the terminal, or the screen's lines), and is kept, so the install can say why the load
+    failed in the words the load itself used (0.2's lost graph store)."""
+
+    def __init__(self, to: Any) -> None:
+        self._to = to
+        self.lines: list[str] = []
+        self._partial = ""
+
+    def write(self, text: str) -> int:
+        *lines, self._partial = (self._partial + text).split("\n")
+        self.lines += lines
+        return int(self._to.write(text) or 0)
+
+    def flush(self) -> None:
+        self._to.flush()
+
+    def seen(self) -> list[str]:
+        return [*self.lines, *([self._partial] if self._partial else [])]
+
+
+def _name_flag(ctx: _Context) -> str:
+    return f" --name {ctx.target.name}" if ctx.target.named else ""
+
+
 def _install(args: argparse.Namespace, ctx: _Context) -> int:
     """The install, started again from its first screen when the failure screen's Remove and
     retry has cleared the way."""
     mode_given = args.mode
-    while True:
-        try:
-            return _install_once(args, ctx)
-        except _Retry as again:
-            for line in again.said:
-                print(line)
-            args.mode = mode_given  # the first screen asks again, as it did the first time
+    try:
+        while True:
+            try:
+                return _install_once(args, ctx)
+            except _Retry as again:
+                for line in again.said:
+                    print(line)
+                args.mode = mode_given  # the first screen asks again, as it did the first time
+    finally:
+        # 055: however the install ends by itself (a step failed after the first administrator
+        # was made, Ctrl+C), a code held and never shown is said, once, here; one shown on the end
+        # screen (S) is forgotten whatever the way out, so it never shows twice. Nothing is left to
+        # say after a normal end: the routes have said theirs already, by the same function.
+        _end_the_codes(ctx)
+
+
+def _code_lines(ctx: _Context) -> list[str]:
+    """The one-time codes as the words that say them, and forgotten (`ctx.one_time_codes` is empty
+    after)."""
+    codes, ctx.one_time_codes = ctx.one_time_codes, []
+    if not codes:
+        return []
+    lines = [""]
+    if len(codes) == 1:
+        username, code = codes[0]
+        lines.append(
+            f"{username} signs in with this one-time code, shown once and kept nowhere: {code}"
+        )
+    else:
+        lines.append("Each person's one-time code, shown once and kept nowhere:")
+        lines.extend(f"  {username}: {code}" for username, code in codes)
+    lines.append("They choose their own password at their first sign-in.")
+    return lines
+
+
+def _forget_what_was_shown(ctx: _Context) -> None:
+    """A code the Ready screen showed (S) or forgot (Enter) is not said again, by whatever end."""
+    if getattr(ctx, "end_codes", None) is not None:
+        if getattr(ctx.end_codes, "state", "") in ("shown", "forgotten"):
+            ctx.one_time_codes = []
+
+
+def _end_the_codes(ctx: _Context) -> None:
+    """The one place that says the install's one-time codes, at every end the install reaches by
+    itself (well, or with a failure, on every route): a code the end screen showed (S) or forgot is
+    dropped; the rest are said once, on this terminal (never in a log), then forgotten. Whatever
+    goes wrong in saying (a closed output, a character it cannot write), the codes are dropped and
+    no error that carries one is raised. An install that is killed, or whose terminal is lost, is
+    not covered: it ends as it always did (the guide says what to do then)."""
+    try:
+        _forget_what_was_shown(ctx)
+        ctx.end_codes = None
+        _say_the_codes(ctx)
+    except Exception:  # noqa: BLE001 - the exception may hold the line with the code
+        ctx.one_time_codes = []
 
 
 def _install_once(args: argparse.Namespace, ctx: _Context) -> int:
@@ -1158,10 +1539,18 @@ def _install_once(args: argparse.Namespace, ctx: _Context) -> int:
     # ADR-114 Amendment 33 decision 1: or installed onto a server of your own (`server:`), every
     # store in a container.
     own_server = args.mode == "small" and bool(answers.server)
+    # INS-2: a server's answers that the questions made are saved to install.yaml, as they install.
+    ctx.answers_to_save = raw if own_server and args.config is None and not args.yes else None
     if own_server and args.cloud:
         raise CommandRefused(
             "Build a server with --cloud, or install onto one you have with server: in the "
             "answers file, not both. Nothing was installed."
+        )
+    if answers.operator_cidrs and not args.cloud:
+        # Read only when the install builds Small on Azure; anywhere else it would be ignored.
+        raise CommandRefused(
+            "cloud.operator_cidrs is read only when the install builds Small on Azure (--cloud "
+            "azure); these answers build nothing, so take it out. Nothing was installed."
         )
     if args.mode == "enterprise" and not answers.external and not args.cloud:
         raise CommandRefused(
@@ -1187,27 +1576,70 @@ def _install_once(args: argparse.Namespace, ctx: _Context) -> int:
             "public_origin"
         )
         named_ports = (named._port_of(str(written)),) if written else None
-    # The server runs the stack as Lite does, so it needs what Lite needs (Docker and its ports).
-    doctor_mode = "lite" if on_server else args.mode
-    checks = run_doctor(
-        doctor_mode, ctx.probes, product=ctx.product, cloud=args.cloud, ports=named_ports,
-        server=server_plan(answers) if own_server else None,
-        gpu=_gpu_of(answers, _product_config(ctx.product)),
-    )  # fmt: skip
-    if not args.cloud and args.mode != "enterprise":
-        # ADR-114 Amendment 38 decision 8: the folder these answers name, before anything is
-        # written: one inside the checkout refused, one a sync client copies warned of.
-        checks = [*checks, *_folder_checks(ctx, answers)]
-    if not _print_checks(checks):
+    # INS-1: a Lite install on this computer says its steps, the first of which is this check.
+    # On the screen they are said by the install's own screen (`work`, below), from the time the
+    # check took here; in plain mode as they come.
+    lite_here = args.mode == "lite" and not args.cloud
+    on_the_screen = _uses_screen(args, ctx)
+    # INS-2 point 1: a server says its steps as Lite does, from its own table; its first is this
+    # check (`check this server`), said around it in typed output and on the screen after it.
+    server_here = on_server or own_server
+    server_screen = on_the_screen and server_here and _server_on_screen(args, answers)
+    plan = _install_plan(ctx, args, answers) if lite_here else []
+    if server_here:
+        plan = _server_install_plan(ctx, args, answers)
+    ctx.plan = plan
+    checked_from, check = ctx.clock(), install_steps.CHECK_STAGE
+    if lite_here and not on_the_screen:
+        ctx.report(StepsPlanned(tuple(plan)))
+        ctx.report(StageBegan(check, check, screen_only=True))
+    server_check = contextlib.nullcontext({"failed": False})
+    if server_here and not server_screen:
+        ctx.report(StepsPlanned(tuple(plan), "server"))
+        server_check = ctx.stage("check this server")  # type: ignore[assignment]
+    with server_check as said:
+        # The server runs the stack as Lite does, so it needs what Lite needs (Docker, its ports).
+        doctor_mode = "lite" if on_server else args.mode
+        checks = run_doctor(
+            doctor_mode, ctx.probes, product=ctx.product, cloud=args.cloud, ports=named_ports,
+            server=server_plan(answers) if own_server else None,
+            gpu=_gpu_of(answers, _product_config(ctx.product)),
+            heap_env=ctx.env, deployment_env=ctx.deployment / "deployment.env",
+        )  # fmt: skip
+        if not args.cloud and args.mode != "enterprise":
+            # ADR-114 Amendment 38 decision 8: the folder these answers name, before anything is
+            # written: one inside the checkout refused, one a sync client copies warned of.
+            checks = [*checks, *_folder_checks(ctx, answers)]
+        checked = _print_checks(checks)
+        said["failed"] = not checked
+    checked_in = ctx.clock() - checked_from
+    if lite_here and not on_the_screen:
+        ctx.report(
+            StageEnded(check, check, checked_in, "done" if checked else "failed", screen_only=True)
+        )  # fmt: skip
+    if not checked:
         print("Nothing was installed. Fix the above and run ospreyflow install again.")
         return 1
     if args.mode == "small" and args.cloud:
+        # INS-2 point 1 and seat 1's 060: the cloud's steps on the progress screen, its plan on the
+        # plan screen before anything is made; in typed output where there is no screen.
+        if _cloud_screen(args, ctx):
+            return _cloud_on_the_screen(ctx, args, answers, "cloud", build_small)
+        cloud_steps = install_routes.CLOUD.plan(demo=None, map_region=None)
+        ctx.report(StepsPlanned(tuple(cloud_steps), "cloud"))
         return build_small(ctx, args, answers)
-    if on_server or own_server:
-        return _install_on_server(ctx, args, answers)
-    if args.mode == "enterprise" and args.cloud:
-        return build_enterprise(ctx, args, answers)
+    if server_here:
+        if not server_screen:
+            return _install_on_server(ctx, args, answers)
+        return _install_on_server_screen(ctx, args, answers, plan, checked_in)
     if args.mode == "enterprise":
+        if args.cloud and _cloud_screen(args, ctx):
+            return _cloud_on_the_screen(ctx, args, answers, "cluster", build_enterprise)
+        ctx.report(
+            StepsPlanned(tuple(install_routes.CLUSTER.plan(demo=None, map_region=None)), "cluster")
+        )
+        if args.cloud:
+            return build_enterprise(ctx, args, answers)
         return _install_on_cluster(ctx, args, answers)
 
     demo_accounts = answers.demo_accounts and not args.no_demo_accounts
@@ -1215,7 +1647,7 @@ def _install_once(args: argparse.Namespace, ctx: _Context) -> int:
     # 0.7.5 item 9b: a folder this run makes is its own to clean up if the build fails; one that
     # was there before is never removed by it.
     made_here = ctx.target.named and not ctx.target.folder.exists()
-    if not _uses_screen(args, ctx):
+    if not on_the_screen:
         return _build_and_start(ctx, args, answers, packs, map_unit, bool(demo_accounts), made_here)
     log = ctx.target.folder.parent / f"{ctx.target.name}-install.log"
     if not ctx.target.named:
@@ -1225,7 +1657,11 @@ def _install_once(args: argparse.Namespace, ctx: _Context) -> int:
         """The install on screens 8 to 10: its stages and lines are drawn as they come, and a
         failed step asks what to do rather than deciding."""
         before = ctx.reporter
+        session.set_plan(plan)
         ctx.reporter, ctx.on_screen = session.report, True
+        # Step 1, done before the screen began: shown done, with the time it took.
+        ctx.report(StageBegan(check, check, screen_only=True))
+        ctx.report(StageEnded(check, check, checked_in, screen_only=True))
         try:
             return _build_and_start(
                 ctx, args, answers, packs, map_unit, bool(demo_accounts), made_here, session
@@ -1244,6 +1680,7 @@ def _install_once(args: argparse.Namespace, ctx: _Context) -> int:
         # D-222: after the screen, so each one-time code reaches this terminal alone, never the
         # screen's log.
         _add_keycloak_people(ctx, answers)
+        _end_the_codes(ctx)
     return code
 
 
@@ -1261,7 +1698,8 @@ def _build_and_start(
     the closing lines. With a `session` (the screen) a failed step is put to the person."""
     # Removal is offered only while the deployment is not yet built and started, which is where
     # plain `--yes` removes; a step after it failing leaves the deployment, on both paths.
-    built = False
+    pack_lines: list[str] = []
+    later = f"ospreyflow doctor{_name_flag(ctx)}"
     try:
         if ctx.target.named:
             _write_named_config(ctx, args, answers, map_unit)
@@ -1271,36 +1709,119 @@ def _build_and_start(
         apply = _apply_argv(ctx, args)
         if demo_accounts:
             apply.append("--demo-analyst")
-        try:
-            ctx.step("build and start the deployment", apply)
-        except StepFailed:
-            if ctx.target.named and session is None:
-                _after_a_failed_install(ctx, args, made_here)
-            raise
-        built = True
+        while True:  # INS-1 part 3: "Try step n again" runs apply again, not the install
+            try:
+                ctx.step("build and start the deployment", apply)
+                break
+            except StepFailed as failed:
+                if session is None:
+                    if ctx.target.named:
+                        _after_a_failed_install(ctx, args, made_here)
+                    raise
+                if (
+                    _ask_after_a_failed_install(ctx, session, failed, made_here, later=later)
+                    != "retry"
+                ):
+                    raise
         if ctx.target.named:
             named.remember(ctx.env, ctx.target.name)
-        if demo_accounts:
-            ctx.step(
-                "register the sign-in",
-                [*ctx.python, "-m", "harness.register_sign_in", *ctx.named_args()],
-            )
-        _add_demo_packs(ctx, answers)
-        if _keycloak_people(answers) and session is None:
-            _add_keycloak_people(ctx, answers)  # D-222; on the screen, after it (`_install`)
-    except StepFailed as failed:
-        if session is not None:
-            _ask_after_a_failed_install(ctx, session, failed, made_here, built=built)
-        raise
-    map_lines = _offer_the_map(ctx, args, map_unit, session, answers.demo_packs)
+        pack_lines = _add_demo_packs(ctx, answers, session, made_here)
+        map_lines = _offer_the_map(ctx, args, map_unit, session, made_here)
+    except _StoppedHere as stopped:
+        # "Stop here, and keep what works" at a demonstration or the map: what works is kept, and
+        # what is left is said once the screen has gone.
+        ctx.said_after = [
+            *_closing_lines(ctx, answers, packs, demo_accounts, map_unit, stopped.map_lines),
+            *stopped.pack_lines,
+            f"The install stopped at {stopped.step}, as you chose; the steps after it were not "
+            "run.",
+        ]
+        return 1
+    # INS-1: the steps only go forward. The sign-in is registered last (the drawings' step 7, Final
+    # checks), after the demonstration (5) and the map (6), neither of which needs it: a pack's seed
+    # finds the demo accounts in the realm `apply --demo-analyst` imports and reads only Keycloak's
+    # administrator password, which `apply` writes; the map signs in as nobody
+    # (`tests/cli/test_install_steps_go_forward.py`).
+    while True:
+        try:
+            if demo_accounts:
+                ctx.step(
+                    "register the sign-in",
+                    [*ctx.python, "-m", "harness.register_sign_in", *ctx.named_args()],
+                )
+            if _keycloak_people(answers) and session is None:
+                _add_keycloak_people(ctx, answers)  # D-222; on the screen, after it (`_install`)
+            break
+        except StepFailed as failed:
+            if (
+                session is None
+                or _ask_after_a_failed_install(
+                    ctx, session, failed, made_here, built=True, later=later
+                )
+                != "retry"
+            ):
+                raise
     lines = _closing_lines(ctx, answers, packs, demo_accounts, map_unit, map_lines)
+    lines += pack_lines
     if ctx.on_screen:
         ctx.said_after = lines
-        ctx.report(Finished(tuple(lines)))
+        ctx.report(
+            Finished(
+                tuple(lines),
+                ready=_ready(ctx, args, answers, demo_accounts, _not_loaded(pack_lines)),
+                trust_how=tuple(trust_words(ctx.deployment, ctx.origin())),
+            )
+        )
     else:
         for line in lines:
             print(line)
-    return 0
+        _end_the_codes(ctx)  # D-222's people's codes, when there was no screen; with one, after it
+    return 1 if pack_lines else 0
+
+
+#: The demo accounts the end screen names, and what each is for (the drawings, D-389); held to
+#: `harness.realm`'s subjects by `tests/cli/test_screen_steps.py`.
+DEMO_ACCOUNTS = (
+    ("osprey-demo-analyst", "to work a case"),
+    ("osprey-demo-admin", "to run the service"),
+)
+
+
+def _not_loaded(pack_lines: Sequence[str]) -> tuple[str, ...]:
+    """The commands `_failed_pack_lines` gave for the packs that did not load."""
+    return tuple(
+        line.partition(" again with: ")[2] for line in pack_lines if " again with: " in line
+    )
+
+
+def _ready(
+    ctx: _Context,
+    args: argparse.Namespace,
+    answers: Answers,
+    demo_accounts: bool,
+    not_loaded: tuple[str, ...] = (),
+) -> Ready:
+    """The end screen's facts (INS-1 point 7): the address; who to sign in as; the folder and the
+    file the passwords are kept in, named and never read; whether there is a certificate to trust;
+    the case the demonstration opens on; how to stop it."""
+    folder = str(ctx.deployment)
+    home = str(Path.home())
+    if folder == home or folder.startswith(home + os.sep):
+        folder = "~" + folder[len(home) :]
+    starter = answers.starter
+    loaded = starter is not None and all(p in answers.demo_packs for p in starter.domain.demo_packs)
+    name = f" --name {ctx.target.name}" if ctx.target.named else ""
+    return Ready(
+        origin=ctx.origin().rstrip("/") + "/",
+        accounts=DEMO_ACCOUNTS if demo_accounts else (),
+        secrets_folder=folder.rstrip(os.sep) + os.sep,
+        secrets_file="deployment.env",
+        trust=(ctx.deployment / "pki" / "root.pem").is_file(),
+        case=starter.domain.demo_case if starter is not None and loaded and not not_loaded else "",
+        stop=f"ospreyflow stop{name}",
+        steps=len(_install_plan(ctx, args, answers)),
+        not_loaded=not_loaded,
+    )
 
 
 def _closing_lines(
@@ -1352,71 +1873,88 @@ def _check_map_region(args: argparse.Namespace) -> None:
         )
 
 
-def _region_to_build(
-    ctx: _Context,
-    args: argparse.Namespace,
-    session: Session | None,
-    demo_packs: Sequence[str],
-) -> str | None:
-    """The region the person wants a map of after the install, or None. `--map-region` answers
-    for them; `--yes`, `--config` and `--quiet` ask nothing, so build no map without it. The
-    region question's default is the region the chosen demo packs declare (hand-off 008), when
-    they declare exactly one; otherwise nothing is suggested. "Build the basemap now?" itself
-    still defaults to no."""
+def _region_wanted(ctx: _Context, args: argparse.Namespace) -> str | None:
+    """The region named for the map, as given (`--map-region`, else the questions' answer), or None
+    where there is none. Not checked: `_region_to_build` says in words what is not a region."""
     if args.map_region is not None:
         return str(args.map_region)
-    if args.yes or args.config is not None or ctx.quiet:
-        return None
-    suggested = (
-        map_verbs.suggested_region(demo_packs, demo.pack_regions(ctx.product, ctx.capture))
-        if demo_packs
-        else None
-    )
-    if session is not None:
-        return session.ask_map(map_verbs.KNOWN_REGIONS, suggested)
-    if not questions.yes(ctx.ask(questions.MAP_QUESTION, "n")):
-        return None
-    words = questions.map_region_words(map_verbs.KNOWN_REGIONS, suggested)
-    region = ctx.ask(words, suggested or "").strip()
-    if suggested is not None and region.lower() == questions.NO_REGION:
-        return None
-    if region and region not in map_verbs.KNOWN_REGIONS:
+    region = (ctx.map_answer or "").strip()
+    return None if not region or region.lower() == questions.NO_REGION else region
+
+
+def _region_to_build(ctx: _Context, args: argparse.Namespace) -> str | None:
+    """The region the person wants a map of after the install, or None. `--map-region` answers
+    for them; `--yes`, `--config` and `--quiet` ask nothing, so build no map without it. Otherwise
+    the questions have already been asked (INS-1: with the other answers, before anything is
+    installed), by the typed prompts or the screen: `ctx.map_answer` holds what they decided."""
+    region = _region_wanted(ctx, args)
+    if region is not None and region not in map_verbs.KNOWN_REGIONS and args.map_region is None:
         print(
             f"{region!r} is not a map region OspreyFlow knows how to fetch (the regions are "
             f"{', '.join(map_verbs.KNOWN_REGIONS)}), so no map is built."
         )
         return None
-    return region or None
+    return region
+
+
+def _install_plan(
+    ctx: _Context, args: argparse.Namespace, answers: Answers
+) -> list[install_steps.Planned]:
+    """The install's steps (`install_steps`), for the screen's top lines: the demonstration's step
+    is left out where none is loaded, the map's where none is wanted."""
+    wanted = _region_wanted(ctx, args)
+    region = wanted if wanted in map_verbs.KNOWN_REGIONS else None
+    return install_steps.plan(
+        demo=starters.demo_names(answers.demo_packs) or None, map_region=region
+    )
 
 
 def _offer_the_map(
     ctx: _Context,
     args: argparse.Namespace,
     unit: str,
-    session: Session | None,
-    demo_packs: Sequence[str] = (),
+    session: Session | None = None,
+    made_here: bool = False,
 ) -> list[str] | None:
-    """R207: after a successful install, "Build the basemap now?". None when it was declined (the
-    closing lines then say the command, as they always have). Otherwise the same step
+    """R207: after a successful install, the map the person asked for. None when it was declined
+    (the closing lines then say the command, as they always have). Otherwise the same step
     `ospreyflow map build` performs, `_map_build`; a map that could not be built is said in words
-    with the command to try again, and the install is still a success."""
-    region = _region_to_build(ctx, args, session, demo_packs)
+    with the command to try again, and the install is still a success. On the screen the failure
+    is put to the person first (INS-1 part 3): try it again, leave it, or stop here."""
+    region = _region_to_build(ctx, args)
     if region is None:
         return None
-    try:
-        _map_build(ctx, region, unit, None)
-    except (StepFailed, CommandRefused) as failed:
-        why = (
-            str(failed)
-            if isinstance(failed, CommandRefused)
-            else f"the step '{failed.step}' failed (exit {failed.code}); its output is above."
-        )
-        return [
-            f"The {region} basemap was not built: {why}",
-            "The install itself is done and works without a map.",
-            *_map_command_lines(ctx, unit, region),
-        ]
-    return [f"The {region} basemap is built."]
+    while True:
+        try:
+            _map_build(ctx, region, unit, None)
+            return [f"The {region} basemap is built."]
+        except (StepFailed, CommandRefused) as failed:
+            why = (
+                str(failed)
+                if isinstance(failed, CommandRefused)
+                else f"the step '{failed.step}' failed (exit {failed.code}); its output is above."
+            )
+            lines = [
+                f"The {region} basemap was not built: {why}",
+                "The install itself is done and works without a map.",
+                *_map_command_lines(ctx, unit, region),
+            ]
+            if session is None:
+                return lines
+            step = (
+                failed
+                if isinstance(failed, StepFailed)
+                else StepFailed(f"build the {region} basemap", 1)
+            )
+            chosen = _ask_after_a_failed_install(
+                ctx, session, step, made_here, built=True, optional=True,
+                later=f"ospreyflow map{_name_flag(ctx)} build {region} --unit {shlex.quote(unit)}",
+            )  # fmt: skip
+            if chosen == "retry":
+                continue
+            if chosen == "carry-on":
+                return lines
+            raise _StoppedHere(_step_words(ctx, "map"), map_lines=lines) from failed
 
 
 def _map_command_lines(ctx: _Context, unit: str, region: str | None = None) -> list[str]:
@@ -1526,25 +2064,105 @@ def _map_asset_refusal(
     return f"install: {what} could not be fetched (exit {code}); the install goes on.", True
 
 
-def _add_demo_packs(ctx: _Context, answers: Answers) -> None:
+def _add_demo_packs(
+    ctx: _Context, answers: Answers, session: Session | None = None, made_here: bool = False
+) -> list[str]:
     """The answers' demo packs, each into its own case, in the order given; each said as it starts
-    and as it ends with its time, unless the install is `--quiet`."""
-    for pack in answers.demo_packs:
+    and as it ends with its time, unless the install is `--quiet`.
+
+    0.7.7 item 0.3: a pack that fails to load does not stop the ones after it. Each failure is
+    ended as failed on the screen, and the lines this returns name every pack that did not load
+    with the command that retries it (empty when all loaded); the caller says them as the install
+    ends and exits 1.
+
+    INS-1 part 3: on the screen a pack that fails is put to the person (the drawing "If a step
+    fails"): try it again, leave it and carry on, or stop here (`_StoppedHere`). Typed output asks
+    nothing, and carries on as before."""
+    failed: list[str] = []
+    happened: dict[str, str] = {}
+    for index, pack in enumerate(answers.demo_packs):
         file = answers.paysim_file if pack == "paysim" else None
-        began = ctx.clock()
         label = f"load the {pack} demo pack"
-        ctx.report(StageBegan(f"pack:{pack}", label))
-        try:
-            demo.add_pack(
-                ctx.product, ctx.run, ctx.env, pack, file,
-                case_domains=answers.case_domains, **_pack_target(ctx),
-            )  # fmt: skip
-        except StepFailed:
-            # A failed stage ends failed (a screen would show it running for ever), then the failure
-            # goes on as it always did; plain mode says nothing more for it.
-            ctx.report(StageEnded(f"pack:{pack}", label, ctx.clock() - began, "failed"))
-            raise
-        ctx.report(StageEnded(f"pack:{pack}", label, ctx.clock() - began))
+        while True:
+            began = ctx.clock()
+            ctx.report(StageBegan(f"pack:{pack}", label))
+            seen = _Seen(sys.stdout)
+            try:
+                with contextlib.redirect_stdout(seen):
+                    demo.add_pack(
+                        ctx.product, ctx.run, ctx.env, pack, file,
+                        case_domains=answers.case_domains, **_pack_target(ctx),
+                    )  # fmt: skip
+            except StepFailed as step:
+                # A failed stage ends failed (a screen would show it running for ever); the packs
+                # after it still load. The step's own words, with its exit code, are said once.
+                ctx.report(StageEnded(f"pack:{pack}", label, ctx.clock() - began, "failed"))
+                print(f"install: {step}", file=sys.stderr)
+                lines_seen = seen.seen()
+                short = _memory_is_short(ctx, lines_seen)
+                happened[pack] = install_steps.what_happened(
+                    f"pack:{pack}", lines_seen, memory_short=short
+                )
+                if session is not None:
+                    chosen = _ask_after_a_failed_install(
+                        ctx, session, StepFailed(f"pack:{pack}", step.code), made_here,
+                        built=True, optional=True,
+                        later=_pack_command(ctx, answers, pack), happened=happened[pack],
+                        more_in_step=index + 1 < len(answers.demo_packs),
+                    )  # fmt: skip
+                    if chosen == "retry":
+                        continue
+                    failed.append(pack)
+                    if chosen != "carry-on":
+                        raise _StoppedHere(
+                            _step_words(ctx, "demo"),
+                            _failed_pack_lines(ctx, failed, answers, happened),
+                        ) from step
+                    break
+                failed.append(pack)
+                break
+            ctx.report(StageEnded(f"pack:{pack}", label, ctx.clock() - began))
+            break
+    return _failed_pack_lines(ctx, failed, answers, happened)
+
+
+def _step_words(ctx: _Context, key: str) -> str:
+    """ "step 5 of 7", for the step `key` of this install's plan (as the screen was told it)."""
+    plan = ctx.plan or []
+    found = next((p for p in plan if p.key == key), None)
+    return f"step {found.number} of {len(plan)}" if found is not None else "this step"
+
+
+def _pack_command(ctx: _Context, answers: Answers, pack: str) -> str:
+    """The command that adds `pack` again on its own (the deployment's `--name` and PaySIM's file
+    kept)."""
+    file = f" --file {answers.paysim_file}" if pack == "paysim" and answers.paysim_file else ""
+    return f"ospreyflow demo add{_name_flag(ctx)} {pack}{file}"
+
+
+def _failed_pack_lines(
+    ctx: _Context,
+    failed: Sequence[str],
+    answers: Answers,
+    happened: Mapping[str, str] | None = None,
+) -> list[str]:
+    """What the install says of the demo packs that did not load: each one's name, what happened
+    (INS-1 part 3: the failure screen's words, 0.2's where the load lost its graph store), that the
+    rest of the install works, and the command that adds each again on its own."""
+    if not failed:
+        return []
+    loaded = [p for p in answers.demo_packs if p not in failed]
+    lines = ["", f"These demo packs did not load: {', '.join(failed)}."]
+    if loaded:
+        lines.append(f"The others did: {', '.join(loaded)}.")
+    lines += [f"What happened to {pack}: {(happened or {})[pack]}." for pack in failed
+              if (happened or {}).get(pack)]  # fmt: skip
+    lines.append(
+        "OspreyFlow is running. You can sign in now. Only the demonstration did not finish."
+    )
+    for pack in failed:
+        lines.append(f"Try {pack} again with: {_pack_command(ctx, answers, pack)}")
+    return lines
 
 
 def _pack_target(ctx: _Context) -> dict[str, Any]:
@@ -1696,25 +2314,76 @@ def _single_marking_clearance(answers: Answers) -> list[str]:
     return [] if label is None else ["--clearance", label]
 
 
+def _step_with_codes(
+    ctx: _Context, name: str, argv: Sequence[str], option: str, **kwargs: Any
+) -> None:
+    """INS-2 part 3: a step that makes one-time codes hands them over a pipe of their own (`option`
+    names its write end), never as its output: the output is what a screen keeps as its log and
+    saves as install.log, and what the runner's redactor reads. The codes are held in
+    `ctx.one_time_codes` until `_say_the_codes`. Where descriptors cannot be passed (not POSIX), the
+    step prints them itself, as before."""
+    if not _descriptors_can_be_passed():
+        ctx.step(name, argv, **kwargs)
+        return
+    read_end, write_end = os.pipe()
+    try:
+        ctx.step(name, [*argv, option, str(write_end)], **kwargs)
+    finally:
+        os.close(write_end)
+        with os.fdopen(read_end, encoding="utf-8") as channel:
+            handed = channel.read()
+        for line in handed.splitlines():
+            username, _, code = line.partition("\t")
+            if code:
+                ctx.one_time_codes.append((username, code))
+
+
+def _say_the_codes(ctx: _Context) -> None:
+    """The one-time codes, once, on this terminal, after the work (and after any screen has gone),
+    then forgotten. Printed here alone: never through the runner, its redactor or a log."""
+    for line in _code_lines(ctx):
+        print(line)
+
+
 def _add_keycloak_people(ctx: _Context, answers: Answers) -> None:
-    """D-222: `harness.keycloak_people` makes each account and shows each one-time code once, on
-    this terminal, itself; the people go in its environment, never on its command line."""
+    """D-222: `harness.keycloak_people` makes each account; each one-time code comes back over the
+    install's own channel and is shown once (`_say_the_codes`). The people go in its environment,
+    never on its command line."""
     people = json.dumps(list(answers.initial_people), separators=(",", ":"))
-    ctx.step(
-        "add the install's people",
+    _step_with_codes(
+        ctx, "add the install's people",
         [*ctx.python, "-m", "harness.keycloak_people", "--deployment", str(ctx.deployment),
          *_single_marking_clearance(answers)],
+        "--codes-fd",
         env={**os.environ, "OSPREY_INITIAL_PEOPLE": people},
     )  # fmt: skip
 
 
-def _install_on_server(ctx: _Context, args: argparse.Namespace, answers: Answers) -> int:
-    """A Small server's install, run by its first boot (ADR-114 Amendment 10 points 1 and 4): onto
-    the managed services, with no demo accounts — its first administrator signs in by a one-time
-    code, which goes to `--first-admin-code-file` for the first boot to hand to the secret store.
+def _server_on_screen(args: argparse.Namespace, answers: Answers) -> bool:
+    """Whether a server's install runs under the progress screen (INS-2 point 1): yes, for its one
+    first administrator, whose one-time code comes back over the install's own channel and is
+    shown on the end screen, on S, once (`screen_code.code_lines`), or said on this terminal once
+    the screen has gone if it was never shown there. An install that names its own people (D-222)
+    still says its steps in typed output, as Lite's people are made after it. Their codes no longer
+    print in a step's output (they come back over `--codes-fd`, `_add_keycloak_people`), so the
+    old reason, that the screen's log would hide them, no longer holds; moving that install under
+    the screen is left for a later release."""
+    return not _keycloak_people(answers) and args.first_admin_code_file is None
 
-    Or run by hand on a server of your own (Amendment 33): the same steps, every store in a
-    container; without `--first-admin-code-file` the code is printed once, on this terminal."""
+
+def _server_install_plan(
+    ctx: _Context, args: argparse.Namespace, answers: Answers
+) -> list[install_steps.Planned]:
+    """A server's steps (`install_routes.SERVER`): its demonstration's only where one is loaded,
+    its step 2 named by the path (a release fetched and verified, or the images built: 046 point
+    1)."""
+    release = not args.build and _release_at_head(ctx) is not None
+    return install_routes.SERVER.plan(
+        demo=starters.demo_names(answers.demo_packs) or None, map_region=None, release=release
+    )
+
+
+def _server_refusals(ctx: _Context, args: argparse.Namespace, answers: Answers) -> None:
     if _keycloak_people(answers) and args.first_admin_code_file is not None:
         # D-222: each person's code is shown once on the operator's terminal, never written to a
         # file (a cloud's first boot collects one first administrator's code that way).
@@ -1729,52 +2398,120 @@ def _install_on_server(ctx: _Context, args: argparse.Namespace, answers: Answers
         and SEED_AUTHOR_USERNAME not in {p["user_id"] for p in answers.initial_people}
     ):
         # A demo pack on a server with no demo accounts makes the administrator named admin its
-        # case's Author (`scripts.seed_internal`); the list replaces the first administrator.
+        # case's Author (`scripts.seed_internal`); the list replaces the first administrator. The
+        # screens never reach this (046 point 3: `questions.demo_needs_admin`).
         raise CommandRefused(
             f"the demo packs make the administrator named {SEED_AUTHOR_USERNAME} their case's "
             f"Author: name an administrator {SEED_AUTHOR_USERNAME} in sign_in.initial_people, or "
             "load no demo packs. Nothing was installed."
         )
-    if answers.memory_gib == "auto":
-        answers = dataclasses.replace(answers, memory_gib=_measured_memory_gib(ctx))
-    map_unit = map_verbs.default_unit(answers.demo_packs, False)  # no demo accounts on a server
+
+
+def _server_step(
+    ctx: _Context,
+    session: Session | None,
+    name: str,
+    argv: Sequence[str],
+    *,
+    option: str | None = None,
+    **kwargs: Any,
+) -> None:
+    """A server's step; on the screen a failure is put to the person (try it again, or stop).
+    `option` names the write end of the install's own channel for one-time codes
+    (`_step_with_codes`): the codes are held in memory, never a step's line."""
+    while True:
+        try:
+            if option is None:
+                ctx.step(name, argv, **kwargs)
+            else:
+                _step_with_codes(ctx, name, argv, option, **kwargs)
+            return
+        except StepFailed as failed:
+            if session is None:
+                raise
+            built = name != "build and start the deployment"
+            later = "ospreyflow doctor" if built else ""
+            chosen = _ask_after_a_failed_install(ctx, session, failed, False, built=built,
+                                                 later=later)  # fmt: skip
+            if chosen != "retry":
+                raise
+
+
+def _server_steps(
+    ctx: _Context,
+    args: argparse.Namespace,
+    answers: Answers,
+    map_unit: str,
+    session: Session | None = None,
+) -> tuple[list[str], list[Check]]:
+    """A server's install after its checks: write, build and start, sign-in, the first
+    administrator (or the install's people), a demonstration, and the final checks. Returns what
+    the packs that did not load left to say, and the final checks."""
+    if ctx.answers_to_save is not None:
+        _save_answers(ctx, ctx.answers_to_save, args.force)
     _write_config(ctx, answers, args.force, map_unit)
     _fetch_map_assets(ctx)
-    ctx.step("build and start the deployment", _apply_argv(ctx, args))
+    _server_step(ctx, session, "build and start the deployment", _apply_argv(ctx, args))
     # ADR-114 Amendment 16: the identity provider's settings beyond its realm import, with no demo
     # account.
-    ctx.step(
-        "configure the sign-in",
+    _server_step(
+        ctx, session, "configure the sign-in",
         [*ctx.python, "-m", "harness.register_sign_in", "--profile", "small", "--no-demo-accounts"],
-    )
+    )  # fmt: skip
     if _keycloak_people(answers):
         # D-222: the install's people replace the single first administrator.
         _add_keycloak_people(ctx, answers)
     else:
+        given = args.first_admin_code_file
         admin = first_admin_argv(
             ctx.python,
             str(ctx.deployment),
             answers.cloud.get("admin_email") or answers.admin_email,
-            None if args.first_admin_code_file is None else str(args.first_admin_code_file),
+            None if given is None else str(given),
             _single_marking(answers),
         )
-        ctx.step("make the first administrator", admin)
+        if args.first_admin_code_file is None:
+            # INS-2 part 3: over the install's own channel, said once at the end.
+            _server_step(ctx, session, "make the first administrator", admin, option="--code-fd")
+        else:
+            # The cloud's first boot: the code goes to the file it hands to the secret store.
+            _server_step(ctx, session, "make the first administrator", admin)
     # As Lite's, once the stack and the first administrator exist: with no demo accounts the
     # administrator is each case's Author (as found on the first server, 4 November 2026, when the
     # answer was accepted here and never loaded).
-    _add_demo_packs(ctx, answers)
-    print()
-    print(f"OspreyFlow is installed. It answers at {public_origin(ctx.product)}")
+    pack_lines = _add_demo_packs(ctx, answers, session)
+    plan = server_plan(answers)
+    final: list[Check] = []
+    if plan is not None:
+        # INS-2 point 1, the last step: cheap, and said in words (what it checked).
+        with ctx.stage("final checks") as said:
+            final = final_server_checks(ctx.probes, ctx.product, plan)
+            said["failed"] = not all(c.ok for c in final)
+    return pack_lines, final
+
+
+def _final_words(final: Sequence[Check]) -> list[str]:
+    """What the final checks found, in one line each: "Final checks: …"."""
+    return [
+        f"Final checks: {check.says[:1].lower()}{check.says[1:]}"
+        + (f" {check.fix}" if (not check.ok or check.warn) and check.fix else "")
+        for check in final
+    ]
+
+
+def _server_closing_lines(ctx: _Context, answers: Answers, map_unit: str) -> list[str]:
+    """What a server's install ends by saying, in typed output and after its screen."""
+    lines = ["", f"OspreyFlow is installed. It answers at {public_origin(ctx.product)}"]
     plan = server_plan(answers)
     if plan is not None:
-        print(
+        lines.append(
             f"In the organisation's DNS, point {', '.join(plan.names)} at this server. Port "
             f"{plan.port} is the only one other machines reach; who may reach it is set in front "
             "of the server (its firewall or security group), not with ufw."
         )
         if plan.organisation:
             redirect, logout = plan.organisation_uris
-            print(
+            lines.append(
                 "For sign-in through the organisation, its identity team registers OspreyFlow's "
                 f"application with the redirect URI {redirect} and the post-logout redirect URI "
                 f"{logout}, assigned to the people who may sign in. A person signing in that way "
@@ -1782,9 +2519,110 @@ def _install_on_server(ctx: _Context, args: argparse.Namespace, answers: Answers
             )
             if plan.organisation.get("trust_email") == "true":
                 # ADR-114 Amendment 33, "Step 33": said again as the install ends.
-                print(f"WARNING: {TRUST_EMAIL_SAYS} {TRUST_EMAIL_FIX}")
-    _say_the_map_command(ctx, map_unit)
-    return 0
+                lines.append(TRUST_EMAIL_WARNING)
+    return lines + _map_command_lines(ctx, map_unit)
+
+
+def _install_on_server(ctx: _Context, args: argparse.Namespace, answers: Answers) -> int:
+    """A Small server's install, run by its first boot (ADR-114 Amendment 10 points 1 and 4): onto
+    the managed services, with no demo accounts — its first administrator signs in by a one-time
+    code, which goes to `--first-admin-code-file` for the first boot to hand to the secret store.
+
+    Or run by hand on a server of your own (Amendment 33): the same steps, every store in a
+    container; without `--first-admin-code-file` the code is printed once, on this terminal. Its
+    steps are said as they come (`StepsPlanned`, reported with its checks); on the screen,
+    `_install_on_server_screen`."""
+    _server_refusals(ctx, args, answers)
+    if answers.memory_gib == "auto":
+        answers = dataclasses.replace(answers, memory_gib=_measured_memory_gib(ctx))
+    map_unit = map_verbs.default_unit(answers.demo_packs, False)  # no demo accounts on a server
+    pack_lines, final = _server_steps(ctx, args, answers, map_unit)
+    for line in [*_final_words(final), *_server_closing_lines(ctx, answers, map_unit)]:
+        print(line)
+    for line in pack_lines:
+        print(line)
+    _end_the_codes(ctx)  # INS-2 part 3: each person's one-time code, once, after the rest
+    return 1 if pack_lines or not all(c.ok for c in final) else 0
+
+
+def _install_on_server_screen(
+    ctx: _Context,
+    args: argparse.Namespace,
+    answers: Answers,
+    plan: list[install_steps.Planned],
+    checked_in: float,
+) -> int:
+    """A server's install under the progress screen (INS-2): the same steps as typed, drawn from
+    the server's table, ending on the server's end screen. The one-time code comes back over the
+    install's own channel (`_step_with_codes`, seat 1's INS-2 part 3), never through the screen,
+    its log or `install.log`, and is said once on this terminal after the screen has gone
+    (`_say_the_codes`), then forgotten. The end screen shows it on S, once (`_end_codes`,
+    `screen_code.code_lines`); a code shown there is not said again, and one never shown is said
+    on this terminal after the screen, once."""
+    _server_refusals(ctx, args, answers)
+    if answers.memory_gib == "auto":
+        answers = dataclasses.replace(answers, memory_gib=_measured_memory_gib(ctx))
+    map_unit = map_verbs.default_unit(answers.demo_packs, False)
+
+    def work(session: Session) -> int:
+        before = ctx.reporter
+        ctx.reporter, ctx.on_screen = session.report, True
+        ctx.report(StepsPlanned(tuple(plan), "server"))
+        session.set_plan(plan)
+        ctx.stage_after("check this server", checked_in)
+        try:
+            pack_lines, final = _server_steps(ctx, args, answers, map_unit, session)
+            lines = [*_final_words(final), *_server_closing_lines(ctx, answers, map_unit)]
+            ctx.said_after = [*lines, *pack_lines]
+            ctx.report(Finished(tuple(lines), ready=_server_ready(ctx, answers, plan, final)))
+            return 1 if pack_lines or not all(c.ok for c in final) else 0
+        finally:
+            ctx.reporter, ctx.on_screen = before, False
+
+    try:
+        code = ctx.progress(work, log_path=ctx.product / "install.log")
+    finally:
+        for line in ctx.said_after:
+            print(line)
+        ctx.said_after = []
+        _end_the_codes(ctx)  # one shown or forgotten there is dropped; one never shown is said once
+    return code
+
+
+def _end_codes(ctx: _Context) -> object | None:
+    """The install's one-time codes for the end screen (`screen_code.OneTimeCodes`: S shows them,
+    once; Enter forgets them), or None where there are none or the screen cannot draw them."""
+    if not ctx.one_time_codes:
+        return None
+    from . import screen_code
+
+    held = screen_code.OneTimeCodes(ctx.one_time_codes)
+    ctx.end_codes = held
+    return held
+
+
+def _server_ready(
+    ctx: _Context,
+    answers: Answers,
+    plan: Sequence[install_steps.Planned],
+    final: Sequence[Check],
+) -> ServerReady:
+    """The server's end screen's facts (INS-2 point 8): its address, who signs in, its names and
+    port for the network team, whether sign-in joins by email."""
+    server = server_plan(answers)
+    names = tuple(server.names) if server is not None else ()
+    joins = bool(server and server.organisation and server.organisation.get("trust_email"))
+    return ServerReady(
+        origin=public_origin(ctx.product).rstrip("/"),
+        names=names,
+        port=server.port if server is not None else 443,
+        sign_in_as=SEED_AUTHOR_USERNAME,
+        steps=len(plan),
+        joins_by_email=joins,
+        codes=_end_codes(ctx),
+        final=tuple(_final_words(final)),
+    )
+
 
 
 def _measured_memory_gib(ctx: _Context) -> int:
@@ -1823,7 +2661,22 @@ def _install_on_cluster(
         step += ["--email", answers.cloud["admin_email"]]
     for extra in args.chart_values:
         step += ["--values", str(extra)]
-    ctx.step("install onto the cluster", step, env=dict(env or {}))
+    # INS-2 part 3, for the cluster too (seat 1's 060): the first administrator's code over the
+    # install's own channel, never a line of the step's output, which a screen keeps as its log.
+    _step_with_codes(ctx, "install onto the cluster", step, "--code-fd", env=dict(env or {}))
+    # INS-2 point 1, the cluster's last step: every pod of the install's namespace ready, as
+    # Kubernetes itself says (`kubectl wait`), within ten minutes. Nothing else is asked of it.
+    namespace = answers.cluster.get("namespace", "ospreyflow")
+    ctx.step(
+        "final checks",
+        ["kubectl", "wait", "--for=condition=Ready", "pods", "--all", "--namespace", namespace,
+         "--timeout=600s"],
+        # The cluster's address alone: the managed services' secrets are the install's only.
+        env={k: v for k, v in (env or {}).items() if k == "KUBECONFIG"},
+    )  # fmt: skip
+    print(f"Final checks: every pod in the namespace {namespace} is ready.")
+    if not ctx.on_screen:
+        _end_the_codes(ctx)  # under the screen, once the screen has gone
     return 0
 
 
@@ -2174,6 +3027,12 @@ def _remove_failed_install(ctx: _Context, say: Callable[[str], None]) -> str | N
         named.remove_deployment(
             ctx.target, keep_data=False, down=lambda keep: _compose_down(ctx, keep), say=say
         )
+    except named.HoldsWhatAnInstallDidNotMake as holds:
+        # The owner's words (23 December 2026); the folder's path and the whole refusal go to
+        # install.log, and the path is said beside the words where it fits.
+        ctx.refusal_folder = str(holds.folder)
+        ctx.report(Output(f"install: {holds}"))
+        return holds.install_words()
     except (CommandRefused, StepFailed) as left:
         return str(left)
     return None
@@ -2202,12 +3061,23 @@ def _after_a_failed_install(ctx: _Context, args: argparse.Namespace, made_here: 
 
 
 def _ask_after_a_failed_install(
-    ctx: _Context, session: Session, failed: StepFailed, made_here: bool, *, built: bool = False
-) -> None:
-    """Screen 9 (ruling 7.2: the screen asks). Remove and retry goes through the same
-    `_remove_failed_install` as `--yes`, and only for a folder this run made; a refusal is shown
-    in its own words and nothing is removed. Raises `_Retry` once the folder is gone; returns on
-    Keep it and quit (the caller raises the failure), having said the exact command."""
+    ctx: _Context,
+    session: Session,
+    failed: StepFailed,
+    made_here: bool,
+    *,
+    built: bool = False,
+    optional: bool = False,
+    later: str = "",
+    happened: str = "",
+    more_in_step: bool = False,
+) -> str:
+    """The failure screen (ruling 7.2: the screen asks; INS-1 part 3: as drawn, "If a step fails").
+    Answers "retry" (the caller runs the step again, not the install), "carry-on" (an `optional`
+    step, a demonstration or the map, is left) or "keep" (stop here, keeping what works: said
+    once the screen has gone, with the exact command). Remove goes through the same
+    `_remove_failed_install` as `--yes`, and only for a folder this run made; a refusal is shown in
+    its own words and nothing is removed. Raises `_Retry` once the folder is gone."""
     command = _uninstall_command(ctx)
     removable = ctx.target.named and made_here and not built
     if built:
@@ -2227,15 +3097,26 @@ def _ask_after_a_failed_install(
     refusal = ""
     session.report(Failed(failed.step, failed.code, command))
     while True:
+        choices = ("retry", "carry-on", "keep") if optional else (
+            "retry", *(("remove",) if removable else ()), "keep"
+        )  # fmt: skip
         ask = FailureAsk(
             stage=failed.step, code=failed.code, last_lines=(), command=command,
-            can_remove=removable, why_not=why, refusal=refusal,
+            can_remove=removable, why_not=why, refusal=refusal, choices=choices,
+            happened=happened, later=later, more_in_step=more_in_step,
+            refusal_folder=ctx.refusal_folder if refusal else "",
         )  # fmt: skip
-        if session.ask_after_failure(ask) != "remove":
+        chosen = session.ask_after_failure(ask)
+        if chosen in ("retry", "carry-on"):
+            return chosen
+        if chosen != "remove":
+            if optional:
+                return "keep"
             if refusal:
                 ctx.said_after.append(
                     "The install failed, and what it made could not be removed: "
-                    f"{refusal} To remove it: {command}"
+                    f"{refusal}{f' ({ctx.refusal_folder})' if ctx.refusal_folder else ''} "
+                    f"To remove it: {command}"
                 )
             elif removable:
                 ctx.said_after.append(
@@ -2243,7 +3124,7 @@ def _ask_after_a_failed_install(
                 )
             else:
                 ctx.said_after.append(f"The install failed. {why}")
-            return
+            return "keep"
         said: list[str] = []
         left = _remove_failed_install(ctx, said.append)
         if left is None:
@@ -2829,6 +3710,7 @@ def _dispatch(args: argparse.Namespace, ctx: _Context) -> int:
                 deployment_env=ctx.named_env(),
             )  # fmt: skip
             return 0
+        _say_the_pack_memory(ctx)
         demo.add_pack(
             ctx.product, ctx.run, ctx.env, args.pack, args.file,
             ask=ctx.ask, accept_real_data=args.accept_real_data, complete=args.complete,
@@ -2948,7 +3830,9 @@ def main(
         ctx = _Context(
             product,
             env,
-            runner or SubprocessRunner(Redactor(directory / "deployment.env")),
+            # D-222: the terminal's reading shows a one-time code (each person's, once); the screen
+            # and install.log read every line again, `run.for_the_record`, and hide it.
+            runner or SubprocessRunner(Redactor(directory / "deployment.env", codes_shown=True)),
             capture or subprocess_capture,
             real_probes,
             ask,

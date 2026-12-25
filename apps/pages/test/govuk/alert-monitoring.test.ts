@@ -37,7 +37,7 @@ import { CASE_FRAME_READS, FRAME_READS, GLASS_PLACE_HREFS, GLASS_PLACE_STOPS } f
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { reportTabLinks } from "../support/placeTree.js";
 import { goldenConduit, goldenOf } from "../support/goldenConduit.js";

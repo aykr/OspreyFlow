@@ -26,7 +26,6 @@ beforeAll(async () => {
 export const PAGES: readonly (readonly [string, string, string])[] = [
   ["Admin: audit", "/admin?section=audit", "admin-audit"],
   ["Admin: connections", "/admin?section=connections", "admin-connections"],
-  ["Admin: dashboards", "/admin?section=dashboards", "admin-dashboards"],
   ["Admin: datasets", "/admin?section=datasets", "admin-datasets"],
   ["Admin: demo packs", "/admin?section=demo-packs", "admin-demo-packs"],
   ["Admin: grading scheme", "/admin?section=grading-scheme", "admin-grading-scheme"],

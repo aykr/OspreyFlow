@@ -6,6 +6,8 @@
  *
  *   GET  /v1/submissions/queue          `submissions_queue_route`
  *   POST /v1/submissions/{item}/reject  `reject_queued_submission_route`
+ *   POST /v1/investigations/{case}/submissions/{item}/reject?via=merge_queue  `reject_submission_route`, the merge queue's way in
+ *        (P2 of 0.7.7): the same order and answers, and an item of another case than the path's is the missing item's 404
  *   POST /v1/submissions/merge          `merge_submitted_route`
  *
  * Each route, first: no bearer or an unknown one is a 401, then the right `merge_submitted` (`require_right`, a dependency that runs
@@ -56,6 +58,8 @@ export interface QueueRow {
   waits_for?: string | null;
   /** Hand-off 058 part 2 (D-241): the item's evidence files the merger may read, by name, as the route sends them (`SubmissionView.evidence`). */
   evidence?: string[];
+  /** ET-S (0.7.7): a new entity type's class, on its type proposal's row (`SubmissionView.new_type_class`); the queue sends no reason. */
+  new_type_class?: string | null;
   /** For the fixture alone: the row's marking (0 or 1); never sent. */
   marking?: number;
   /** For the fixture alone: the refusal a merge of this row gives (a link whose end does not go with it, say). */
@@ -159,6 +163,9 @@ function sent(row: QueueRow, me: string): Record<string, unknown> {
     case_name: row.case_name,
     own: row.added_by === me || row.verified_by === me,
     waits_for: row.waits_for ?? null,
+    // ET-S (0.7.7): the class, and never the reason (`_queue_rows_said` reads the proposals `with_reason=False`).
+    new_type_class: row.new_type_class ?? null,
+    new_type_reason: null,
     evidence: row.evidence ?? [],
   };
 }
@@ -191,7 +198,10 @@ export async function reviewSubmittedConduit(people: Person[]): Promise<FakeCond
     const path = target.pathname;
     const method = req.method ?? "GET";
     const body = await readBody(req);
-    const mine = path === "/v1/submissions/queue" || path === "/v1/submissions/merge" || /^\/v1\/submissions\/[^/]+\/reject$/.test(path);
+    // P2 (0.7.7): the case's own reject, come in from the merge queue (`via=merge_queue`); the case's other way in is the fake's.
+    const kept = /^\/v1\/investigations\/([^/]+)\/submissions\/([^/]+)\/reject$/.exec(path);
+    const fromQueue = kept !== null && target.searchParams.get("via") === "merge_queue";
+    const mine = path === "/v1/submissions/queue" || path === "/v1/submissions/merge" || /^\/v1\/submissions\/[^/]+\/reject$/.test(path) || fromQueue;
     if (!mine) return forward(req, res, body);
     const seen: Seen = { method, url: req.url ?? "", path, query: target.searchParams, headers: req.headers, rawHeaders: req.rawHeaders, body };
     fake.calls.push(seen);
@@ -248,9 +258,10 @@ export async function reviewSubmittedConduit(people: Person[]): Promise<FakeCond
       if (typeof reason !== "string") return void pydantic(res, ["body", "reason"], "string_type", "Input should be a valid string");
       if (reason.length > 4000) return void pydantic(res, ["body", "reason"], "string_too_long", "String should have at most 4000 characters");
       // 3. The item as the queue reads it.
-      const id = decodeURIComponent(path.split("/")[3] as string);
+      const id = decodeURIComponent((kept !== null ? kept[2] : path.split("/")[3]) as string);
       const row = queue().find((r) => r.item_id === id);
-      if (row === undefined) return void send(res, 404, { detail: ROUTE_WORDS.missing });
+      // The kept route: the item of another case than the path's is the missing item's answer too.
+      if (row === undefined || (kept !== null && row.case_id !== decodeURIComponent(kept[1] as string))) return void send(res, 404, { detail: ROUTE_WORDS.missing });
       // 4. The store: `_check_reject`, then `_words`.
       if (row.added_by === me) return void send(res, 409, { detail: { error: "own_item", message: ROUTE_WORDS.rejectOwn } });
       const words = reason.split(/\s+/).filter((w) => w !== "").join(" ");

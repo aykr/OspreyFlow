@@ -4,6 +4,9 @@
     - `trendFigures(trend, id)`: a trend's figures as a plain SVG chart with classes (the owner's ruling of 24 November 2026: its bars are
       `rect` elements placed by their own attributes, coloured by the stylesheet and never by a style or a fill; its text alternative is its
       `title`, whose id is `id`) and, after it, the table of the same figures: a caption, column headers and a row header for each period.
+      Its two halves are `trendChart` and `trendTable`, which a card of Trends' list draws apart, the table folded (0.7.7 p43). The chart
+      writes each bar's count above it and its period's short label under it (`packTrendsWords.ts`), hidden from assistive technology,
+      which reads the title and the table; `primitives.css` styles every class (`.pack-trend__*`), from the tokens.
     - `reportsFrame(places, frame)` (hand-off 088 item 3; v9 `reports.html`): the head every Reports tab shares, called as
       `{% call reportsFrame(view.places, { caseName, csrf }) %}…{% endcall %}`: the case's name as the caption, the page's one h1
       "Reports" and, on the right of its row, "Create a new report" (`places.create`, given only to one who may make a report: the
@@ -16,11 +19,19 @@
 {% from "ui/sideNav.njk" import subTabs %}
 {% from "ui/listTable.njk" import listTableFrame %}
 
-{% macro trendFigures(trend, id) -%}
-<svg class="pack-trend__chart" viewBox="0 0 {{ trend.chart.width }} {{ trend.chart.height }}" role="img" aria-labelledby="{{ id }}" focusable="false"><title id="{{ id }}">{{ trend.chart.label }}</title>{% for bar in trend.chart.bars %}<rect class="pack-trend__bar" x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.width }}" height="{{ bar.height }}"></rect>{% endfor %}</svg>
+{% macro trendChart(trend, id) -%}
+<svg class="pack-trend__chart" viewBox="0 0 {{ trend.chart.width }} {{ trend.chart.height }}" width="{{ trend.chart.width }}" height="{{ trend.chart.height }}" role="img" aria-labelledby="{{ id }}" focusable="false"><title id="{{ id }}">{{ trend.chart.label }}</title><line class="pack-trend__axis" x1="0" x2="{{ trend.chart.width }}" y1="{{ trend.chart.baseline }}" y2="{{ trend.chart.baseline }}"></line>{% for bar in trend.chart.bars %}<rect class="pack-trend__bar" x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.width }}" height="{{ bar.height }}"></rect><text class="pack-trend__count" x="{{ bar.middle }}" y="{{ bar.countY }}" aria-hidden="true">{{ bar.count }}</text>{% if bar.label %}<text class="pack-trend__week" x="{{ bar.middle }}" y="{{ trend.chart.labelY }}" aria-hidden="true">{{ bar.label }}</text>{% endif %}{% endfor %}</svg>
+{%- endmacro %}
+
+{% macro trendTable(trend, id) -%}
 {% set head = [] %}{% for column in trend.table.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for row in trend.table.rows %}{% set cells = [{ text: row.head }] %}{% for cell in row.cells %}{% set cells = (cells.push({ text: cell }), cells) %}{% endfor %}{% set rows = (rows.push(cells), rows) %}{% endfor %}
 {% call listTableFrame(none, { keep: id + "-table" }) %}{{ table({ framed: true, caption: trend.table.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{%- endmacro %}
+
+{% macro trendFigures(trend, id) -%}
+{{ trendChart(trend, id) }}
+{{ trendTable(trend, id) }}
 {%- endmacro %}
 
 {% macro reportsFrame(places, frame) -%}

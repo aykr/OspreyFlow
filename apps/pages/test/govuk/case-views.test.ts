@@ -39,7 +39,7 @@ import { FRAME_READS, GLASS_PLACE_HREFS, GLASS_PLACE_STOPS } from "../support/fr
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import { partGroups, partHrefs } from "../support/caseParts.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { FILTER_REQUIRED, INPUT_CENSUS, VIEWS_CENSUS, VIEWS_REQUIRED, savedViewOf } from "../../server/views/caseViewsWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import { testClock } from "../support/clock.js";
@@ -49,6 +49,7 @@ import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { NOT_THE_CREATOR, VIEW_NOT_FOUND, byRole, casesConduit, caseViewOf, rightRefusal } from "./casesConduit.js";
 import type { Case, CasesConduit, CasesConduitOptions, Reader, View } from "./casesConduit.js";
 import { withoutCaseBar } from "../support/caseBar.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const PATH = "/cases";
 const NOWHERE = "/nothing-is-served-here";
@@ -137,7 +138,7 @@ interface WorldOptions extends Partial<Omit<CasesConduitOptions, "readers">> {
 
 async function world(options: WorldOptions = {}): Promise<World> {
   const token = bearer();
-  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? ["investigate"], levels: options.levels ?? LEVELS, hidden: [], account: ME };
+  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? [...INVESTIGATE_PARTS], levels: options.levels ?? LEVELS, hidden: [], account: ME };
   const { rights: _r, levels: _l, conduitUrl: _c, unknownBearer: _u, ...answers } = options;
   const conduit = await casesConduit(byRole({ readers: options.unknownBearer === true ? [] : [reader], cases: options.cases ?? CASES, views: options.views ?? VIEWS, ...answers }));
   conduits.push(conduit);
@@ -299,7 +300,7 @@ const neverProblems = (html: string): string[] => [
 // ------------------------------------------------------------------------------------------------ what the page should draw
 
 const byId = (id: string): View => VIEWS.find((v) => v.id === id) as View;
-const sample: Reader = { token: "t", unit: UNIT, rights: ["investigate"], levels: LEVELS, account: ME };
+const sample: Reader = { token: "t", unit: UNIT, rights: [...INVESTIGATE_PARTS], levels: LEVELS, account: ME };
 
 /** The case's page's stops, in order (CS60): the same function reads the real page and each planted one. */
 const STOPS = [
@@ -619,7 +620,7 @@ describe("a case's page saves no view (scenario CS, rows CS50 to CS61; FC1 took 
       expect(await ask("/v1/investigations/c-harbour/views", { method: "PUT", ...as })).toEqual({ status: 405, body: { detail: "Method Not Allowed" } });
       expect(await ask("/v1/investigations/c-harbour/views/v-night/share", { method: "GET", ...as })).toEqual({ status: 405, body: { detail: "Method Not Allowed" } });
       // The right before the case's gate: no level and no right is the right's refusal.
-      expect(await ask("/v1/investigations/c-no-such-case/views", { method: "POST", body: "{}", ...as })).toEqual({ status: 403, body: rightRefusal("investigate") });
+      expect(await ask("/v1/investigations/c-no-such-case/views", { method: "POST", body: "{}", ...as })).toEqual({ status: 403, body: rightRefusal("work_graph") });
       // Listing needs only the level: a reader without the right is listed to.
       expect((await ask("/v1/investigations/c-harbour/views", as)).status).toBe(200);
       expect(await ask("/v1/investigations/c-unshared/views", as)).toEqual({ status: 404, body: { error: "investigation_not_found" } });

@@ -28,6 +28,7 @@ import type { Recording } from "../kit/page.js";
 import { checkPage } from "../kit/pageRules.js";
 import { follow, submit } from "../kit/scriptsOff.js";
 import { checkForms } from "../support/formRules.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 // Each state is drawn, then checked for accessibility: a case of several states takes some seconds on a busy machine.
@@ -42,7 +43,7 @@ const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const dom = (html: string): Document => new JSDOM(html).window.document;
 /** R109: the empty timeline as a person whose rights open Load data, who alone is offered the way into it. */
 const EMPTY_FOR_ENGINEER: Recording = {
-  answers: [{ request: "GET /v1/me/rights", status: 200, body: { rights: ["investigate", "edit_pipelines"] } }, ...recording("timeline-empty").answers.filter((a) => a.request !== "GET /v1/me/rights")],
+  answers: [{ request: "GET /v1/me/rights", status: 200, body: { rights: [...INVESTIGATE_PARTS, "edit_pipelines"] } }, ...recording("timeline-empty").answers.filter((a) => a.request !== "GET /v1/me/rights")],
 };
 
 describe("the timeline page and the UX rows (batch 3)", () => {
@@ -77,8 +78,8 @@ describe("the timeline page and the UX rows (batch 3)", () => {
   it("TX3: the route's refusal for want of a right says which right and to ask an administrator; a case not there stays not found", async () => {
     const page = await openPage(PAGE, { recording: "timeline-no-right" });
     expect(page.status).toBe(403);
-    expect(page.text).toContain(RIGHT_NEEDED_WORDS.happened("investigate", TIMELINE_WORDS.rightDoing));
-    expect(page.text).toContain(rightName("investigate"));
+    expect(page.text).toContain(RIGHT_NEEDED_WORDS.happened("work_graph", TIMELINE_WORDS.rightDoing));
+    expect(page.text).toContain(rightName("work_graph"));
     expect(page.text).toContain(RIGHT_NEEDED_WORDS.todo);
     expect(page.text).not.toContain("Page not found");
     const gone = await openPage(PAGE, { recording: "timeline-gone" });

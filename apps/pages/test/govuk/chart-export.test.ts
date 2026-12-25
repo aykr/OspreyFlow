@@ -28,6 +28,7 @@ import type { CaptureParts } from "../../modules/graph/liveChartCapture.js";
 import { ASSESSMENT_WORDS } from "../../server/views/assessmentWords.js";
 import { EDITOR_NEEDED, chartFixture, exportedAt } from "./chartConduit.js";
 import type { ChartMarking, ChartReader, ChartWorld } from "./chartConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CORE = join(PAGES_DIR, "..", "..");
@@ -113,7 +114,7 @@ afterEach(() => {
 
 async function gate(readers: ChartReader[], world: ChartWorld = WORLD): Promise<Fixture> {
   const fixture = chartFixture({ caseId: CASE, readers, world });
-  const rights = new Map(readers.map((r) => [r.token, r.rights ?? ["investigate"]]));
+  const rights = new Map(readers.map((r) => [r.token, r.rights ?? [...INVESTIGATE_PARTS]]));
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -154,8 +155,8 @@ const exports = (f: Fixture) => f.fixture.calls.filter((c) => c.method === "POST
 describe("exporting the chart from the live graph (scenario AS, AE3)", () => {
   it("AS33: two readers of different clearance: each POST's items are exactly that reader's own store, each picture captured from their own canvas", async () => {
     const f = await gate([
-      { token: "t-high", level: "editor", rights: ["investigate", "export"], clearance: "SECRET" },
-      { token: "t-low", level: "editor", rights: ["investigate", "export"], clearance: "OFFICIAL-SENSITIVE" },
+      { token: "t-high", level: "editor", rights: [...INVESTIGATE_PARTS, "export"], clearance: "SECRET" },
+      { token: "t-low", level: "editor", rights: [...INVESTIGATE_PARTS, "export"], clearance: "OFFICIAL-SENSITIVE" },
     ]);
     const high = storeOf(HIGH_FRAME);
     const low = storeOf(LOW_FRAME);
@@ -182,7 +183,7 @@ describe("exporting the chart from the live graph (scenario AS, AE3)", () => {
   });
 
   it("AS34: each item's handling is byte for byte the block the stream sent: nothing lowered, defaulted or dropped", async () => {
-    const f = await gate([{ token: "t", level: "editor", rights: ["investigate", "export"], clearance: "SECRET" }]);
+    const f = await gate([{ token: "t", level: "editor", rights: [...INVESTIGATE_PARTS, "export"], clearance: "SECRET" }]);
     const streamed = JSON.parse(JSON.stringify(HIGH_FRAME)) as typeof HIGH_FRAME;
     const { deps } = depsFor(f, "t", storeOf(streamed));
     await exportChart(deps);
@@ -198,9 +199,9 @@ describe("exporting the chart from the live graph (scenario AS, AE3)", () => {
 
   it("AS35: no export, or below the Editor gate: not offered; a forged call is refused by the route, said in AE2's words, and nothing is captured", async () => {
     const f = await gate([
-      { token: "t-none", level: "editor", rights: ["investigate"] },
-      { token: "t-viewer", level: "viewer", rights: ["investigate", "export"] },
-      { token: "t-nolevel", level: null, rights: ["investigate", "export"] },
+      { token: "t-none", level: "editor", rights: [...INVESTIGATE_PARTS] },
+      { token: "t-viewer", level: "viewer", rights: [...INVESTIGATE_PARTS, "export"] },
+      { token: "t-nolevel", level: null, rights: [...INVESTIGATE_PARTS, "export"] },
     ]);
     const graph = storeOf(LOW_FRAME);
     const none = depsFor(f, "t-none", graph);
@@ -224,7 +225,7 @@ describe("exporting the chart from the live graph (scenario AS, AE3)", () => {
   });
 
   it("AS36: the gate refuses (export_blocked): the items named in AE2's words, and no capture is made", async () => {
-    const f = await gate([{ token: "t", level: "editor", rights: ["investigate", "export", "export_override"], clearance: "SECRET" }], { ...WORLD, gateHides: ["o1"], consult: ["s1"] });
+    const f = await gate([{ token: "t", level: "editor", rights: [...INVESTIGATE_PARTS, "export", "export_override"], clearance: "SECRET" }], { ...WORLD, gateHides: ["o1"], consult: ["s1"] });
     const { deps, renderer, downloads } = depsFor(f, "t", storeOf(HIGH_FRAME), true);
     const outcome = await exportChart(deps);
     expect(outcome).toEqual({
@@ -242,8 +243,8 @@ describe("exporting the chart from the live graph (scenario AS, AE3)", () => {
 
   it("AS37: override_required: a holder of export_override sends the two fields and the chart is captured once; anyone else is told so and nothing is captured", async () => {
     const readers: ChartReader[] = [
-      { token: "t-may", level: "editor", rights: ["investigate", "export", "export_override"], clearance: "SECRET" },
-      { token: "t-not", level: "editor", rights: ["investigate", "export"], clearance: "SECRET" },
+      { token: "t-may", level: "editor", rights: [...INVESTIGATE_PARTS, "export", "export_override"], clearance: "SECRET" },
+      { token: "t-not", level: "editor", rights: [...INVESTIGATE_PARTS, "export"], clearance: "SECRET" },
     ];
     const f = await gate(readers, { ...WORLD, consult: ["s1"] });
     const graph = storeOf(HIGH_FRAME);
@@ -271,7 +272,7 @@ describe("exporting the chart from the live graph (scenario AS, AE3)", () => {
   });
 
   it("AS38: the watermark is chartWatermarkText of the route's mark, and the downloaded picture's chunks are chartMarkFields of it", async () => {
-    const f = await gate([{ token: "t", level: "editor", rights: ["investigate", "export"], clearance: "SECRET" }]);
+    const f = await gate([{ token: "t", level: "editor", rights: [...INVESTIGATE_PARTS, "export"], clearance: "SECRET" }]);
     const { deps, renderer, downloads } = depsFor(f, "t", storeOf(HIGH_FRAME));
     const outcome = await exportChart(deps);
     const mark: ExportMark = { osprey_mark: "OspreyFlow", investigation_id: CASE, exported_at: exportedAt(1), resolution_threshold: 0.75, handling_level: "SECRET" };

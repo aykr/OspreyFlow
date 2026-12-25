@@ -41,19 +41,15 @@
  * British English.
  */
 import type { MarkingChoice } from "./markingChoiceWords.js";
-import { STATUS_WORDS, addsInWords, rightName, utcStampOf } from "@ospreyflow/glass-shared";
+import { STATUS_WORDS, addsInWords, rightName, utcStampOf, withParts } from "@ospreyflow/glass-shared";
 
 import { BOARD_SURFACE_HEIGHT, boardPicture } from "./boardPicture.js";
 import type { BoardPicture, Place } from "./boardPicture.js";
 import { caseBoardsHref, caseHref } from "./casesWords.js";
 
-/** A right as the sentence "You need the right to …" says it (REQ-044): the boards' own rights in their own words, any other by the shared
- * package's name for it. */
-const RIGHT_SAID: Readonly<Record<string, string>> = {
-  investigate: "investigate",
-  submit_data: "submit data",
-};
-const rightSaid = (right: string): string => RIGHT_SAID[right] ?? rightName(right).toLowerCase();
+/** A right as the sentence "You need …" says it (REQ-044): `submit_data` in its own words, any other by the shared package's name for it
+ * (S1-P: a sketch's routes ask `work_boards`, "Work boards"), as Admin names it. */
+const rightSaid = (right: string): string => (right === "submit_data" ? "the right to submit data" : `the right “${rightName(right)}”`);
 
 /** A type of the model as a sentence says it (REQ-056): `Person` is "person", `BankAccount` and `bank_account` "bank account". */
 const typeSaid = (type: string): string =>
@@ -174,8 +170,8 @@ export const BOARDS_WORDS = {
   // A refusal for want of a right or a level (0.7.5 batch 3, REQ-044): what is needed, in words, and whom to ask. Never the right's code.
   cannotSee: "You cannot see this case's sketches",
   cannotPromote: "You cannot promote from this sketch",
-  needsRight: (right: string): string => `You need the right to ${rightSaid(right)}. Ask an administrator to give it to you.`,
-  needsRightToMake: (right: string): string => `To make a sketch here, you need the right to ${rightSaid(right)}. Ask an administrator to give it to you.`,
+  needsRight: (right: string): string => `You need ${rightSaid(right)}. Ask an administrator to give it to you.`,
+  needsRightToMake: (right: string): string => `To make a sketch here, you need ${rightSaid(right)}. Ask an administrator to give it to you.`,
   needsEditor: "You need the Editor level on this case. Ask the case's Author to give it to you.",
   shareTitle: "Share this sketch",
   // What the route says of a share (`share_board`); there is no unshare route, so the page says it cannot be undone.
@@ -215,6 +211,30 @@ export const BOARDS_WORDS = {
   // REQ-042 (0.7.5 batch 3; awaiting research, RSQ-05): no page of this service proposes a type, so who keeps the types and how to ask.
   anotherType: "Need another type? The types come from this case's dataset model, which a Data Engineer looks after. Ask a Data Engineer on your team to add the type you need. Until then, choose the nearest type and say what it is in its name and source note.",
   anotherTypeLink: "Who the Data Engineer is, in Help",
+  // ET-S (0.7.7, seat 4 004 part 2; D-259, `propose_types`): the prototype v1.5's sketch. A holder of the right types a type not on the
+  // list, and it is proposed as a new type, with what kind of thing it is and why; anyone else is told to ask a Data Engineer, as above.
+  anotherTypeYours: "Not on the list? Type it here. A type not on the list is proposed as a new type.",
+  anotherTypeLabel: "Another type",
+  anotherTypeButton: "Continue",
+  // ET-S follow-ups (INT's read, item 3): what *Another type* says when it cannot be a type's name.
+  anotherTypeEmpty: "Enter the name of the type",
+  anotherTypePlain: "A type's name cannot contain “/” or be only full stops",
+  newTypeShort: (type: string): string => `${type}, new type`,
+  newTypeLine: (type: string, newClass: string): string => `${type}, a new type under ${CLASS_SAID[newClass] ?? newClass}`,
+  newTypeSaid: (type: string): string => `${type} is a new type. Only this case shows it until another analyst has checked it and a data engineer has added it.`,
+  newTypeNameLabel: "Type",
+  needsNewTypeName: "Enter the new type's name",
+  kindLegend: "What kind of thing is it?",
+  typeKinds: [
+    ["person", "Person: a person"],
+    ["object", "Object: a thing, such as a device or a vehicle"],
+    ["location", "Location: a place"],
+    ["event", "Event: something that happened"],
+    ["organisation", "Organisation: a company or a group"],
+  ] as [string, string][],
+  needsKind: "Choose what kind of thing it is",
+  whyNewLabel: "Why is a new type needed?",
+  needsWhyNew: "Say why a new type is needed",
   anotherTypeHref: "/help/roles#help-roles",
   newItemTitle: (type: string): string => `New ${type}`,
   // The naming question fits the type (REQ-056): "The person's name", never "What you call it".
@@ -261,6 +281,47 @@ export const BOARDS_WORDS = {
   undoneArrange: (said: string): string => `Undone: the sketch is back as it was before ${said}.`,
   undoneAdd: (label: string): string => `Undone: ${label} is withdrawn.`,
   nothingToUndo: "There is nothing to undo.",
+  // 0.7.7 W7 (control 5): *Show what is linked to it*, one expand of an item on the sketch (`POST …/references/{n}/expand`). Every refusal
+  // the route can give is said here in its own words: the limit (409 `too_many_to_place`), an item gone or unseen (404), no right or no
+  // Editor level (403, `expandCannot` over `needsRight` and `needsEditor`), the sign-in ended (401) and a failure (502).
+  expandButton: "Show what is linked to it",
+  expandPanel: "Show what is linked to",
+  expandHint: "Places its linked items on this sketch. Nothing is added to the dataset.",
+  expandPlaced: (n: number): string => `${n} linked ${n === 1 ? "item" : "items"} placed on this sketch.`,
+  expandNothing: "Nothing more is linked to it that you may see, or what is linked is on the sketch already. Nothing was placed.",
+  expandTooMany: (found: number | undefined, limit: number): string =>
+    `${found === undefined ? "More items" : `${found} items`} are linked to it, more than the ${limit} one expand places. Search the case and place the ones you want instead.`,
+  expandGone: "That item is no longer on this sketch, or you may not see it. Nothing was placed.",
+  expandCannot: "You cannot show what is linked to an item on this sketch",
+  expandNotPlaced: "Nothing was placed",
+  // 0.7.7 W7 (seat 2 030; D-379): *Take off this sketch*, an item from the dataset placed on the sketch taken off it alone
+  // (`POST …/references/take-off`). Each refusal the route can give, in its own words: not placed here or not seen (404
+  // `not_a_placed_reference`), drawn here (409 `drawn_item`), a link that cannot go (409 `promoted`, `sent_back_first`), links that would go
+  // (409 `links_would_go`: the confirm step, with the route's own count; 409 `links_changed`: asked again, with the new count), no right or no Editor level (403), the sign-in ended, a failure.
+  panelChooseItem: "Choose an item",
+  takeOffButton: "Take off this sketch",
+  takeOffHint: "Takes it off this sketch only. The dataset, the case and your other sketches keep it.",
+  takeOffDone: (name: string, links: number): string =>
+    `${name} is taken off this sketch.${links > 0 ? ` ${links} ${links === 1 ? "link" : "links"} drawn to it ${links === 1 ? "was" : "were"} withdrawn with it.` : ""} The dataset and the case keep it.`,
+  takeOffAgainDone: (n: number, links: number): string =>
+    `${n} ${n === 1 ? "item is" : "items are"} taken off this sketch again.${links > 0 ? ` ${links} ${links === 1 ? "link" : "links"} drawn to ${n === 1 ? "it" : "them"} ${links === 1 ? "was" : "were"} withdrawn.` : ""} The dataset and the case keep ${n === 1 ? "it" : "them"}.`,
+  takeOffGone: "That item is no longer on this sketch as an item from the dataset, or you may not see it. Nothing was taken off.",
+  takeOffDrawn: "That item was drawn on this sketch: use Withdraw to take it off. Nothing was taken off.",
+  takeOffPromoted: "A link drawn to it on this sketch has been promoted into a dataset: revert that promotion first. Nothing was taken off.",
+  takeOffVerified: "A link drawn to it on this sketch has been verified: ask for it to be sent back first. Nothing was taken off.",
+  // Item 0.28: the route's `in_use` for a link going with it (ADR-046 Amendment 1), said as the other take-off refusals are.
+  takeOffInUse: "A link drawn to it on this sketch can't be withdrawn: a judgement or a dossier uses it. Nothing was taken off.",
+  takeOffChanged: "The sketch has changed since those items were placed, so they were not taken off. Take each one off from Loaded items on this sketch.",
+  takeOffCannot: "You cannot take items off this sketch",
+  takeOffNotDone: "Nothing was taken off",
+  takeOffConfirmTitle: (name: string): string => `Take ${name} off this sketch?`,
+  takeOffConfirmTitleMany: (n: number): string => `Take these ${n} items off this sketch?`,
+  takeOffConfirmLinks: (links: number, many: boolean): string =>
+    `${links} ${links === 1 ? "link" : "links"} you drew to ${many ? "them" : "it"} on this sketch will be withdrawn with ${many ? "them" : "it"}. A withdrawn link is kept, not deleted, and is no longer shown.`,
+  takeOffLinksChanged: "The links drawn to it on this sketch have changed since you were asked. Nothing was taken off.",
+  takeOffConfirmStays: "It comes off this sketch only. The dataset, the case and your other sketches keep it.",
+  takeOffConfirmButton: (links: number): string => `Take it off and withdraw ${links === 1 ? "the link" : `the ${links} links`}`,
+  takeOffAgainButton: (n: number): string => `Take ${n === 1 ? "this" : `these ${n}`} off again`,
   dropTitle: "Attach a picture",
   dropButton: "Attach the picture",
   /** The React editor's sentence (`BoardEditor.tsx`, `withdraw`): what the route's `Withdrawn` names, the links this board showed by name and
@@ -309,6 +370,8 @@ export const BOARDS_WORDS = {
     link_marking_kept: "A drawn link's marking is not changed: withdraw it and draw it again",
     promoted: "This item has been promoted into a dataset: it is changed only by reverting its promotion",
     drawing_merged: "This drawing has been merged into a dataset: it is kept read-only",
+    // Item 0.28 (adviser 033): the route's own words. Withdraw stays offered; this says why it is refused.
+    in_use: "This item can't be withdrawn. A judgement or a dossier uses it.",
   } as Readonly<Record<string, string>>,
   refusedOther: "The sketch could not take that. Nothing was changed.",
   // The drawn watches and the matches (slice GG4f1; the owner's standing (a) on GG4f1's draft). The panel's words are the React editor's
@@ -382,7 +445,7 @@ export const BOARDS_WORDS = {
 /** Each model the page reads: the fields it draws, the fields it only checks, and the fields it leaves out (Scenario BD names the same). */
 export const CENSUS = {
   Board: { drawn: ["id", "name", "created_at", "shared", "drawn"], checked: ["case_id"], left: ["created_by", "start"] },
-  BoardOpened: { drawn: ["board", "nodes", "edges", "layout", "missing", "may_draw", "items"], checked: ["drawn"], left: ["node_types", "link_types", "markings", "ceiling", "grading_scheme", "grading_grades"] },
+  BoardOpened: { drawn: ["board", "nodes", "edges", "layout", "missing", "may_draw", "items", "proposed_node_types"], checked: ["drawn"], left: ["node_types", "link_types", "markings", "ceiling", "grading_scheme", "grading_grades"] },
   Node: { drawn: ["type", "properties", "provenance", "handling"], checked: ["id"], left: ["resolution", "audit", "datasets"] },
   Edge: { drawn: ["type", "source", "target", "provenance", "handling"], checked: ["id"], left: ["properties", "interval", "occurrences", "weight", "weight_components", "basis", "audit", "datasets"] },
   Provenance: { drawn: ["drawn"], checked: [], left: ["state", "sources", "sources_withheld", "extracted_by", "extraction_confidence", "first_seen", "last_confirmed", "confirmed_by", "gazetteer", "marking_stated"] },
@@ -674,6 +737,8 @@ export interface DrawnRow {
 }
 
 export interface LoadedRow {
+  /** Its id: only ever an attribute, the value of *Take off this sketch*'s form (0.7.7 W7), never text. */
+  id: string;
   label: string;
   type: string;
   marking: string;
@@ -697,10 +762,22 @@ export interface BoardView {
   /** For each item of the picture, in its order, the id it is submitted under (`items`), or `undefined` for one loaded from the dataset:
    * the key to the case's submissions (`withStands`). Never drawn. */
   submittedAs: (string | undefined)[];
+  /** ET-S (0.7.7): for each item of the picture, in its order, the class of the new type it is drawn under (this case's own proposal,
+   * `BoardOpened.proposed_node_types`), or `undefined` for a type of the model. */
+  newTypeOf: (string | undefined)[];
+  /** The id of each item of the picture, in its order (never written on the page). */
+  pictureIds: string[];
   /** How many of the items drawn on this board stand where, once the submitted list was read (`withStands`); `undefined` before. */
   counts: { added: number; verified: number; rejected: number; merged: number } | undefined;
   drawn: DrawnRow[];
   loaded: LoadedRow[];
+  /** Each item of the sketch, in the picture's order: the ones *Show what is linked to it* may be asked of (0.7.7 W7); its ids never go on the page. */
+  nodeIds: string[];
+  /** The same items' names, in the same order, for that control's choice. */
+  nodeNames: string[];
+  /** What the sketch holds, as the route sent it: its items' and links' ids, in the order sent (0.7.7 W7). *Take these off again* is offered only while
+   * it is the same as just after *Show what is linked to it* placed them. Never drawn. */
+  shape: string;
   links: LinkRow[];
   /** What the reader may do to the board, when the route says they may draw on it (`may_draw`); otherwise `undefined`, and the page
    * draws no control. `share` only while it is not shared: there is no unshare route. */
@@ -731,7 +808,9 @@ export interface BoardModuleData {
   surface: { width: number; height: number };
   /** Each item's id and centre; `picture` when it is one of the reader's own drawn items, which a dropped file may be the picture of (FE3),
    * and, for those alone, `withdraw`, its Withdraw page, which the Delete key opens (the owner's ruling (b) of 6 December). */
-  items: { id: string; x: number; y: number; picture: boolean; withdraw: string | null }[];
+  /** ET-S (0.7.7): `said`, an item's line in full where its box cuts it (a new type, its class and who it waits for), for the panel. */
+  /** `takeOff` (0.7.7 W7): an item from the dataset, which the panel's *Take off this sketch* is shown for once it is chosen. */
+  items: { id: string; x: number; y: number; picture: boolean; withdraw: string | null; takeOff: boolean; said?: string }[];
   links: { from: number; to: number }[];
   linkForm: string | null;
   /** GG4d's choice of type, where a double-click on the board adds an item, the place it chose added to it (FE3, R94). */
@@ -846,6 +925,13 @@ export const withdrawHref = (caseId: string, boardId: string, itemId: string): s
 export function boardView(caseId: string, boardId: string, body: unknown): BoardView | undefined {
   if (!isObject(body)) return undefined;
   const { board, nodes, edges, drawn, items, layout, missing, node_types, link_types, markings, ceiling, grading_scheme, grading_grades, may_draw } = body;
+  // ET-S (0.7.7): the case's own new types, by name, with their class (`BoardOpened` always sends them, as it sends its other lists); a
+  // body without them, or with them as anything else, is not the route's.
+  const proposedSent: unknown = body["proposed_node_types"];
+  if (!isTextMap(proposedSent)) return undefined;
+  const proposed = proposedSent as Record<string, string>;
+  // Its own keys alone (INT's read, item 4): a type named like an object's key ("constructor") is not a proposed one.
+  const newClassOf = (type: string): string | undefined => (Object.hasOwn(proposed, type) ? proposed[type] : undefined);
   const read = boardOf(board, caseId);
   const nodesRead = each(nodes, nodeOf);
   const edgesRead = each(edges, edgeOf);
@@ -879,7 +965,7 @@ export function boardView(caseId: string, boardId: string, body: unknown): Board
     });
   }
   const picture = boardPicture(
-    nodesRead.map((node) => ({ id: node.id, label: itemLabel(node), drawn: drawnIds.has(node.id), type: typeSaidOf(node.type) })),
+    nodesRead.map((node) => ({ id: node.id, label: itemLabel(node), drawn: drawnIds.has(node.id), type: typeSaidOf(node.type, newClassOf(node.type)) })),
     edgesRead.map((edge) => ({ source: edge.source, target: edge.target, drawn: drawnIds.has(edge.id) })),
     places,
   );
@@ -898,7 +984,7 @@ export function boardView(caseId: string, boardId: string, body: unknown): Board
           case: caseId,
           board: boardId,
           surface: { width: picture.width, height: BOARD_SURFACE_HEIGHT },
-          items: nodesRead.map((node, i) => ({ id: node.id, x: picture.items[i]?.x ?? 0, y: picture.items[i]?.y ?? 0, picture: mineIds.has(node.id), withdraw: mineIds.has(node.id) ? withdrawHref(caseId, boardId, itemIds[node.id] as string) : null })),
+          items: nodesRead.map((node, i) => ({ id: node.id, x: picture.items[i]?.x ?? 0, y: picture.items[i]?.y ?? 0, picture: mineIds.has(node.id), withdraw: mineIds.has(node.id) ? withdrawHref(caseId, boardId, itemIds[node.id] as string) : null, takeOff: !drawnIds.has(node.id) })),
           links: edgesRead.flatMap((edge) => (order.has(edge.source) && order.has(edge.target) ? [{ from: order.get(edge.source) as number, to: order.get(edge.target) as number }] : [])),
           linkForm: nodesRead.length > 1 ? linkHref(caseId, boardId) : null,
           addForm: addHref(caseId, boardId),
@@ -914,13 +1000,20 @@ export function boardView(caseId: string, boardId: string, body: unknown): Board
     picture,
     counts: undefined,
     submittedAs: nodesRead.map((node) => (drawnIds.has(node.id) && isFilled(itemIds[node.id]) ? itemIds[node.id] : undefined)),
+    newTypeOf: nodesRead.map((node) => newClassOf(node.type)),
+    pictureIds: nodesRead.map((node) => node.id),
     drawn: nodesRead
       .filter((node) => drawnIds.has(node.id))
       .map((node) => {
         const d = node.drawn as Assertion;
-        return { id: node.id, label: d.label, cells: [node.type, node.marking, gradeSaid(d.grading)] };
+        // ET-S (0.7.7): a new type says so in full, with its class; `withStands` adds who it waits for.
+        const newClass = newClassOf(node.type);
+        return { id: node.id, label: d.label, cells: [newClass === undefined ? node.type : BOARDS_WORDS.newTypeLine(node.type, newClass), node.marking, gradeSaid(d.grading)] };
       }),
-    loaded: nodesRead.filter((node) => !drawnIds.has(node.id)).map((node) => ({ label: itemLabel(node), type: node.type, marking: node.marking })),
+    loaded: nodesRead.filter((node) => !drawnIds.has(node.id)).map((node) => ({ id: node.id, label: itemLabel(node), type: node.type, marking: node.marking })),
+    nodeIds: nodesRead.map((node) => node.id),
+    nodeNames: nodesRead.map((node) => itemLabel(node)),
+    shape: elementIds.join("\n"),
     links,
     own: may_draw ? { here: boardHref(caseId, boardId), confirm: confirmHref(caseId, boardId), share: !read.shared } : undefined,
     labels: Object.fromEntries(nodesRead.flatMap((node) => (node.drawn === undefined ? [] : [[node.id, node.drawn.label]]))),
@@ -957,8 +1050,9 @@ export function boardView(caseId: string, boardId: string, body: unknown): Board
   };
 }
 
-/** A type as the box's line says it: the type as the model names it. */
-const typeSaidOf = (type: string): string => type;
+/** A type as the box's line says it: the type as the model names it; ET-S (0.7.7): a new type says so, short, as the box holds 20
+ * characters ("Drone, new type"); the board's table and the panel say it in full (`withStands`). */
+const typeSaidOf = (type: string, newClass?: string): string => (newClass === undefined ? type : BOARDS_WORDS.newTypeShort(type));
 
 /** Each item's stand on the picture, from the case's submitted list: a loaded item is in the dataset; an item drawn here stands where its
  * submission does (an Added one with a rejection's reason is Rejected, as the Submitted data tab counts it). An item drawn here with no
@@ -973,7 +1067,25 @@ export function withStands(view: BoardView, standOf: (itemId: string) => "added"
     const stand = itemId === undefined ? "dataset" : standOf(itemId);
     if (stand === undefined) unmarked = true;
     item.stand = stand;
-    if (stand !== undefined) item.typeLine = `${item.typeLine} · ${STAND_WORDS[stand]}`;
+    // Each line from its text as first drawn (INT's read of ET-S, item 5): a second call says each once, for the stands it is given.
+    const typeLine = firstDrawn(item, "typeLine", item.typeLine);
+    item.typeLine = stand === undefined ? typeLine : `${typeLine} · ${STAND_WORDS[stand]}`;
+    delete item.said;
+    const row = view.drawn.find((r) => r.id === view.pictureIds[i]);
+    const typeCell = row === undefined ? "" : firstDrawn(row, "type", row.cells[0] ?? "");
+    if (row !== undefined) row.cells[0] = typeCell;
+    const moduleItem = view.module?.items[i];
+    if (moduleItem !== undefined) delete moduleItem.said;
+    // ET-S (0.7.7): an item of a new type says, in full, its class and who it waits for: another analyst to check it, then a data
+    // engineer to add its type. In the board's table, and on the box's line for the panel (`said`), which the box itself cannot hold.
+    const newClass = view.newTypeOf[i];
+    if (newClass !== undefined && stand !== undefined && stand !== "dataset") {
+      const full = `${typeCell} · ${stand === "added" || stand === "verified" ? NEW_TYPE_WAITS[stand] : STAND_WORDS[stand]}`;
+      item.said = full;
+      // The panel's line (the module's data: the picture itself holds no data attribute).
+      if (moduleItem !== undefined) moduleItem.said = full;
+      if (row !== undefined) row.cells[0] = full;
+    }
     if (stand !== undefined && stand !== "dataset") counts[stand] += 1;
   });
   // Counted only when every drawn item's stand is known: a count made of some would say less than the board holds (rule 2).
@@ -981,24 +1093,39 @@ export function withStands(view: BoardView, standOf: (itemId: string) => "added"
   return unmarked;
 }
 
+/** A line as `withStands` first found it, kept per object and part, so each call writes from it and never over its own words. */
+const FIRST_DRAWN = new WeakMap<object, Map<string, string>>();
+function firstDrawn(owner: object, part: string, now: string): string {
+  let kept = FIRST_DRAWN.get(owner);
+  if (kept === undefined) FIRST_DRAWN.set(owner, (kept = new Map()));
+  if (!kept.has(part)) kept.set(part, now);
+  return kept.get(part) as string;
+}
+
+/** ET-S (0.7.7): each POLE class as the page says it (the Conduit names them in lower case). */
+const CLASS_SAID: Record<string, string> = { person: "Person", object: "Object", location: "Location", event: "Event", organisation: "Organisation" };
+
 export const STAND_WORDS = { dataset: "in the dataset", added: "added", verified: "verified", rejected: "rejected", merged: "merged" } as const;
+/** ET-S (0.7.7): an item of a new type, added or verified, and who its type waits for (the prototype v1.5's item panel). */
+export const NEW_TYPE_WAITS = { added: "added, waits for another analyst to check it", verified: "verified, waits for a data engineer to add its type" } as const;
 
 // ------------------------------------------------------------------------------------------------ the writes
 
-/** Whether the signed-in person's rights (`GET /v1/me/rights`) hold both rights a new board needs (the owner's question 2 (a)), or
- * `undefined` when the body is not the route's. The case's level is not asked here: the route asks it, and its refusal is said. */
+/** Whether the signed-in person's rights (`GET /v1/me/rights`) hold both rights a new board needs (the owner's question 2 (a); S1-P:
+ * `POST …/boards` asks `submit_data` and the sketches' part, `work_boards`), or `undefined` when the body is not the route's. A whole is
+ * read as its parts. The case's level is not asked here: the route asks it, and its refusal is said. */
 export function mayMakeBoards(body: unknown): boolean | undefined {
   if (!isObject(body) || !isTexts(body["rights"])) return undefined;
-  const rights: string[] = body["rights"];
-  return rights.includes("submit_data") && rights.includes("investigate");
+  const rights: string[] = withParts(body["rights"]);
+  return rights.includes("submit_data") && rights.includes("work_boards");
 }
 
 /** The first right a new board needs that the person's rights (`GET /v1/me/rights`) do not hold, for the sentence that says so (REQ-044);
  * `undefined` when they hold both or the body is not the route's. */
 export function missingMakeRight(body: unknown): string | undefined {
   if (!isObject(body) || !isTexts(body["rights"])) return undefined;
-  const rights: string[] = body["rights"];
-  return ["submit_data", "investigate"].find((right) => !rights.includes(right));
+  const rights: string[] = withParts(body["rights"]);
+  return ["submit_data", "work_boards"].find((right) => !rights.includes(right));
 }
 
 /** The right a route's `403` says is wanting (`{"detail": {"error": "right_required", "right": <right>}}`), or `undefined` when the

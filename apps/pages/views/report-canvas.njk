@@ -5,6 +5,7 @@
     version (every drag of the prototype a button: R99). Every form is a POST with this session's anti-forgery token; a problem is in the
     error summary, linked to its field, and said at the field (REQ-008). The words are `server/views/reportCanvasWords.ts`'s. -#}
 {% extends "layout.njk" %}
+{% from "ui/backLink.njk" import backLink %}
 {% from "ui/button.njk" import button %}
 {% from "ui/emptyState.njk" import emptyState %}
 {% from "ui/errorSummary.njk" import errorSummary %}
@@ -17,6 +18,7 @@
 {% from "ui/tag.njk" import tag %}
 {% from "ui/textField.njk" import textField %}
 {% from "ui/dialog.njk" import dialog %}
+{% from "ui/fileUpload.njk" import fileUpload %}
 {% from "ui/select.njk" import select %}
 {% macro token(action) %}<input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="action" value="{{ action }}">
@@ -58,17 +60,22 @@
 {% call reportsFrame(view.places, reportsHead) %}
 <h2>{{ words.listHeading }}</h2>
 <p>{{ words.lede if view.mayChange else words.ledeViewer }}</p>
-{% if view.rows.length %}
+{% if view.mayChange %}<p>{{ button({ text: words.importButton, kind: "secondary", href: view.importHref }) }}</p>
+{% endif %}{% if view.rows.length %}
 {% set rows = [] %}
 {% for r in view.rows %}
-{% set reportHtml %}<a href="{{ r.href }}">{{ r.title }}</a> {{ tag({ text: words.publishedTag if r.published else words.notPublishedTag, kind: "good" if r.published else "neutral" }) }}{% endset %}
+{% set reportHtml %}<a href="{{ r.href }}">{{ r.title }}</a> {{ tag({ text: words.publishedTag if r.published else words.notPublishedTag, kind: "good" if r.published else "neutral" }) }}{% if r.broughtIn %}<br>
+<span class="app-hint">{{ words.broughtInTag }}</span>{% endif %}{% endset %}
 {% set lastHtml %}{{ r.by }}<br>
 <span>{{ r.day }}</span>{% endset %}
 {% set actionHtml %}<a href="{{ r.href }}">{{ words.view }}<span class="visually-hidden"> {{ r.title }}</span></a>{% if view.mayChange %}<br>
-<a href="{{ r.editHref }}">{{ words.edit }}<span class="visually-hidden"> {{ r.title }}</span></a>{% endif %}{% endset %}
+<a href="{{ r.editHref }}">{{ words.edit }}<span class="visually-hidden"> {{ r.title }}</span></a><br>
+<a href="{{ r.downloadHref }}">{{ words.downloadDesign }}<span class="visually-hidden"> of {{ r.title }}</span></a>{% endif %}{% endset %}
 {% set rows = (rows.push([{ html: reportHtml }, { text: r.blocks, numeric: true }, { text: r.version, numeric: true }, { html: lastHtml }, { html: actionHtml }]), rows) %}
 {% endfor %}
 <div id="reports-table">{% call listTableFrame(none, { keep: "reports-list" }) %}{{ table({ framed: true, head: [{ text: words.reportHead }, { text: words.blocksHead, numeric: true }, { text: words.versionHead, numeric: true }, { text: words.lastHead }, { text: words.actionHead }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
+{% if view.mayChange %}<p class="app-hint">{{ words.designNote }}</p>
+{% endif %}
 {% else %}
 {{ emptyState({ text: words.noReports }) }}
 {% endif %}
@@ -261,6 +268,30 @@
 </form>
 {% endif %}
 <p><a href="{{ view.toList }}">{{ words.toList }}</a></p>
+{% elif view.kind == "import" %}
+{#- 0.7.7 W5, as the drawing has it (`prototype_reports_077.html`, "Bring in a report from a file"): the Reports frame every tab shares (the case's name, the h1 "Reports", Create a new report, the tab row), then the way back to the list and the page's own heading. -#}
+{% set reportsHead = { caseName: framePlaces.where.caseName if (framePlaces and framePlaces.where) else none, csrf: csrfToken } %}
+{% call reportsFrame(view.places, reportsHead) %}
+{{ backLink({ href: view.toList, text: words.backToReports }) }}
+<h2>{{ words.importTitle }}</h2>
+<form method="post" action="{{ view.action }}" enctype="multipart/form-data" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="preview">
+{{ fileUpload({ id: "design-file", name: "file", label: words.fileLabel, hint: words.fileHint, error: view.problem.text if view.problem else none }) }}
+{{ button({ text: words.seeButton }) }}
+</form>
+{% endcall %}
+{% elif view.kind == "preview" %}
+{{ backLink({ href: view.toList, text: words.backToReports }) }}
+<h1>{{ words.previewTitle }}</h1>
+<p>A new report in this case, <b>{{ view.preview.title }}</b>. It starts as a draft, and is not published.</p>
+{% set previewRows = [] %}{% for b in view.preview.blocks %}{% set previewRows = (previewRows.push([{ text: loop.index, numeric: true }, { text: b }]), previewRows) %}{% endfor %}
+{% if previewRows.length %}{% call listTableFrame(none, { keep: "report-design-blocks" }) %}{{ table({ framed: true, caption: words.previewTitle, head: [{ text: "No." }, { text: "Block" }], rows: previewRows }) }}{% endcall %}{% endif %}
+<p class="app-hint">Its figures are drawn from this case, as you may see it. Nothing has been saved yet.</p>
+<form method="post" action="{{ view.action }}" novalidate>
+{{ token("import") }}<input type="hidden" name="file" value="{{ view.file }}">
+{{ button({ text: words.makeButton }) }} <a href="{{ view.toList }}">{{ words.cancel }}</a>
+</form>
 {% elif view.kind == "right" %}
 <h1>{{ view.title }}</h1>
 {{ rightProblem(view.needed) }}

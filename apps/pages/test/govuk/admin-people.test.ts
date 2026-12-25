@@ -35,7 +35,7 @@ import { rightName } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { lastSignedInWords, peopleView } from "../../server/views/adminPeopleWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import { testClock } from "../support/clock.js";
@@ -107,6 +107,7 @@ async function frontOf(golden: GoldenConduit, hand: AdminConduit): Promise<Admin
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     calls,
+    privateSent: hand.privateSent,
     stop: async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

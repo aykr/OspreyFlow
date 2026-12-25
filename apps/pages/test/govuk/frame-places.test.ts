@@ -34,7 +34,7 @@ import { createApp } from "../../server/app.js";
 import type { AppDeps } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import { placeLinks, servedRoutes, whereFor } from "../../server/places.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { testClock } from "../support/clock.js";
 import { fakeConduit } from "../support/fakeConduit.js";
@@ -43,6 +43,7 @@ import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { loadConfig } from "../../server/config.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 type Conforms<R, S> = R extends S ? true : never;
 export const HM2_STUB_CONFORMS: [
@@ -163,7 +164,7 @@ function plantedTree(file: string, change: (text: string) => string): string {
 
 describe("the places in the GOV.UK header", () => {
   it("FR25: a holder of investigate and manage_people is offered the Glass and Admin, in the table's order, each linked to its page", async () => {
-    const w = await world(["investigate", "manage_people"]);
+    const w = await world([...INVESTIGATE_PARTS, "manage_people"]);
     const res = await get(w, "/help");
     expect(res.status).toBe(200);
     expect(linksOf(res.text)).toEqual([
@@ -194,7 +195,7 @@ describe("the places in the GOV.UK header", () => {
   });
 
   it("FR27: access control: the 404 page is byte for byte the same for every reader, with no places, and no rights read is made for it", async () => {
-    const all = await world(["investigate", "manage_people", "author_rules", "read_alert_queue", "edit_pipelines"]);
+    const all = await world([...INVESTIGATE_PARTS, "manage_people", "author_rules", "read_alert_queue", "edit_pipelines"]);
     const none = await world([]);
     const a = await get(all, "/nothing-is-here");
     const b = await get(none, "/nothing-is-here");
@@ -215,7 +216,7 @@ describe("the places in the GOV.UK header", () => {
   });
 
   it("FR28: a rights read that fails draws no places and no banner and says nothing; the page is unchanged", async () => {
-    const w = await world(["investigate"]);
+    const w = await world([...INVESTIGATE_PARTS]);
     w.conduit.failing.add("/v1/me/rights");
     const res = await get(w, "/help");
     expect(res.status).toBe(200);
@@ -227,18 +228,18 @@ describe("the places in the GOV.UK header", () => {
 
   it("FR29: the current place is marked aria-current=page, and Where you are names it", async () => {
     expect(whereFor("rules", servedRoutes(TREE_GOVUK), undefined, false)).toEqual({ place: { name: "Rules and alerts", href: "/alert-queue" }, inCase: false, caseName: null });
-    expect(placeLinks(new Set(["investigate", "manage_people"]), servedRoutes(TREE_GOVUK), "admin")).toEqual([
+    expect(placeLinks(new Set([...INVESTIGATE_PARTS, "manage_people"]), servedRoutes(TREE_GOVUK), "admin")).toEqual([
       { name: "Analyse networks", href: "/cases", current: false },
       { name: "Admin", href: "/admin", current: true },
     ]);
     // Through the real app: the cases list is the Glass's.
-    const w = await world(["investigate"]);
+    const w = await world([...INVESTIGATE_PARTS]);
     const res = await get(w, "/cases");
     expect(res.status).toBe(200);
     expect(linksOf(res.text)).toEqual([["Analyse networks", "/cases", true]]);
     expect(textOf(bannerOf(res.text) ?? "")).toBe("Where you are: Analyse networks");
     // Planted: none marked.
-    const p = await plantedWorld(["investigate"], (t) => t.replace("active: place.current, current: place.current", "active: false, current: false"));
+    const p = await plantedWorld([...INVESTIGATE_PARTS], (t) => t.replace("active: place.current, current: place.current", "active: false, current: false"));
     const pres = await get(p, "/cases");
     expect(pres.status).toBe(200);
     expect(linksOf(pres.text).some(([, , current]) => current)).toBe(false);
@@ -247,11 +248,11 @@ describe("the places in the GOV.UK header", () => {
   it("FR30: a place whose page the tree does not serve is not linked: the Ingest Studio, linked since /studio is in the route list", async () => {
     // STUDIO1 put /studio in the route list, so the Ingest Studio is linked.
     expect(servedRoutes(TREE_GOVUK).has("/studio")).toBe(true);
-    const w = await world(["edit_pipelines", "investigate"]);
+    const w = await world(["edit_pipelines", ...INVESTIGATE_PARTS]);
     expect(linksOf((await get(w, "/help")).text).map(([name, href]) => `${name} ${href}`)).toEqual(["Analyse networks /cases", "Load data /studio"]);
     // Planted: /studio taken out of the list, and the Studio is not linked.
     const planted = plantedTree("routes.yaml", (t) => t.replace(/^  - \/studio\n/m, ""));
-    const p = await world(["edit_pipelines", "investigate"], { treeDir: planted });
+    const p = await world(["edit_pipelines", ...INVESTIGATE_PARTS], { treeDir: planted });
     expect(linksOf((await get(p, "/help")).text).map(([name]) => name)).toEqual(["Analyse networks"]);
   });
 
@@ -270,7 +271,7 @@ describe("the places in the GOV.UK header", () => {
   });
 
   it("FR33: the places come after the skip link and before the sign-out, plain links that need no script", async () => {
-    const w = await world(["investigate", "manage_people"]);
+    const w = await world([...INVESTIGATE_PARTS, "manage_people"]);
     const html = (await get(w, "/help")).text;
     // Then the account; the frame's Search is the row under the navigation's since v9 (adviser 045 item 2), after it.
     expect(stops(html).slice(0, 7)).toEqual(["a: Skip to main content", "a: Home", "a: Analyse networks", "a: Admin", "a: Your account", "button: Sign out", "button: Search"]);

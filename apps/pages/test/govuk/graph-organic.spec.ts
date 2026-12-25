@@ -216,7 +216,9 @@ test("GO2 at 1440: a name the thinning hides appears while the pointer is on its
         await page.mouse.move(box.x + 5, box.y + 5);
         await page.waitForTimeout(300);
         await expect(canvasOf(page)).toHaveAttribute("data-chosen-labelled", "1");
-        expect(await hiddenNow(page), "the name stays after the pointer leaves").toBeLessThan(before);
+        // The owner, 22 December 2026 (D-415): choosing an item may make another item's name give way, so the count of hidden names is not
+        // larger than before the pointer came (it was one fewer while the pointer was on the item); the chosen name is drawn (above).
+        expect(await hiddenNow(page), "the name stays after the pointer leaves, and no more names are hidden than before").toBeLessThanOrEqual(before);
       }
     }
     expect(found, "an item whose name the thinning hid, and which the pointer on it named").toBe(true);

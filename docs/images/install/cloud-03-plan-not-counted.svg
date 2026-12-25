@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: 03 plan not counted</title>
+<desc id="d">A plan the screen cannot count: it says so in words, offers the full plan, and makes nothing. The screen, line by line:
+OspreyFlow install
+
+  Your answers   &gt;   [ Plan ]   &gt;   Install   &gt;   Ready
+  ░░░░░░░░░░░░░░░░░░░░░░░░░░  Nothing has been made yet
+  ────────────────────────────────────────────────────────────
+
+  OpenTofu made a plan, but it could not be counted here.
+  Show the full plan to read it before you choose.
+
+    Show the full plan
+  &gt; Stop here. Make nothing
+    Make it
+
+  ────────────────────────────────────────────────────────────
+  Up and Down choose   Enter  confirm</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install                                                              </text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  Your answers   &gt;   [ Plan ]   &gt;   Install   &gt;   Ready                         </text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  ░░░░░░░░░░░░░░░░░░░░░░░░░░  Nothing has been made yet                         </text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────                  </text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  OpenTofu made a plan, but it could not be counted here.                       </text>
+<text x="18" y="157" xml:space="preserve" style="white-space:pre">  Show the full plan to read it before you choose.                              </text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">    Show the full plan                                                          </text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">  &gt; Stop here. Make nothing                                                     </text>
+<text x="18" y="229" xml:space="preserve" style="white-space:pre">    Make it                                                                     </text>
+<text x="18" y="265" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────                  </text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">  Up and Down choose   Enter  confirm                                           </text>
+</g>
+</svg>

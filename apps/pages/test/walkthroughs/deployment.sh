@@ -2,7 +2,7 @@
 # The pack walkthroughs' deployment (owner ruling R200, 9 December 2026), for CI's `pack-walkthroughs` job:
 #   deployment.sh up     install a fresh local-lite deployment by the operator's own command, built from this checkout, with the
 #                        demo accounts and the three demo packs (`install.yaml`); then hand the walkthroughs the demo analyst's
-#                        sign-in (the password masked in the log)
+#                        sign-in, and the demo senior analyst's (Public money's second person), the passwords masked in the log
 #   deployment.sh down   remove it, its data volumes and its folder
 # The deployment is installed by name (`--name`), under a home folder of its own (OSPREY_WALK_HOME, in the run's temporary space),
 # so it never touches the checkout's `osprey.yaml` or the runner user's own deployments, and every run starts from nothing. Docker's
@@ -31,9 +31,15 @@ up)
     echo "No demo analyst password in $env_file: the install made no demo accounts" >&2
     exit 1
   fi
+  # 0.7.7: Public money's second person, the demo senior analyst (steps 5 to 7 sign in as it too), masked as the analyst's is.
+  senior="$(grep -m1 '^OSPREY_DEMO_SENIOR_ANALYST_PASSWORD=' "$env_file" | cut -d= -f2-)"
   if [ -n "${GITHUB_ENV:-}" ]; then
     echo "::add-mask::$password"
     { echo "OSPREY_WALK_USER=osprey-demo-analyst"; echo "OSPREY_WALK_PASSWORD=$password"; } >> "$GITHUB_ENV"
+    if [ -n "$senior" ]; then
+      echo "::add-mask::$senior"
+      { echo "OSPREY_WALK_SENIOR_USER=osprey-demo-senior-analyst"; echo "OSPREY_WALK_SENIOR_PASSWORD=$senior"; } >> "$GITHUB_ENV"
+    fi
   fi
   ;;
 down)

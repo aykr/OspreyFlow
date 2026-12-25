@@ -12,7 +12,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { conduitFor, v1 } from "../../server/conduit.js";
-import type { SessionRecord } from "../../server/sessionPolicy.js";
+import type { SessionRecord } from "../../areas/shell/server/sessionPolicy.js";
 
 interface Arrived {
   method: string | undefined;

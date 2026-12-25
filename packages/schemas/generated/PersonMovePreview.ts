@@ -5,6 +5,9 @@ export type UnitsAfter = string[];
 export type UnitsLeft = string[];
 export type UnitsJoined = string[];
 export type GrantsEnding = number;
+export type JoinedCases = number | null;
+export type JoinedDatasets = number | null;
+export type CasesNeedingNewAuthor = number;
 
 /**
  * `GET /v1/admin/people/{id}/move` (5.2, D-130 answer 9): what moving a person touches, before
@@ -17,5 +20,8 @@ export interface PersonMovePreview {
   units_left: UnitsLeft;
   units_joined: UnitsJoined;
   grants_ending: GrantsEnding;
+  joined_cases: JoinedCases;
+  joined_datasets: JoinedDatasets;
+  cases_needing_new_author: CasesNeedingNewAuthor;
   [k: string]: unknown;
 }

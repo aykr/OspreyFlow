@@ -3,8 +3,8 @@
  * scenario GW), with its *Match strictness* section (slice GG4i3; scenario RS):
  *
  *   GET  /cases/graph?case=<id>
- *       the case (`GET /v1/investigations/{id}`, its own gate) and the person's rights (`GET /v1/me/rights`, R103's gate: the right to
- *       investigate), read once each per render, as the person: the case's name, a sentence that the live graph needs scripts and that the
+ *       the case (`GET /v1/investigations/{id}`, its own gate) and the person's rights (`GET /v1/me/rights`, R103's gate: the graph's
+ *       part, `work_graph`), read once each per render, as the person: the case's name, a sentence that the live graph needs scripts and that the
  *       case's map lists its items without them (FC1, the owner's R96, the conductor's ruling C-0154 Q1: a case has no saved views),
  *       and *History and restore*, a link to the case's history page (slice GR1e2, `caseHistory.ts`), drawn here so it is there with scripts off.
  *       Then the case's match strictness (`GET .../resolution/threshold`) and, when it is read, the reader's level on it from their case
@@ -37,9 +37,10 @@ import { ALERT_PATH, ALERT_WORDS } from "./views/alertWords.js";
 import { FROM_GRAPH_WORDS, evidenceChooseHref, placeHref, placeLinkHref } from "./views/boardsFromGraphWords.js";
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
-import { atLeast, levelOfPerson, mayDo } from "./mayDo.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
+import { atLeast, heldOf, levelOfPerson, mayDo } from "./mayDo.js";
+import { ABOUT_PARTS, FIND_PARTS, holdsAll } from "./views/caseParts.js";
 import { changesSince, lastVisitCookie, visitedAt } from "./graphSinceVisit.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
@@ -49,6 +50,7 @@ import { graphChoice } from "./searchConnect.js";
 import { analysePanel, analyseTabOf, membersRead, patternSentence, routeCheck, searchHref } from "./analyse.js";
 import { timingSafeEqual } from "node:crypto";
 import { ANALYSE_WORDS } from "./views/analyseWords.js";
+import { SUBMIT_RIGHTS, submitBody, submitSaid } from "./analyseSubmit.js";
 import { patternOf, wireOf } from "./views/patternsWords.js";
 import { capSentence } from "@ospreyflow/glass-shared";
 import { askTries, graphNames } from "./askTry.js";
@@ -114,24 +116,31 @@ function analyseFrame(view: { hidden?: true }): { side: { name: string; title?: 
 }
 
 /** Batch 2 (0.7.5): the graph's own pages as links, each with the case, in the order a person reaches for them. The R54 fixes'
- * review (N1) and the sweep (B8S1): every tool whose page reads, or whose one action sends, a route that needs the right to investigate
- * (Where to start, the query builder, Explore, Find connections, Find paths, Add many items, Connection strength, History and restore)
- * is offered only when the rights read shows the right held (`investigates`); several of their pages answer anyone else with the 404
- * page (CS7). The risk is answered on its own right alone. FC1 (R96, C-0154 Q1): no saved views. (Define a new link type went
- * with FC8 part 2, R94: a new kind of link is named on a board's link form.) */
-export function graphTools(caseId: string, may: { mayTrace: boolean; investigates?: boolean; analysing?: boolean }): Tool[] {
+ * review (N1) and the sweep (B8S1): every tool whose page reads, or whose one action sends, a route a reader's rights would be refused
+ * is offered only when the rights read shows every part it asks held (S1-P): Analyse the graph's (`work_graph`: the paths route), the
+ * query builder the patterns' (`watch_in_case`), Find connections and Find paths a find's and the graph's (`FIND_PARTS`), Connection
+ * strength the matches' (`work_matches`: its strength-influencers read). Rights unread (`null`) offer none of them; several of their
+ * pages answer anyone else with the 404 page (CS7). The risk is answered on its own right alone. FC1 (R96, C-0154 Q1): no saved views.
+ * (Define a new link type went with FC8 part 2, R94: a new kind of link is named on a board's link form.) */
+export function graphTools(caseId: string, may: { mayTrace: boolean; held?: ReadonlySet<string> | null; analysing?: boolean }): Tool[] {
   const q = `?case=${encodeURIComponent(caseId)}`;
   const t = LIVE_WORDS.tools;
-  const holder = may.investigates === true;
+  const holds = (...parts: string[]): boolean => holdsAll(may.held, parts) === true;
   // P3 (R223, R225; the approved render): the graph's own pages, under its toolbar's one menu, Tools. Where to start, Add items from a list
   // and the case's history are the case row's Case pages now; Explore the case's data is Where to start's page and went.
   return [
     // The review of FC2, S6: Analyse is marked where the reader is when the graph's address asks for its panel (`&analyse=…`).
-    ...(holder ? [{ text: t.analyse, href: `${graphHref(caseId)}&analyse=connected#analyse`, ...(may.analysing === true ? { current: true } : {}) }, { text: t.patterns, href: `/cases/patterns${q}` }] : []),
-    ...(holder ? [{ text: t.connections, href: `/cases/connections${q}` }, { text: t.paths, href: `/cases/paths${q}` }] : []),
+    ...(holds("work_graph") ? [{ text: t.analyse, href: `${graphHref(caseId)}&analyse=connected#analyse`, ...(may.analysing === true ? { current: true } : {}) }] : []),
+    ...(holds("watch_in_case") ? [{ text: t.patterns, href: `/cases/patterns${q}` }] : []),
+    ...(holds(...FIND_PARTS) ? [{ text: t.connections, href: `/cases/connections${q}` }, { text: t.paths, href: `/cases/paths${q}` }] : []),
     ...(may.mayTrace ? [{ text: t.risk, href: `/cases/risk${q}` }] : []),
-    ...(holder ? [{ text: t.strength, href: `/connection-strength${q}` }] : []),
+    ...(holds("work_matches") ? [{ text: t.strength, href: `/connection-strength${q}` }] : []),
   ];
+}
+
+/** Whether every tool `graphTools` can withhold for want of a right (all but Risk) is offered to a reader with `held`; `undefined` unread. */
+function allToolsHeld(held: ReadonlySet<string> | null): boolean | undefined {
+  return held === null ? undefined : holdsAll(held, ["work_graph", "watch_in_case", ...FIND_PARTS, "work_matches"]);
 }
 
 /** A tool's link under the toolbar's Tools: its words and its address. */
@@ -205,17 +214,17 @@ declare module "express-session" {
 }
 
 // The sweep (B8S1): the rights are not known here, so the way on is the graph again, which every reader of the case may open, never
-// About this case, which answers a reader without the right to investigate with the 404 page.
+// About this case, which answers a reader without its parts (`work_brief`, `work_graph`) with the 404 page.
 const unreadable = (res: Response, caseId: string, status = 502): void =>
   void res.status(status).render("live-graph", context(LIVE_WORDS.unreadable, { kind: "unreadable", retry: graphHref(caseId) }));
 const ended = (res: Response): void => void res.status(401).render("live-graph", context(LIVE_WORDS.unreadable, { kind: "ended" }, { ended: refusalWords(401, undefined, "") }));
 
 async function conduitAs(req: Request): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return undefined;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return undefined;
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: live graph: the person's access could not be prepared (502)");
@@ -343,8 +352,8 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
   if (refused(found)) return notFound(res);
   const name = found.status === 200 ? caseNameOf(caseId, found.json) : undefined;
   if (name === undefined) return unreadable(res, caseId);
-  // R151 (the owner, 7 December 2026, superseding R103 here): the graph's reads take the right to investigate (`CASE_GRAPH_READS`, a role
-  // right, `require_right(Right.INVESTIGATE)`), and a reader whose rights are read without it (a Reports viewer among them) is answered
+  // R151 (the owner, 7 December 2026, superseding R103 here): the graph's reads take the graph's part (`CASE_GRAPH_READS` as
+  // `work_graph`, `require_right(Right.WORK_GRAPH)`; S1-P), and a reader whose rights are read without it (a Reports viewer among them) is answered
   // with the case's own 404 page, the same page and status as a case they cannot see, and no word of the right (rule 3: no tell between
   // "no right" and "no case"). Rights that cannot be read are never taken as a missing right: the graph is drawn as before, its tools
   // saying the rights are unread (R54's N1), and the stream and members routes refuse all the same (rule 4). Read once; the tools below
@@ -352,7 +361,8 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
   const rights = await ask(conduit, { path: v1("me", "rights") });
   if (rights?.status === 401) return ended(res);
   const held = rights?.status === 200 ? (rights.json as { rights?: unknown } | null)?.rights : undefined;
-  if (Array.isArray(held) && !held.includes("investigate")) return notFound(res);
+  const heldSet = rights?.status === 200 ? heldOf(rights.json) : null;
+  if (heldSet !== null && !heldSet.has("work_graph")) return notFound(res);
   const asked = drawn.window;
   // GG3d1: the inspector's id reads, as the person, each once, nothing kept between renders or readers (rule 4). A 403 (no
   // `INVESTIGATE`) is the case's own 404 page, as every refusal of the case is; a link the reader may not see, or one not in the case's
@@ -381,8 +391,9 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
     if ("link" in inspect) {
       const events = answer(replies[1], linkEventsOf);
       const key = `${caseId}\n${inspect.link}`;
-      const said = req.session.inspectorSaid?.link === key ? req.session.inspectorSaid.words : undefined;
-      if (said !== undefined) delete req.session.inspectorSaid;
+      const inspectorSaid = requestContext(req).pageState.get("inspectorSaid");
+      const said = inspectorSaid?.link === key ? inspectorSaid.words : undefined;
+      if (said !== undefined) requestContext(req).pageState.clear("inspectorSaid");
       const may = mayWrite(caseId, offered[0], offered[1]);
       inspector = linkInspection({
         place,
@@ -422,16 +433,16 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
   const timeline = await readGraphTimeline(conduit, caseId, timelineAsk, drawn.below?.hidden === false);
   if (timeline === "ended") return ended(res);
   const timelineProblem = timeline["problem"] as { text: string; href: string } | undefined;
-  const said = req.session.strictnessSaid;
+  const said = requestContext(req).pageState.get("strictnessSaid");
   const banner = said !== undefined && said.caseId === caseId ? said.says : undefined;
-  if (banner !== undefined) delete req.session.strictnessSaid;
+  if (banner !== undefined) requestContext(req).pageState.clear("strictnessSaid");
   // GG3h: the timeline's window, as the address gave it, for the module's lit read.
   const lit = asked === undefined ? undefined : { from: asked.from, to: asked.to, fromWords: dateWords(asked.from), toWords: dateWords(asked.to) };
   // An Ask & Chat answer's items put on the graph (slice GA1e, `ask.ts`'s *Show all on graph*), said once, on this case's page alone; the
   // answer named in the address is the module's to select, and nothing of it is read here.
-  const shown = req.session.answerShown;
+  const shown = requestContext(req).pageState.get("answerShown");
   const shownSays = req.method === "GET" && shown !== undefined && shown.caseId === caseId ? shown.says : undefined;
-  if (shownSays !== undefined) delete req.session.answerShown;
+  if (shownSays !== undefined) requestContext(req).pageState.clear("answerShown");
   // PL8c: the side column's four panels (PL8b's frame), each a named slot, filled through `livePanels.ts`'s list alone; the Inspector's
   // slot is GG3d1's, drawn by the template from `inspector`. Named `panelLayout`, never `frame`: `frame` is the page frame's own
   // (`res.locals.frame`: the header's names, the footer's links), and a render key of that name was drawn in its place, so the graph
@@ -442,12 +453,13 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
   // The error's link: the first stop when the form is drawn, else the section itself.
   const errorHref = section["edits"] === true ? "#strictness-strict" : "#match-strictness";
   // REQ-035: a starter question's run, said once, on this case's page alone.
-  const started = req.session.starterSaid;
+  const started = requestContext(req).pageState.get("starterSaid");
   const startedSays = req.method === "GET" && started !== undefined && started.caseId === caseId ? started.says : undefined;
-  if (startedSays !== undefined) delete req.session.starterSaid;
+  if (startedSays !== undefined) requestContext(req).pageState.clear("starterSaid");
   // The journey from an alert (group 5): the alert this person opened the graph from, for this case alone, said as a line over the canvas
   // and as a block in the Inspector until they clear it. Kept in their session; nothing is read for it.
-  const fromAlert = req.session.fromAlert !== undefined && req.session.fromAlert.caseId === caseId ? req.session.fromAlert : undefined;
+  const alertHeld = requestContext(req).pageState.get("fromAlert");
+  const fromAlert = alertHeld !== undefined && alertHeld.caseId === caseId ? alertHeld : undefined;
   const alertContext =
     fromAlert === undefined
       ? undefined
@@ -498,11 +510,17 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
       ? { text: LIVE_WORDS.sinceVisit(sinceRead.changes), href: "/cases/case-history?case=" + encodeURIComponent(caseId), link: LIVE_WORDS.sinceVisitLink }
       : undefined;
   // FC2: the Analyse panel, from what the page has read (the rights, the graph's members) and, for a search, one paths call.
+  // 0.7.7 W7: what was chosen on Submit a direct link's step when the route refused it, drawn again once on that address.
+  const keptChoices = requestContext(req).pageState.get("analyseSubmitKept");
+  const keptNow = req.method === "GET" && keptChoices !== undefined && keptChoices.caseId === caseId && keptChoices.address === req.originalUrl ? keptChoices.kept : undefined;
+  if (keptChoices !== undefined && req.method === "GET") requestContext(req).pageState.clear("analyseSubmitKept");
   const analysed = await analysePanel({
     caseId,
+    ...(keptNow ? { submitKept: keptNow } : {}),
     query: req.method === "GET" ? (req.query as Record<string, unknown>) : {},
     tab: analyseTab,
-    held,
+    // S1 (0.7.7): a split whole read as its parts, as the Conduit reads it, so each tab asks its own part.
+    held: heldSet === null ? undefined : [...heldSet],
     members: membersRead(members),
     ask: (call) => ask(conduit, call),
     // FC3 (the review's S2): the label is true only for a pair the latest answer's own Try offered this reader: read again here.
@@ -526,35 +544,39 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
   });
   if (analysed === "ended") return ended(res);
   // FC1: what Add them to the case did, said once, on the Analyse address it was asked from.
-  const addSaid = req.session.analyseAdded;
+  const addSaid = requestContext(req).pageState.get("analyseAdded");
   if (req.method === "GET" && addSaid !== undefined && addSaid.caseId === caseId && addSaid.address === req.originalUrl) {
     analysed.view.added = addSaid.says;
-    delete req.session.analyseAdded;
+    requestContext(req).pageState.clear("analyseAdded");
   }
   // 065 item 2: what Save result or Cite in a dossier did, said once, on the Analyse address it was asked from.
-  const savedSaid = req.session.analyseSaved;
+  const savedSaid = requestContext(req).pageState.get("analyseSaved");
   if (req.method === "GET" && savedSaid !== undefined && savedSaid.caseId === caseId && savedSaid.address === req.originalUrl) {
     analysed.view.saved = savedSaid.says;
-    delete req.session.analyseSaved;
+    requestContext(req).pageState.clear("analyseSaved");
   }
   // Batch 8 (R50 B): Ask beside the graph, read only when it is open: the case's conversation, and what the person may do with it.
   const askPanel = drawn.askOpen === true ? await askBeside(conduit, caseId, rights, members, drawn.about) : undefined;
   if (askPanel === "ended") return ended(res);
-  // The R54 review's M1 and its fixes' review's N1: the graph's gate is the case's level alone, but About this case (the case bar's link,
-  // and "Back to this case" below) and four of the tools read routes that need `investigate`: offered only to a holder of it; the bar
-  // and the tools say why not to anyone else.
-  const investigates = Array.isArray(held) ? held.includes("investigate") : undefined;
-  // Hand-off 060 (D-225): Add items from a list is the page's own offer (`addByList.ts`: investigate at the Editor level), from this request's own
-  // read of the case list where one was made; unread, or a Viewer, or without the right: no link, here or in the case menu (the frame).
+  // The R54 review's M1 and its fixes' review's N1 (S1-P: one check per offer, each the part(s) its route asks): About this case (the case
+  // bar's link, and "Back to this case" below) asks both parts its reads ask (`ABOUT_PARTS`); the tools each their own (`graphTools`); the
+  // module's expansion, links among and How are these connected? the graph's part, and Why these are matched the matches' part. Each is
+  // offered only to a holder; the bar and the tools say why not to anyone else; rights unread (`undefined`) offer none and say so.
+  const about = holdsAll(heldSet, ABOUT_PARTS);
+  const graphs = heldSet === null ? undefined : heldSet.has("work_graph");
+  const matches = heldSet === null ? undefined : heldSet.has("work_matches");
+  // Hand-off 060 (D-225): Add items from a list is the page's own offer (`addByList.ts`: `work_graph` at the Editor level), from this request's own
+  // read of the case list where one was made; unread, or a Viewer, or without the part: no link, here or in the case menu (the frame).
   const level = await levelOfPerson(conduit, caseId);
   if (level === "ended") return ended(res);
-  const addsByList = mayDo(Array.isArray(held) ? new Set(held as string[]) : null, "investigate") && atLeast(level, "editor");
-  const tools = graphTools(caseId, { mayTrace: Array.isArray(held) && held.includes("trace_ownership"), investigates, analysing: typeof (req.query as Record<string, unknown>)["analyse"] === "string" });
-  const toolsSay = investigates === true ? undefined : investigates === false ? LIVE_WORDS.toolsNeedRight : LIVE_WORDS.toolsUnread;
+  const addsByList = mayDo(heldSet, "work_graph") && atLeast(level, "editor");
+  const tools = graphTools(caseId, { mayTrace: Array.isArray(held) && held.includes("trace_ownership"), held: heldSet, analysing: typeof (req.query as Record<string, unknown>)["analyse"] === "string" });
+  const toolsHeld = allToolsHeld(heldSet);
+  const toolsSay = toolsHeld === true ? undefined : toolsHeld === false ? LIVE_WORDS.toolsNeedRight : LIVE_WORDS.toolsUnread;
   // N2: the module is told whether the reader holds the right, which the expansion's routes need (absent when it could not be read).
   // FE5 (R97): what was chosen on the case's search for How are these connected?, 2 to 25 ids, for the module to select those it holds.
   const choose = graphChoice(req.query as Record<string, unknown>);
-  const pageData = JSON.stringify({ page: "live-graph", case: caseId, words: LIVE_MODULE_WORDS, ...(choose ? { choose } : {}), ...(analysed.lit ? { analyseLit: analysed.lit } : {}), ...(analysed.view.mostIds?.length ? { analyseMost: analysed.view.mostIds } : {}), ...(askPanel !== undefined && askPanel["light"] !== undefined ? { askLight: askPanel["light"] } : {}), ...(lit ? { window: lit } : {}), ...(timeline["pageData"] as object), ...(investigates === undefined ? {} : { investigates }), ...(Array.isArray(held) ? { submits: held.includes("submit_data") && held.includes("investigate") } : {}) }).replace(/</g, "\\u003c");
+  const pageData = JSON.stringify({ page: "live-graph", case: caseId, words: LIVE_MODULE_WORDS, ...(choose ? { choose } : {}), ...(analysed.lit ? { analyseLit: analysed.lit } : {}), ...(analysed.view.mostIds?.length ? { analyseMost: analysed.view.mostIds } : {}), ...(mayDo(heldSet, ...SUBMIT_RIGHTS) && atLeast(level, "editor") ? { analyseSubmit: true } : {}), ...(askPanel !== undefined && askPanel["light"] !== undefined ? { askLight: askPanel["light"] } : {}), ...(lit ? { window: lit } : {}), ...(timeline["pageData"] as object), ...(graphs === undefined ? {} : { graphs }), ...(matches === undefined ? {} : { matches }), ...(heldSet === null ? {} : { submits: mayDo(heldSet, "submit_data", "work_boards") }) }).replace(/</g, "\\u003c");
   // UX09a: hidden unless asked for; the show button names the two sections and the strictness as it stands, where it is read.
   const strictnessNow = section.kind === "read" ? (section as { setting?: string }).setting ?? null : null;
   const below = { hidden: drawn.below?.hidden !== false, showWords: LIVE_WORDS.showMore(strictnessNow), ...belowHrefs(caseId, drawn.below?.query) };
@@ -562,9 +584,9 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
   // not read the item's type here: the map says when it is not one of the graph's vehicles or people.
   const playOnMap = inspect !== null && "node" in inspect ? { text: GRAPH_MAP_WORDS.playOnMap, href: playOnGraphMapHref(caseId, inspect.node) } : undefined;
   // FC9 (R94 (2)): an item open in the inspector, to a board (Add to a board, Attach evidence…); a link, Add to a board alone (C-0525 Q2,
-  // evidence on items only in 0.7.5). Offered to a holder of the rights a board's writes need (`submit_data`, `investigate`); the routes
+  // evidence on items only in 0.7.5). Offered to a holder of the rights a board's writes need (`submit_data`, `work_boards`); the routes
   // decide all the same.
-  const submits = Array.isArray(held) && held.includes("submit_data") && held.includes("investigate");
+  const submits = mayDo(heldSet, "submit_data", "work_boards");
   const toBoard = !submits || inspect === null
     ? undefined
     : "node" in inspect
@@ -574,16 +596,16 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
         : undefined;
   // A timeline choice the page could not take is the page's one problem when nothing else is (REQ-008): a 400, its field linked.
   const problemOf = drawn.error === undefined && timelineProblem !== undefined ? timelineProblem : undefined;
-  const view = { kind: "live", markings, markingsUnread, below, timeline, ask: askPanel, error: drawn.error, errorHref, ...(problemOf ? { error: problemOf.text, errorHref: problemOf.href, errorTitle: timelineProblemTitle } : {}), heading: LIVE_WORDS.title(name), playOnMap, toBoard, name, toCase: investigates === true ? toCase : undefined, caseId, history: historyHref(caseId), action: graphHref(caseId), banner: spoken === "" ? undefined : spoken, fromAlert: alertContext, strictness: section, tools, toolsSay, drawHref: `/cases/boards?case=${encodeURIComponent(caseId)}`, mapHref: graphMapHref(caseId) };
+  const view = { kind: "live", markings, markingsUnread, below, timeline, ask: askPanel, error: drawn.error, errorHref, ...(problemOf ? { error: problemOf.text, errorHref: problemOf.href, errorTitle: timelineProblemTitle } : {}), heading: LIVE_WORDS.title(name), playOnMap, toBoard, name, toCase: about === true ? toCase : undefined, caseId, history: historyHref(caseId), action: graphHref(caseId), banner: spoken === "" ? undefined : spoken, fromAlert: alertContext, strictness: section, tools, toolsSay, drawHref: `/cases/boards?case=${encodeURIComponent(caseId)}`, mapHref: graphMapHref(caseId) };
   const status = drawn.status ?? refusedPost?.status ?? (problemOf ? 400 : 200);
   // Opening a case opens its graph (R54): the graph drawn for the person is the case they last opened, for the list's mark and Home's
   // Continue, as the case's own page has been since slice C3.
-  if (req.method === "GET" && status === 200) req.session.lastCaseId = caseId;
+  if (req.method === "GET" && status === 200) requestContext(req).pageState.set("lastCaseId", caseId);
   if (req.method === "GET" && status === 200) {
     const kept = lastVisitCookie(caseId);
     res.cookie(kept.name, new Date().toISOString(), { maxAge: kept.maxAgeSeconds * 1000, httpOnly: true, sameSite: "lax", path: "/cases" });
   }
-  res.status(status).render("live-graph", context(title, view, { caseBar: { askHref: `${graphHref(caseId)}&ask=open`, investigates }, pageData, draws: true, overCap: OVER_CAP_WORDS, inspector, inspectorLead, inspectorWords: INSPECTOR_WORDS, marksAfterLoad: true, caseHeading: true, analyse: analysed.view.hidden ? undefined : analysed.view, startHere, sinceVisit, cornerStart: investigates === true, exploreWords: EXPLORE_WORDS, whereToStart: `/cases/explore?case=${encodeURIComponent(caseId)}#starters`, startLinks: { history: `/cases/history?case=${encodeURIComponent(caseId)}`, list: addsByList ? `/cases/graph/add?case=${encodeURIComponent(caseId)}` : null }, ...panels, panelLayout: analyseFrame(analysed.view) }));
+  res.status(status).render("live-graph", context(title, view, { caseBar: { askHref: `${graphHref(caseId)}&ask=open`, about }, pageData, draws: true, overCap: OVER_CAP_WORDS, inspector, inspectorLead, inspectorWords: INSPECTOR_WORDS, marksAfterLoad: true, caseHeading: true, analyse: analysed.view.hidden ? undefined : analysed.view, startHere, sinceVisit, cornerStart: graphs === true, exploreWords: EXPLORE_WORDS, whereToStart: `/cases/explore?case=${encodeURIComponent(caseId)}#starters`, startLinks: { history: `/cases/history?case=${encodeURIComponent(caseId)}`, list: addsByList ? `/cases/graph/add?case=${encodeURIComponent(caseId)}` : null }, ...panels, panelLayout: analyseFrame(analysed.view) }));
 }
 
 async function liveGraphGet(req: Request, res: Response): Promise<void> {
@@ -592,7 +614,7 @@ async function liveGraphGet(req: Request, res: Response): Promise<void> {
   if (!plain(caseId)) return notFound(res);
   // The journey from an alert (group 5): *Clear* drops the alert's context from this person's session, then the graph as it was.
   if (query["alert"] === "clear") {
-    delete req.session.fromAlert;
+    requestContext(req).pageState.clear("fromAlert");
     return void res.redirect(303, graphHref(caseId));
   }
   // GG3h: a window from the timeline, as two plain dates, both or neither, each once (GG3h question 2 (a)); anything else is the one 404,
@@ -661,7 +683,7 @@ async function notesPost(req: Request, res: Response): Promise<void> {
   if (reply.status === 401) return ended(res);
   const done = action === "add-note" ? reply.status === 201 : action === "change-note" ? reply.status === 200 : reply.status === 204;
   if (done) {
-    req.session.inspectorSaid = { link: `${caseId}\n${linkId}`, words: action === "add-note" ? NOTE_WORDS.added : action === "change-note" ? NOTE_WORDS.changed : NOTE_WORDS.removed };
+    requestContext(req).pageState.set("inspectorSaid", { link: `${caseId}\n${linkId}`, words: action === "add-note" ? NOTE_WORDS.added : action === "change-note" ? NOTE_WORDS.changed : NOTE_WORDS.removed });
     res.redirect(303, `${graphHref(caseId)}&link=${encodeURIComponent(linkId)}`);
     return;
   }
@@ -703,7 +725,7 @@ async function strictnessPost(req: Request, res: Response): Promise<void> {
   if (now === "ended") return ended(res);
   if (now.kind !== "read") return drawPage(req, res, conduit, caseId, { below: shownBelow(caseId), status: now.kind === "noRight" ? 403 : 502, error: now.kind === "noRight" ? MATCH_WORDS.noRight : MATCH_WORDS.failed, strictness: now });
   if (stopAt(now.value)?.stop === stop.stop) {
-    req.session.strictnessSaid = { caseId, says: MATCH_WORDS.already(stop.label) };
+    requestContext(req).pageState.set("strictnessSaid", { caseId, says: MATCH_WORDS.already(stop.label) });
     return void res.redirect(303, strictnessBack(caseId));
   }
   const reply = await ask(conduit, { method: "PUT", path: v1("investigations", caseId, "resolution", "threshold"), json: { threshold: stop.threshold } });
@@ -711,7 +733,7 @@ async function strictnessPost(req: Request, res: Response): Promise<void> {
   if (reply?.status === 404) return notFound(res);
   const figures = reply?.status === 200 ? outcomeOf(reply.json) : undefined;
   if (figures !== undefined) {
-    req.session.strictnessSaid = { caseId, says: MATCH_WORDS.changed({ label: stop.label, ...figures }) };
+    requestContext(req).pageState.set("strictnessSaid", { caseId, says: MATCH_WORDS.changed({ label: stop.label, ...figures }) });
     return void res.redirect(303, strictnessBack(caseId));
   }
   // A 403 for the right is a reader the setting is not shown to; for the level, a Viewer's change, said in words. Nothing was changed.
@@ -728,13 +750,15 @@ declare module "express-session" {
     analyseAdded?: { caseId: string; address: string; says: string };
     /** 065 item 2 (p19, p21): what Save result or Cite in a dossier did, said once on the Analyse address it was asked from. */
     analyseSaved?: { caseId: string; address: string; says: string };
+    /** 0.7.7 W7: what was chosen on Submit a direct link's step when the route refused it, drawn again once on the step's address. */
+    analyseSubmitKept?: { caseId: string; address: string; kept: Record<string, string> };
   }
 }
 
 /**
  * REQ-035 (batch 2; the owner's R24): a starter question's answer put on the graph, posted by Explore's form (`starter` and the
  * anti-forgery token): one `POST …/explore/starter-questions/{id}/run`, with no body, as the person, then a `303` to the graph page,
- * which says once what was put on it or why nothing was. The route is the gate (an Editor, `investigate`); the page decides nothing.
+ * which says once what was put on it or why nothing was. The route is the gate (an Editor, `work_graph`); the page decides nothing.
  */
 async function starterPost(req: Request, res: Response): Promise<void> {
   const caseId = req.query["case"];
@@ -755,7 +779,7 @@ async function starterPost(req: Request, res: Response): Promise<void> {
   else if (reply?.status === 404) return notFound(res);
   else if (reply?.status === 403) says = LIVE_WORDS.starterEditor;
   else says = LIVE_WORDS.starterFailed;
-  req.session.starterSaid = { caseId, says };
+  requestContext(req).pageState.set("starterSaid", { caseId, says });
   res.redirect(303, graphHref(caseId));
 }
 
@@ -763,7 +787,7 @@ async function starterPost(req: Request, res: Response): Promise<void> {
  * FC1 (the owner's R96; the conductor's ruling C-0154; the prototype's "Add them to the case" under a found path): a plain post from the
  * Analyse panel of exactly `_csrf`, `add_path`, `source`, `target` and `steps`, the search the panel's address already holds, never an
  * item's id. The page asks `POST …/paths` again as the person, with the same body the panel asked, and sends that route's items and
- * links to `POST …/working-set/add-by-ids` (an Editor, `investigate`; the route reads each id for the reader and counts, never names,
+ * links to `POST …/working-set/add-by-ids` (an Editor, `work_graph`; the route reads each id for the reader and counts, never names,
  * what it could not add: rule 3). Then a `303` to the same Analyse address, where what was done is said once. A refusal is said as what it
  * is (the level, the right, the cap in its own words, a failure), never as an add. A post that is not this form's is the 404 page and
  * nothing is asked.
@@ -781,7 +805,7 @@ async function addPathPost(req: Request, res: Response): Promise<void> {
   if (conduit === undefined) return unreadable(res, caseId, 503);
   const words = ANALYSE_WORDS;
   const say = (says: string): void => {
-    req.session.analyseAdded = { caseId, address, says };
+    requestContext(req).pageState.set("analyseAdded", { caseId, address, says });
     res.redirect(303, `${address}#analyse`);
   };
   // The review's S3: both ends on the case's graph as this reader reads it, as the panel offers them; any other is not its form.
@@ -827,7 +851,7 @@ async function addPathPost(req: Request, res: Response): Promise<void> {
  * answer out again as the person and refuses a body carrying what was found, so nothing the page drew is sent. Cite in a dossier then
  * cites that result in the chosen dossier (`POST …/dossiers/{d}/results`), the trends' and report canvas's own two calls, and lands on
  * the dossier, which says it once; a save that is not cited stays a saved result of the case, which Dossiers lists. Each refusal is said
- * as what it is on the panel's address, never as a save. The routes' rights decide (record_assessment and investigate; rule 4).
+ * as what it is on the panel's address, never as a save. The routes' rights decide (record_assessment and work_graph, and work_dossiers to cite; rule 4).
  */
 async function saveResultPost(req: Request, res: Response): Promise<void> {
   const caseId = req.query["case"];
@@ -844,7 +868,7 @@ async function saveResultPost(req: Request, res: Response): Promise<void> {
   if (conduit === undefined) return unreadable(res, caseId, 503);
   const words = ANALYSE_WORDS;
   const say = (says: string): void => {
-    req.session.analyseSaved = { caseId, address, says };
+    requestContext(req).pageState.set("analyseSaved", { caseId, address, says });
     res.redirect(303, `${address}#analyse`);
   };
   const members = await ask(conduit, { path: v1("investigations", caseId, "working-set", "members") });
@@ -862,7 +886,7 @@ async function saveResultPost(req: Request, res: Response): Promise<void> {
   const cited = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "dossiers", dossier as string, "results"), json: { result_id: resultId, side, comment: "" } });
   if (cited?.status === 401) return ended(res);
   if (cited?.status !== 201) return say(words.citeFailed);
-  req.session.dossiersDone = { caseId, done: "resultCited" };
+  requestContext(req).pageState.set("dossiersDone", { caseId, done: "resultCited" });
   res.redirect(303, `/cases/dossiers?case=${encodeURIComponent(caseId)}&dossier=${encodeURIComponent(dossier as string)}`);
 }
 
@@ -885,7 +909,7 @@ async function saveQueryPost(req: Request, res: Response): Promise<void> {
   if (conduit === undefined) return unreadable(res, caseId, 503);
   const words = ANALYSE_WORDS;
   const say = (says: string): void => {
-    req.session.analyseSaved = { caseId, address, says };
+    requestContext(req).pageState.set("analyseSaved", { caseId, address, says });
     res.redirect(303, `${address}#analyse`);
   };
   const saved = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "results"), json: { kind: "query", title: run.title.slice(0, 200), query: wireOf(state) } });
@@ -898,13 +922,69 @@ async function saveQueryPost(req: Request, res: Response): Promise<void> {
   const cited = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "dossiers", dossier as string, "results"), json: { result_id: resultId, side, comment: "" } });
   if (cited?.status === 401) return ended(res);
   if (cited?.status !== 201) return say(words.citeFailed);
-  req.session.dossiersDone = { caseId, done: "resultCited" };
+  requestContext(req).pageState.set("dossiersDone", { caseId, done: "resultCited" });
   res.redirect(303, `/cases/dossiers?case=${encodeURIComponent(caseId)}&dossier=${encodeURIComponent(dossier as string)}`);
+}
+
+/**
+ * 0.7.7 W7 (FC5; R96; C-0853; `analyseSubmit.ts`): *Submit a direct link…*, a plain post from the Analyse panel's step of exactly
+ * `_csrf`, `submit_link`, `source`, `target`, `steps`, `route`, `scheme`, `board`, `type`, `marking` and the three `grade.*` parts. The page
+ * asks `POST …/paths` again as the person and sends *that* route's items and links, never ids from the form (the shown route's check must
+ * match, as Add them to the case's does), to `POST …/boards/{board}/analysis-links`; the Conduit reads each item and link again as the
+ * submitter (rule 3) and decides (rule 4). Then a `303` to the found route's address, where it is said once; a refusal back to the step.
+ * A post that is not this form's is the 404 page and nothing is asked.
+ */
+async function submitLinkPost(req: Request, res: Response): Promise<void> {
+  const caseId = req.query["case"];
+  const body = req.body as Record<string, unknown>;
+  const keys = Object.keys(body).sort().join(",");
+  const { source, target, steps, route: shown, board } = body;
+  const stepsOk = typeof steps === "string" && (ANALYSE_WORDS.stepChoices as readonly number[]).map(String).includes(steps);
+  const checkOk = typeof shown === "string" && /^[A-Za-z0-9_-]{43}$/.test(shown);
+  if (!plain(caseId) || Object.keys(req.query).length !== 1 || keys !== "_csrf,board,grade.handling,grade.intelligence,grade.source,marking,route,scheme,source,steps,submit_link,target,type" || body["submit_link"] !== "1" || !plain(source) || !plain(target) || source === target || !stepsOk || !checkOk || !plain(board)) return notFound(res);
+  const here = searchHref(caseId, source, target, steps as string);
+  const conduit = await conduitAs(req);
+  if (conduit === undefined) return unreadable(res, caseId, 503);
+  const words = ANALYSE_WORDS;
+  // Said once on the address it goes back to: the step again after a refusal, the found route after a success.
+  const say = (says: string, again = true): void => {
+    const address = again ? `${here}&submit=1` : here;
+    requestContext(req).pageState.set("analyseSaved", { caseId, address, says });
+    // The step drawn again after a refusal keeps what was chosen (the choices only: never the token or the route's check).
+    if (again) {
+      const kept: Record<string, string> = {};
+      for (const name of ["board", "type", "marking", "grade.source", "grade.intelligence", "grade.handling"]) if (typeof body[name] === "string") kept[name] = body[name] as string;
+      requestContext(req).pageState.set("analyseSubmitKept", { caseId, address, kept });
+    }
+    res.redirect(303, `${address}#analyse`);
+  };
+  const members = await ask(conduit, { path: v1("investigations", caseId, "working-set", "members") });
+  if (members?.status === 401) return ended(res);
+  if (members?.status !== 200) return say(words.submitFailed);
+  const onGraph = new Set((Array.isArray((members.json as { nodes?: unknown } | null)?.nodes) ? ((members.json as { nodes: unknown[] }).nodes) : []).map((n) => (n as { id?: unknown } | null)?.id));
+  if (!onGraph.has(source) || !onGraph.has(target)) return notFound(res);
+  const found = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "paths"), json: { source, target, max_hops: Number(steps), k: 1 } });
+  if (found?.status === 401) return ended(res);
+  if (found?.status === 404) return notFound(res);
+  if (found?.status === 403) return say(words.submitNeedsEditor);
+  const route = found?.status === 200 && Array.isArray(found.json) ? (found.json[0] as Record<string, unknown> | undefined) : undefined;
+  if (found?.status !== 200 || !Array.isArray(found.json)) return say(words.submitFailed);
+  if (route === undefined) return say(words.submitPathGone, false);
+  const ids = (key: string): string[] => (Array.isArray(route[key]) ? (route[key] as unknown[]) : []).map((x) => (x as { id?: unknown } | null)?.id).filter((id): id is string => typeof id === "string");
+  const now = routeCheck(req.app.locals["routeCheckKey"] as Buffer, readerOf(req), caseId, ids("nodes"), ids("edges"));
+  if (!timingSafeEqual(Buffer.from(now), Buffer.from(shown as string))) return say(words.submitChanged, false);
+  const sent = submitBody(body, { nodes: ids("nodes"), edges: ids("edges") });
+  if (sent === undefined) return say(words.submitNeeds);
+  const answer = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "boards", board, "analysis-links"), json: sent });
+  const said = submitSaid(answer);
+  if (said === "ended") return ended(res);
+  if (said === "notFound") return notFound(res);
+  return say(said.says, !said.done);
 }
 
 /** The reader a check is bound to: the session's own subject (the identity provider's), never a field of the request. */
 function readerOf(req: Request): string {
-  const subject = (req.session as { auth?: { subject?: unknown } }).auth?.subject;
+  const subject: unknown = requestContext(req).subject;
   return typeof subject === "string" ? subject : "";
 }
 
@@ -954,7 +1034,7 @@ async function nodePost(req: Request, res: Response): Promise<void> {
     back: graphHref(caseId),
     backText: EXPLORE_WORDS.backToGraph,
     remember: (_node, added, links) => {
-      req.session.starterSaid = { caseId, says: (added ? EXPLORE_WORDS.putSaid : EXPLORE_WORDS.putNotSaid) + (links ? ` ${links}` : "") };
+      requestContext(req).pageState.set("starterSaid", { caseId, says: (added ? EXPLORE_WORDS.putSaid : EXPLORE_WORDS.putNotSaid) + (links ? ` ${links}` : "") });
     },
   });
 }
@@ -963,6 +1043,7 @@ async function liveGraphPost(req: Request, res: Response): Promise<void> {
   if (req.query["link"] !== undefined) return notesPost(req, res);
   if (typeof req.body === "object" && req.body !== null && "node" in (req.body as Record<string, unknown>)) return nodePost(req, res);
   if (typeof req.body === "object" && req.body !== null && "add_path" in (req.body as Record<string, unknown>)) return addPathPost(req, res);
+  if (typeof req.body === "object" && req.body !== null && "submit_link" in (req.body as Record<string, unknown>)) return submitLinkPost(req, res);
   if (typeof req.body === "object" && req.body !== null && "save_result" in (req.body as Record<string, unknown>)) return saveResultPost(req, res);
   if (typeof req.body === "object" && req.body !== null && "starter" in (req.body as Record<string, unknown>)) return starterPost(req, res);
   return strictnessPost(req, res);

@@ -21,7 +21,7 @@ failure ... surfaced verbatim") — a real one, but one level too deep: the actu
 structural, not the Java dependency `run_planetiler` would raise if it ever got that far.
 
 **Decided, round 09: add Conduit routes, never vendor `services`/`adapters` into this image.**
-`POST /v1/admin/geospatial/build-basemap` (streamed, the same shape Launch is) and `POST
+A build route (streamed, the same shape Launch is; it left in 0.7.7, nothing called it) and `POST
 /v1/admin/geospatial/verify` now live in `services/api/app.py`, admin-role-gated
 (`require_admin_role`, the identical `osprey-admin` role and audience check R2 already uses for
 this image's own `/admin` — one bearer token authenticates both surfaces) — real, tested, callable

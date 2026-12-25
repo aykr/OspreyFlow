@@ -17,12 +17,13 @@
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { closeAll, openPage, recording } from "../kit/page.js";
 import type { OpenedPage, Recording } from "../kit/page.js";
 import { submit } from "../kit/scriptsOff.js";
 import { testClock } from "../support/clock.js";
 import { request } from "../support/http.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
@@ -118,7 +119,7 @@ describe("Ask AI outside a case, /help/ask (hand-off 053)", () => {
     const empty = await submit(page, { button: "Ask" }, { question: "   " });
     expect(empty.status).toBe(422);
     expect(page.conduit.calls.filter((c) => c.startsWith("POST"))).toEqual(["POST /v1/help/questions"]);
-    const engineer = await openPage("/help/ask", { recording: withRights(["investigate", "edit_pipelines"]) });
+    const engineer = await openPage("/help/ask", { recording: withRights([...INVESTIGATE_PARTS, "edit_pipelines"]) });
     expect(engineer.status).toBe(403);
     expect(engineer.text).toContain("“Ask model”");
     expect(doc(engineer).querySelector("main textarea[name=question]")).toBeNull();

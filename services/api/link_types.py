@@ -44,7 +44,7 @@ from pydantic import BaseModel, Field, ValidationError
 from adapters.graph_arcadedb.naming import STORAGE_SEPARATOR
 from conduit_common.identity import new_id
 from ontology.handling import HandlingScheme
-from schemas.domain import EdgeTypeDef, OntologySchema, Principal
+from schemas.domain import EdgeTypeDef, EntityTypeDef, OntologySchema, PoleClass, Principal
 from schemas.units import unit_among
 
 from .dataset_scope import analyst_layer, refuse_in_a_composite_case
@@ -84,6 +84,10 @@ class LinkTypeProposal(BaseModel):
     proposed_by: str
     proposed_at: datetime
     reason: str
+    #: Who first proposed it (015 point 2): an administrator's people transfer moves `proposed_by`
+    #: to another person and leaves this, so the first proposer still decides it neither way.
+    #: `None` while the holder is the first proposer (and for a row made before it was kept).
+    first_proposed_by: str | None = None
     status: ProposalStatus = ProposalStatus.PENDING
     decided_by: str | None = None
     decided_at: datetime | None = None
@@ -97,6 +101,12 @@ class LinkTypeProposal(BaseModel):
     #: Offered in that case alone until a data engineer of the dataset accepts it and its version
     #: is live (ADR-143 decision 9). `None` for one made before, which keeps ADR-090's case rule.
     dataset_id: str | None = None
+    #: ET-P (0.7.7; D-259; the owner's answer (a) on the store): one store for both kinds of
+    #: proposal. `link` for a relationship type (every row made before); `entity` for an entity
+    #: type, which names no ends and carries its POLE class (`pole_class`, one of the five), chosen
+    #: by the analyst and changeable by the data engineer before *Accept*.
+    kind: Literal["link", "entity"] = "link"
+    pole_class: PoleClass | None = None
 
     @property
     def storage_name(self) -> str:
@@ -171,6 +181,46 @@ def compose_ontology(
     )
 
 
+#: ET-P (0.7.7): a proposed entity type's look on the canvas until a data engineer gives it its own:
+#: its class's usual look in `default.yaml`.
+_CLASS_LOOK: dict[str, tuple[str, str]] = {
+    "person": ("indigo", "circle"),
+    "object": ("cyan", "hexagon"),
+    "location": ("ochre", "pin"),
+    "organisation": ("azure", "square"),
+    "event": ("moss", "diamond"),
+}
+
+
+def with_entity_overlay(
+    ontology: OntologySchema, proposals: Sequence[LinkTypeProposal]
+) -> OntologySchema:
+    """ET-P (0.7.7; ADR-090's overlay, extended to entity types): the schema the graph store is
+    given, with each entity-type proposal declared under its own hidden storage type
+    (`<name>__<proposal id>`) with its POLE class, and an alias to its name, so its nodes can be
+    written and read as its name. Whatever its status: a declined one's nodes stay in their case,
+    as a declined link type's links do. For the graph store alone: the services' shared ontology
+    is never given it, so no hidden entity type is offered, shown or counted through it. Returns a
+    new schema; `ontology` is not changed."""
+    entities = [p for p in proposals if p.kind == "entity" and p.pole_class is not None]
+    if not entities:
+        return ontology
+    declared: list[EntityTypeDef] = []
+    aliases = dict(ontology.storage_aliases)
+    for p in sorted(entities, key=lambda e: (e.proposed_at, e.id)):
+        channel, shape = _CLASS_LOOK[p.pole_class or "object"]
+        declared.append(
+            EntityTypeDef.model_validate(
+                {"name": p.storage_name, "pole_class": p.pole_class, "channel": channel,
+                 "shape": shape, "hidden": True}
+            )
+        )
+        aliases[p.storage_name] = p.name
+    return ontology.model_copy(
+        update={"entity_types": [*ontology.entity_types, *declared], "storage_aliases": aliases}
+    )
+
+
 #: A relationship type's name: capitals, digits and single underscores, as `default.yaml`'s are.
 _NAME = re.compile(r"^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$")
 MAX_NAME_CHARS = 48
@@ -195,6 +245,24 @@ class CaseType(BaseModel):
     proposal_id: str | None = None
 
 
+class CaseEntityType(BaseModel):
+    """ET-P (0.7.7): an entity type a case may draw a node of that is not the ontology's own: a
+    proposal made in this case (pending, or accepted and not yet live), or one a data engineer
+    accepted into the model of a dataset the case reads, once that version is live. Its nodes are
+    written under `storage_name` and read as its name."""
+
+    name: str
+    pole_class: str
+    storage_name: str
+    #: The proposal, while it is still the case's own (pending, or accepted and not yet live).
+    proposal_id: str | None = None
+
+
+#: ET-P: an entity type's name: a capital letter, then letters and digits, such as Drone or
+#: PatrolBoat (no space, and never the storage separator).
+_ENTITY_NAME = re.compile(r"^[A-Z][A-Za-z0-9]{1,47}$")
+
+
 class _Schema(Protocol):
     async def apply_schema(self, schema: OntologySchema) -> object: ...
 
@@ -207,6 +275,18 @@ def _fits(proposal: LinkTypeProposal, definition: EdgeTypeDef) -> bool:
         and (wild or set(proposal.from_types) <= set(definition.from_types))
         and ("*" in definition.to_types or set(proposal.to_types) <= set(definition.to_types))
     )
+
+
+#: Why a proposer is refused *Accept* and *Decline* of their own type (ADR-143 decision 9: never by
+#: its proposer).
+_PROPOSER_DECIDES_NOT = (
+    "You proposed this type, so another data engineer of the dataset decides it."
+)
+
+
+def _proposers(proposal: LinkTypeProposal) -> set[str]:
+    """Who proposed it: its holder now and who first proposed it (015 point 2)."""
+    return {proposal.proposed_by, proposal.first_proposed_by or proposal.proposed_by}
 
 
 class LinkTypeService:
@@ -249,7 +329,10 @@ class LinkTypeService:
         )
         for field in ("edge_types", "storage_aliases", "overlay_revision"):
             setattr(self._ontology, field, getattr(composed, field))
-        await self._graph.apply_schema(self._ontology)
+        # ET-P (0.7.7): the graph store is also given each entity-type proposal's hidden storage
+        # type; the shared ontology is not (`with_entity_overlay`).
+        entities = await self._store.all(kind="entity")
+        await self._graph.apply_schema(with_entity_overlay(self._ontology, entities))
 
     async def _current(self) -> None:
         """Another process may have decided since this one composed: catch up if so."""
@@ -300,6 +383,31 @@ class LinkTypeService:
 
         return named(live), named(draft), draft.version if draft is not None else 0
 
+    async def _model_types_by_kind(
+        self, dataset_id: str
+    ) -> dict[str, tuple[set[str], set[str]]]:
+        """ET-P (0.7.7; INT 033 point 3): for each kind of proposal, the names its extensions hold
+        in the dataset's live model and in its draft: a link type's are `link_type` extensions, an
+        entity type's `entity_type` ones. The Model tab reads each proposal against its own kind."""
+        if self._models is None:
+            return {"link": (set(), set()), "entity": (set(), set())}
+        live = await self._models.live(dataset_id)
+        draft = await self._models.draft(dataset_id)
+
+        def named(model: Any, kind: str) -> set[str]:
+            if model is None:
+                return set()
+            # INT 036: in any letter case, as `_accept_entity` compares names.
+            return {
+                e.name.lower() for e in model.extensions
+                if e.kind == kind and e.retired_in is None
+            }  # fmt: skip
+
+        return {
+            "link": (named(live, "link_type"), named(draft, "link_type")),
+            "entity": (named(live, "entity_type"), named(draft, "entity_type")),
+        }
+
     async def _accepted_in_force(self, principal: Principal) -> list[LinkTypeProposal]:
         """The accepted types of the datasets this case reads whose model version is live."""
         found: list[LinkTypeProposal] = []
@@ -349,6 +457,107 @@ class LinkTypeService:
                     proposal_id=proposal.id,
                 )
         return offered
+
+    async def _model_entity_types(self, dataset_id: str | None) -> set[str]:
+        """The entity-type extensions in force in the dataset's live model."""
+        if self._models is None or dataset_id is None:
+            return set()
+        live = await self._models.live(dataset_id)
+        if live is None:
+            return set()
+        return {e.name for e in live.extensions if e.kind == "entity_type" and e.retired_in is None}
+
+    async def case_entity_types(
+        self, investigation_id: str, principal: Principal
+    ) -> dict[str, CaseEntityType]:
+        """ET-P (0.7.7): every entity type this case may draw beyond the ontology's: those a data
+        engineer accepted into the model of a dataset the case reads, once that version is live;
+        then this case's own proposals, pending or accepted and not yet live. Another case reading
+        the same dataset is offered none of the latter (rule 3; 007: never named, offered or
+        counted outside its case)."""
+        await self._current()
+        offered: dict[str, CaseEntityType] = {}
+        for dataset_id in _sources_of(principal):
+            live = await self._model_entity_types(dataset_id)
+            for p in await self._store.accepted_for_datasets([dataset_id], kind="entity"):
+                if p.name in live and p.pole_class is not None:
+                    offered.setdefault(p.name, CaseEntityType(
+                        name=p.name, pole_class=p.pole_class,
+                        storage_name=p.storage_name))  # fmt: skip
+        own = await self._store.pending_for_cases([investigation_id], kind="entity")
+        own += [
+            p
+            for p in await self._store.named_in_case(investigation_id, None, kind="entity")
+            if p.status in _ACCEPTED_STATES
+        ]
+        for p in own:
+            if p.name not in offered and p.pole_class is not None:
+                offered[p.name] = CaseEntityType(
+                    name=p.name, pole_class=p.pole_class, storage_name=p.storage_name,
+                    proposal_id=p.id,
+                )  # fmt: skip
+        return offered
+
+    async def propose_entity(
+        self,
+        investigation_id: str,
+        principal: Principal,
+        *,
+        name: str,
+        pole_class: str,
+        reason: str,
+    ) -> LinkTypeProposal:
+        """ET-P (0.7.7; D-259): an entity type proposed in a case, with its POLE class and its
+        reason, for a data engineer of the case's dataset to decide on the Model tab (or by a
+        merge), as a link type is (ADR-143 decision 9). Refused in words: a name the ontology
+        already has in any case, one that is no type name, the same name twice in the case, no
+        reason, a class that is not one of the five, a case that reads no dataset."""
+        await self._current()
+        name = name.strip()
+        if not _ENTITY_NAME.match(name):
+            raise ProposalRefusedError(
+                "A type name is a capital letter, then letters and digits, such as Drone or "
+                "PatrolBoat, at most 48 characters."
+            )
+        listed = {t.name.lower(): t.name for t in self._ontology.entity_types if not t.hidden}
+        if name.lower() in listed:
+            raise ProposalRefusedError(
+                f"{listed[name.lower()]} is already a type in the ontology: use it instead."
+            )
+        reason = reason.strip()
+        if not reason or len(reason) > MAX_REASON_CHARS:
+            raise ProposalRefusedError(
+                f"Say why a new type is needed: a reason of at most {MAX_REASON_CHARS} characters."
+            )
+        if pole_class not in ("person", "object", "location", "event", "organisation"):
+            raise ProposalRefusedError(
+                "Choose what kind of thing it is: a person, an object, a location, an event or "
+                "an organisation."
+            )
+        case = await self._investigations.get(investigation_id)
+        offered = await self.case_entity_types(case.id, principal)
+        if name.lower() in {n.lower() for n in offered}:
+            raise ProposalRefusedError(f"{name} is already offered in this case: use it instead.")
+        dataset_id = next(iter(_sources_of(principal)), None)
+        if dataset_id is None:
+            raise ProposalRefusedError(
+                "This case reads no dataset, so a type proposed here has no data engineer to "
+                "decide it: choose the case's dataset first."
+            )
+        await refuse_in_a_composite_case()
+        if name in await self._model_entity_types(dataset_id):
+            raise ProposalRefusedError(
+                f"{name} is already in this dataset's domain model: use it instead."
+            )
+        proposal = LinkTypeProposal(
+            id=new_id(), name=name, kind="entity", pole_class=PoleClass(pole_class),
+            from_types=[], to_types=[], directed=False, investigation_id=case.id,
+            owning_unit=case.owning_unit, dataset_id=dataset_id, proposed_by=principal.id,
+            proposed_at=datetime.now(UTC), reason=reason,
+        )  # fmt: skip
+        await self._store.create(proposal)
+        await self.refresh()
+        return proposal
 
     def _check_name(self, name: str) -> None:
         if len(name) > MAX_NAME_CHARS or not _NAME.match(name) or len(name) < 3:
@@ -453,6 +662,19 @@ class LinkTypeService:
         await self._decide(proposal, ProposalStatus.WITHDRAWN, principal, reason)
         await self.refresh()
         return await self._store.get(proposal_id)
+
+    async def case_proposals(
+        self, investigation_id: str, proposal_ids: Sequence[str]
+    ) -> dict[str, LinkTypeProposal]:
+        """ET-S (0.7.7): these proposals of this case, by id, for its Submitted data to say each new
+        type's class and why it was proposed. The case is in the store's query: another case's,
+        or one gone, is left out (rule 3)."""
+        wanted = list(dict.fromkeys(proposal_ids))
+        if not wanted:
+            return {}
+        # One query for them all (INT's read of ET-S, item 5), not one per id.
+        held = {p.id: p for p in await self._store.list_for_case(wanted, investigation_id)}
+        return {pid: held[pid] for pid in wanted if pid in held}
 
     async def discard(self, investigation_id: str, proposal_id: str) -> None:
         """Take back a proposal this request has just made, when what it was made for could not be
@@ -625,11 +847,13 @@ class LinkTypeService:
         """The Model tab's list, each proposal with where its type stands in the dataset's model.
         A reader `may_read_proposal_words` refuses is told each proposal exists and is above their
         clearance, without its words (ADR-143 Amendment 4's *Open*, the strict reading)."""
-        live, drafted, _ = await self._model_link_types(dataset_id)
+        held = await self._model_types_by_kind(dataset_id)
         views = []
         for proposal in await self._store.for_dataset(dataset_id):
+            live, drafted = held[proposal.kind]
+            name = proposal.name.lower()
             where: Literal["live", "draft"] | None = (
-                "live" if proposal.name in live else "draft" if proposal.name in drafted else None
+                "live" if name in live else "draft" if name in drafted else None
             )
             view = ModelProposalView.of(proposal, in_model=where)
             views.append(view if may_read_words else view.without_words())
@@ -644,11 +868,12 @@ class LinkTypeService:
         """How many of this dataset's proposals are still to decide (pending, or accepted and lost
         from both the live model and the draft), as a number alone: *Needs you* asks it only for a
         reader `may_read_proposal_words` clears (L2.7), so no proposal leaves the service."""
-        live, drafted, _ = await self._model_link_types(dataset_id)
+        held = await self._model_types_by_kind(dataset_id)
         return sum(
             1 for p in await self._store.for_dataset(dataset_id)
             if p.status is ProposalStatus.PENDING
-            or (p.status is ProposalStatus.ACCEPTED and p.name not in live | drafted)
+            or (p.status is ProposalStatus.ACCEPTED
+                and p.name.lower() not in held[p.kind][0] | held[p.kind][1])
         )  # fmt: skip
 
     async def _decidable(self, dataset_id: str, proposal_id: str) -> LinkTypeProposal:
@@ -658,8 +883,9 @@ class LinkTypeService:
         proposal = await self._store.get_for_dataset(proposal_id, dataset_id)
         if proposal.status is ProposalStatus.PENDING:
             return proposal
-        live, drafted, _ = await self._model_link_types(dataset_id)
-        if proposal.status is ProposalStatus.ACCEPTED and proposal.name not in live | drafted:
+        live, drafted = (await self._model_types_by_kind(dataset_id))[proposal.kind]
+        lost = proposal.name.lower() not in live | drafted
+        if proposal.status is ProposalStatus.ACCEPTED and lost:
             return proposal
         word = _STATUS_WORDS.get(proposal.status, proposal.status.value)
         raise ProposalRefusedError(f"This proposal is already {word}.")
@@ -670,9 +896,10 @@ class LinkTypeService:
         proposal_id: str,
         principal: Principal,
         *,
-        basis: Literal["direct", "probabilistic"],
+        basis: Literal["direct", "probabilistic"] | None,
         reason: str,
         may_read_words: bool = True,
+        pole_class: str | None = None,
     ) -> tuple[LinkTypeProposal, int]:
         """*Add it to the draft model*, with the basis the data engineer chooses (ADR-090
         Amendment 4, decision 6 standing): a `link_type` extension in the dataset's draft (opened
@@ -687,12 +914,16 @@ class LinkTypeService:
         _check_reason(reason)
         _refuse_unread(may_read_words)
         proposal = await self._decidable(dataset_id, proposal_id)
-        if proposal.proposed_by == principal.id:
-            raise ProposalRefusedError(
-                "You proposed this type, so another data engineer of the dataset decides it."
-            )
+        if principal.id in _proposers(proposal):
+            raise ProposalRefusedError(_PROPOSER_DECIDES_NOT)
         if self._models is None:
             raise ProposalRefusedError("This deployment keeps no domain models to add it to.")
+        if proposal.kind == "entity":
+            return await self._accept_entity(dataset_id, proposal, principal, reason, pole_class)
+        if basis is None:
+            raise ProposalRefusedError(
+                "Choose what stands behind its links, Direct or Probabilistic, before adding it."
+            )
         found = self._ontology.edge_type(proposal.name)
         live, drafted, _ = await self._model_link_types(dataset_id)
         if (found is not None and not found.hidden) or proposal.name in live | drafted:
@@ -742,6 +973,61 @@ class LinkTypeService:
         await self.refresh()
         return await self._store.get(proposal_id), draft.version
 
+    async def _accept_entity(
+        self,
+        dataset_id: str,
+        proposal: LinkTypeProposal,
+        principal: Principal,
+        reason: str,
+        pole_class: str | None,
+    ) -> tuple[LinkTypeProposal, int]:
+        """ET-P (0.7.7): *Accept* an entity type into the dataset's draft model as an `entity_type`
+        extension with its POLE class: the analyst's, or the one the data engineer chose first (the
+        owner's answer 2 (a)). Claimed first, as a link type's acceptance is; the class kept on the
+        proposal so the graph store's overlay follows it (the adapter keeps no class, so nothing
+        stored is rewritten); every claim given back if the draft refuses it."""
+        given = pole_class or proposal.pole_class
+        if given not in ("person", "object", "location", "event", "organisation"):
+            raise ProposalRefusedError(
+                "Choose what kind of thing it is: a person, an object, a location, an event or "
+                "an organisation."
+            )
+        # Typed where it enters (0.7.7, run 3's mypy): one of the five, from here on.
+        chosen = PoleClass(given)
+        listed = {t.name.lower() for t in self._ontology.entity_types if not t.hidden}
+        in_model = set()
+        if self._models is not None:
+            for model in (
+                await self._models.live(dataset_id), await self._models.draft(dataset_id)
+            ):
+                if model is not None:
+                    in_model |= {e.name.lower() for e in model.extensions if e.retired_in is None}
+        if proposal.name.lower() in listed | in_model:
+            raise ProposalRefusedError(
+                f"{proposal.name} is already in this dataset's domain model: turn this one down, "
+                "saying which type to use."
+            )
+        now = datetime.now(UTC)
+        claimed = await self._store.decide(
+            proposal.id, status=ProposalStatus.ACCEPTED, by=principal.id, at=now,
+            reason=reason.strip(), promoted_name=proposal.name, only_from=proposal.status,
+        )  # fmt: skip
+        if not claimed:
+            raise ProposalRefusedError("Someone decided this proposal a moment ago: read it again.")
+        try:
+            assert self._models is not None
+            draft = await self._models.add_extension(
+                dataset_id, proposal.name, "entity_type", principal, pole_class=chosen
+            )
+        except BaseException:
+            await self._store.give_back(proposal)
+            raise
+        # Only once the draft holds it, so a refused draft leaves the class as the analyst chose.
+        if chosen != proposal.pole_class:
+            await self._store.reclass(proposal.id, chosen)
+        await self.refresh()
+        return await self._store.get(proposal.id), draft.version
+
     async def decline(
         self,
         dataset_id: str,
@@ -752,10 +1038,14 @@ class LinkTypeService:
         may_read_words: bool = True,
     ) -> LinkTypeProposal:
         """*Decline*, with a reason: no longer offered; its links stay in its case's layer for
-        good and keep reading as its name. Only from pending, by a write that checks it."""
+        good and keep reading as its name. Only from pending, by a write that checks it. Never by
+        its proposer, as *Accept* (013; INT 033 point 1: the *Super user* preset holds both
+        `propose_types` and `accept_types`); they may withdraw it from its case instead."""
         _check_reason(reason)
         _refuse_unread(may_read_words)
         proposal = await self._store.get_for_dataset(proposal_id, dataset_id)
+        if principal.id in _proposers(proposal):
+            raise ProposalRefusedError(_PROPOSER_DECIDES_NOT)
         decided = proposal.status is ProposalStatus.PENDING and await self._store.decide(
             proposal.id,
             status=ProposalStatus.REJECTED,
@@ -897,29 +1187,15 @@ class LinkTypeDecisionRequest(BaseModel):
     reason: str
 
 
-class PromoteLinkTypeRequest(BaseModel):
-    basis: Literal["direct", "probabilistic"]
-    reason: str
-    #: Promote under another name: needed when a type of its name is promoted and its links do
-    #: not all fit it.
-    rename_to: str | None = None
-
-
-class RetireLinkTypeRequest(BaseModel):
-    name: str
-    reason: str
-
-
 class AcceptLinkTypeRequest(BaseModel):
     """*Add it to the draft model*: what stands behind its links, no default (ADR-090 decision 6,
-    standing for the accepting data engineer), and why."""
+    standing for the accepting data engineer), and why. ET-P (0.7.7): an entity type takes no basis
+    and may take the class the data engineer chose instead (`pole_class`); a link type's basis is
+    still required, refused in words by the service when it is missing."""
 
-    basis: Literal["direct", "probabilistic"]
+    basis: Literal["direct", "probabilistic"] | None = None
     reason: str
-
-
-class LinkTypeProposalList(BaseModel):
-    proposals: list[LinkTypeProposal]
+    pole_class: str | None = None
 
 
 class ProposalSubmission(BaseModel):
@@ -969,6 +1245,10 @@ class ModelProposalView(BaseModel):
     #: Where its type stands in the dataset's model: `live`, in the `draft`, or neither (`None`:
     #: never added, or an accepted one lost from the draft, which may be added again).
     in_model: Literal["live", "draft"] | None = None
+    #: ET-P (0.7.7): a relationship type's proposal (`link`) or an entity type's (`entity`), with
+    #: the class it sits under, which the data engineer may change before *Accept* (*Sits under*).
+    kind: Literal["link", "entity"] = "link"
+    pole_class: str | None = None
 
     #: True when the reader is not cleared for the case's marking: the proposal's words (name,
     #: label, meaning, proposer, reasons) are left out and it cannot be decided by them.
@@ -998,23 +1278,6 @@ class ModelProposalView(BaseModel):
 
 class ModelProposalList(BaseModel):
     proposals: list[ModelProposalView]
-
-
-class PromotableRequest(BaseModel):
-    """The link types of the links a promotion would carry, as the case reads them."""
-
-    types: list[str] = Field(min_length=1, max_length=200)
-
-
-class PromotableType(BaseModel):
-    name: str
-    promotable: bool
-    #: Why not, in words the promotion sheet shows; `None` when it can go.
-    reason: str | None = None
-
-
-class PromotableResponse(BaseModel):
-    types: list[PromotableType]
 
 
 def public_ontology(ontology: OntologySchema) -> OntologySchema:

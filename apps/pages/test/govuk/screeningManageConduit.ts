@@ -2,9 +2,10 @@
  * The fake Conduit's answer to managing the screening lists (slice IS5c2; scenario SL, rows SL13 to SL25), as `services/api/app.py`
  * answers them:
  *
- *   POST /v1/studio/screening-lists                                  `add_deployment_list`
- *   POST /v1/studio/screening-lists/{id}/refresh                     `refresh_deployment_list`
- *   PUT  /v1/studio/screening-lists/{id}/schedule                    `set_deployment_list_schedule`
+ *   POST /v1/screening-lists                                         `add_screening_list` (D1's kept routes)
+ *   POST /v1/screening-lists/{id}/refresh                            `refresh_screening_list_kept`
+ *   PUT  /v1/screening-lists/{id}/schedule                           `set_screening_list_schedule_kept`
+ *   (A Rules list's id, `screening:<name>`, and an id nothing holds are one 404: ADR-133 Amendment 15.)
  *   GET  /v1/datasets/{d}/reference-lists/offered                    `offered_reference_lists`
  *   POST /v1/datasets/{d}/reference-lists/{list_id}/import           `import_dataset_own_list`
  *
@@ -27,7 +28,7 @@
 import type { ServerResponse } from "node:http";
 
 import type { Person } from "../support/fakeConduit.js";
-import { NO_SUCH_LIST, ROLE_WORDS, deploymentList, listsWorldOf } from "./screeningConduit.js";
+import { ROLE_WORDS, deploymentList, listsWorldOf } from "./screeningConduit.js";
 
 export const OUTSIDE_WORDS = "the list's location is outside the ingest folder; nothing was read";
 export const WEEKLY_WORDS = "a weekly schedule names the day of the week it runs on";
@@ -43,7 +44,11 @@ const json = (res: ServerResponse, status: number, body: unknown): true => {
 };
 const rightRequired = (right: string): unknown => ({ detail: { error: "right_required", right } });
 const pydantic = (res: ServerResponse, loc: (string | number)[], msg: string, type = "value_error"): true => json(res, 422, { detail: [{ type, loc, msg }] });
-const notFound = (res: ServerResponse): true => json(res, 404, { detail: { error: "not_found", detail: NO_SUCH_LIST } });
+/** D1: the kept routes' one answer for a list that is not there, a Rules list's id, and a list the person may not read. */
+export const NO_SCREENING_LIST = "There is no screening list with that id.";
+/** `add_screening_list`'s words for a person cleared only to PUBLIC (D1, the review's finding 3). */
+export const CLEARANCE_WORDS = "A screening list is read at OFFICIAL, which your clearance does not reach: nothing was added.";
+const notFound = (res: ServerResponse): true => json(res, 404, { detail: { error: "not_found", message: NO_SCREENING_LIST } });
 
 function parse(body: string): Record<string, unknown> | null {
   if (body === "") return {};
@@ -74,9 +79,11 @@ export interface ManageAsked {
 export function answerManage(res: ServerResponse, asked: ManageAsked): boolean {
   const { method, path, person } = asked;
   const world = listsWorldOf(person);
-  if (path === "/v1/studio/screening-lists" && method === "POST") {
+  if (path === "/v1/screening-lists" && method === "POST") {
     if (!asked.has("load_screening_lists")) return json(res, 403, rightRequired("load_screening_lists"));
     const sent = parse(asked.body);
+    // FastAPI reads the body first; the handler then refuses a person cleared only to PUBLIC, whatever the name (D1, rule 3).
+    const refusedByClearance = (person.clearance ?? "OFFICIAL") === "PUBLIC";
     if (sent === null) return pydantic(res, ["body"], "Input should be a valid dictionary", "model_attributes_type");
     const extra = Object.keys(sent).filter((k) => !["name", "template", "location", "mapping", "dataset", "use"].includes(k));
     if (extra.length > 0) return pydantic(res, ["body", extra[0] as string], "Extra inputs are not permitted", "extra_forbidden");
@@ -93,6 +100,7 @@ export function answerManage(res: ServerResponse, asked: ManageAsked): boolean {
         return pydantic(res, ["body", "mapping"], "Value error, say either that every row is a person or an organisation, or the column that says");
       }
     }
+    if (refusedByClearance) return json(res, 403, { detail: { error: "clearance_required", message: CLEARANCE_WORDS } });
     if (location.startsWith("/") || location.split("/").includes("..")) return json(res, 422, { detail: { error: "list_refused", detail: OUTSIDE_WORDS } });
     const made = deploymentList({
       id: `list-${world.lists.length + 1}`,
@@ -111,11 +119,14 @@ export function answerManage(res: ServerResponse, asked: ManageAsked): boolean {
     world.lists.push(made);
     return json(res, 201, made);
   }
-  let found = /^\/v1\/studio\/screening-lists\/([^/]+)\/(refresh|schedule)$/.exec(path);
+  let found = /^\/v1\/screening-lists\/([^/]+)\/(refresh|schedule)$/.exec(path);
   if (found && ((found[2] === "refresh" && method === "POST") || (found[2] === "schedule" && method === "PUT"))) {
     if (!asked.has("load_screening_lists")) return json(res, 403, rightRequired("load_screening_lists"));
     const id = decodeURIComponent(found[1] as string);
-    const list = world.lists.find((l) => l["id"] === id);
+    // `_load_data_list`: a Rules list's id, a list read as OFFICIAL, P by a person cleared only to PUBLIC, and an id nothing holds
+    // are one 404, before anything is read.
+    const hidden = id.startsWith("screening:") || (person.clearance ?? "OFFICIAL") === "PUBLIC";
+    const list = hidden ? undefined : world.lists.find((l) => l["id"] === id);
     if (found[2] === "refresh") {
       if (list === undefined) return notFound(res);
       // A refused or failed import is still a 200, with its outcome and words (`ListImportOutcome`), and nothing changed.
@@ -146,9 +157,10 @@ export function answerManage(res: ServerResponse, asked: ManageAsked): boolean {
       if (Object.keys(s).some((k) => !["every", "hour", "weekday"].includes(k))) return pydantic(res, ["body", "schedule"], "Extra inputs are not permitted", "extra_forbidden");
       if (s["every"] !== "daily" && s["every"] !== "weekly") return pydantic(res, ["body", "schedule", "every"], "Input should be 'daily' or 'weekly'", "literal_error");
       if (typeof s["hour"] !== "number" || s["hour"] < 0 || s["hour"] > 23) return pydantic(res, ["body", "schedule", "hour"], "Input should be less than or equal to 23");
-      if (s["every"] === "weekly" && (s["weekday"] === null || s["weekday"] === undefined)) return json(res, 422, { detail: { error: "schedule_refused", detail: WEEKLY_WORDS } });
     }
+    // The body is FastAPI's (above); the list is the handler's first act, before `check_list_schedule` (D1).
     if (list === undefined) return notFound(res);
+    if (s !== null && s["every"] === "weekly" && (s["weekday"] === null || s["weekday"] === undefined)) return json(res, 422, { detail: { error: "schedule_refused", detail: WEEKLY_WORDS } });
     list["schedule"] = s;
     list["schedule_words"] = s === null ? null : scheduleWords(s as { every: string; hour: number; weekday: number | null });
     return json(res, 200, list);

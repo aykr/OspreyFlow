@@ -7,7 +7,7 @@
 import type { Right } from "@ospreyflow/glass-shared";
 
 import { mayDo } from "../offerRule.js";
-import { onDate } from "./sourcePageWords.js";
+import { onDate } from "./onDate.js";
 
 export const CASES_SECTION_HREF = "/admin?section=cases";
 export const adminCaseHref = (id: string): string => `${CASES_SECTION_HREF}&case=${encodeURIComponent(id)}`;
@@ -18,6 +18,8 @@ export const ADMIN_CASES_WORDS = {
   title: "Cases",
   howItWorks: "How this works",
   lede: "Every case in your unit. A case reads one dataset and belongs to that dataset's unit; every Analyst in the unit can work it and every Reports viewer can read it.",
+  privateRules: "Private rules: see or pause",
+  privateRulesHref: `${CASES_SECTION_HREF}&private-rules=1`,
   caption: "The cases of your unit",
   columns: ["Case", "Reads dataset", "Unit", "Author"],
   noCaseYet: "Your unit has no case yet.",

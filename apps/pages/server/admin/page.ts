@@ -20,12 +20,12 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "../accessToken.js";
-import { conduitFor, conduitWhenAsked, v1 } from "../conduit.js";
+import { SessionEnded, formKind, requestContext } from "../door.js";
+import { v1 } from "../conduit.js";
 import type { Conduit } from "../conduit.js";
 import type { ForwardSettings } from "../config.js";
 import type { PageModule } from "../pages.js";
-import { rightName, rightSays } from "@ospreyflow/glass-shared";
+import { rightName, rightSays, withParts } from "@ospreyflow/glass-shared";
 import { ADMIN_GROUPS, ADMIN_WORDS, REFUSED_WORDS } from "../views/adminWords.js";
 import { NOT_FOUND } from "../views/notFoundWords.js";
 import { refusalWords } from "../views/studioWords.js";
@@ -35,7 +35,6 @@ import type { Access, AdminSection, ComingSection, SectionOutcome } from "./sect
 import { SECTIONS } from "./sections.js";
 import { mayDo } from "./mayDo.js";
 import { summaryOf } from "./summaries.js";
-import { formKind } from "../csrf.js";
 import { drainBody } from "../upload.js";
 
 /** The anti-forgery check's own words (`csrf.ts`), for a multipart form sent to a section that reads none. */
@@ -74,10 +73,12 @@ export interface NavGroup {
   items: NavItem[];
 }
 
-/** The side navigation for a person with `rights`: their sections in ADR-145's order (group, then place), whatever the list's lines. */
+/** The side navigation for a person with `rights`: their sections in ADR-145's order (group, then place), whatever the list's lines. A
+ * section's `also` page is offered, in the section's place, to a holder of its right who does not hold the section's (S1). */
 export function navGroups(rights: readonly string[], current: string | undefined, sections: readonly AdminSection[] = SECTIONS): NavGroup[] {
+  const alsoOf = (s: AdminSection | ComingSection): AdminSection["also"] => ("also" in s && s.also !== undefined && !rights.includes(s.right) && rights.includes(s.also.right) ? s.also : undefined);
   const offered = [...sections.filter((s) => s.offered !== false), ...COMING]
-    .filter((s) => rights.includes(s.right))
+    .filter((s) => rights.includes(s.right) || alsoOf(s) !== undefined)
     .sort((a, b) => ADMIN_GROUPS.indexOf(a.group) - ADMIN_GROUPS.indexOf(b.group) || a.order - b.order);
   const groups: NavGroup[] = [];
   for (const s of offered) {
@@ -86,8 +87,14 @@ export function navGroups(rights: readonly string[], current: string | undefined
       group = { label: s.group, items: [] };
       groups.push(group);
     }
+    const also = alsoOf(s);
     group.items.push(
-      "coming" in s ? { label: s.label, coming: s.coming } : { label: s.label, id: s.id, href: `/admin?section=${s.id}`, current: s.id === current },
+      "coming" in s
+        ? { label: s.label, coming: s.coming }
+        : // The page alone: no card line, which the section's own read would give and this person is refused.
+          also !== undefined
+          ? { label: also.label, href: also.href, current: s.id === current }
+          : { label: s.label, id: s.id, href: `/admin?section=${s.id}`, current: s.id === current },
     );
   }
   return groups;
@@ -105,7 +112,8 @@ async function readRights(conduit: Conduit): Promise<Rights> {
   const rights = (reply.json as { rights?: unknown } | null | undefined)?.rights;
   if (typeof reply.json !== "object" || reply.json === null || Array.isArray(reply.json)) return { failed: "unreadable" };
   if (!Array.isArray(rights) || !rights.every((r): r is string => typeof r === "string")) return { failed: "unreadable" };
-  return { rights };
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it, so each section asks its own part.
+  return { rights: withParts(rights) };
 }
 
 /** The listed section the query names, `null` for a query that names none, or `undefined` for one that is no section. */
@@ -118,13 +126,18 @@ function sectionOf(req: Request): AdminSection | null | undefined {
 
 async function accessFor(req: Request, options: { whenAsked?: boolean } = {}): Promise<Access> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return { failed: 503 };
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return { failed: 503 };
   // An upload's section reads its form itself and checks its token first: its Conduit asks for the person's token only when first
   // called, after that check, so a forgery renews nothing (review M3).
-  if (options.whenAsked === true) return { conduit: conduitWhenAsked(settings.forward, auth, settings.log) };
+  if (options.whenAsked === true) {
+    const conduit = door.conduitWhenAsked({ log: settings.log });
+    return conduit === undefined ? { failed: 503 } : { conduit };
+  }
   try {
-    return { conduit: await conduitFor(settings.forward, auth, settings.log) };
+    const conduit = await door.conduit({ log: settings.log });
+    // Unreachable after the check above (nothing is awaited between them); if it were reached, the page's own answer, not a crash.
+    return conduit === undefined ? { failed: 503 } : { conduit };
   } catch (error) {
     // The provider would not renew the token and the session is ended: the app answers with the sign-in redirect (`app.ts`).
     if (error instanceof SessionEnded) throw error;

@@ -32,12 +32,12 @@ import { join } from "node:path";
 
 import type { RequestHandler } from "express";
 
-import { PLACE_NAME, placesFor } from "@ospreyflow/glass-shared";
+import { PLACE_NAME, placesFor, withParts } from "@ospreyflow/glass-shared";
 import type { PlaceId } from "@ospreyflow/glass-shared";
 
 import { conduitFor, v1 } from "./conduit.js";
 import { sectionsFor, treeFor } from "./navSections.js";
-import { aboutFromFrame, carriesTheCase } from "./caseBar.js";
+import { aboutFromFrame, carriesTheCase, keepsFrameOnRefusal } from "./caseBar.js";
 import { ASK_MODEL } from "./views/askWords.js";
 import { HELP_ASK_PATH, HELP_ASK_WORDS } from "./views/helpAskWords.js";
 import { caseTabsForRights } from "./caseTabs.js";
@@ -204,7 +204,8 @@ function orderOf(body: unknown): PlaceId[] {
 function rightsOf(body: unknown): Set<string> | null {
   const rights = (body as { rights?: unknown } | null)?.rights;
 
-  return Array.isArray(rights) && rights.every((r) => typeof r === "string") ? new Set(rights as string[]) : null;
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it.
+  return Array.isArray(rights) && rights.every((r) => typeof r === "string") ? new Set(withParts(rights as string[])) : null;
 }
 
 export interface PlacesSettings {
@@ -224,7 +225,9 @@ export function placesInFrame(settings: PlacesSettings): RequestHandler {
       const opts = typeof options === "function" ? {} : (options ?? {});
       const cb = (typeof options === "function" ? options : callback) as ((err: Error, html: string) => void) | undefined;
       const auth = req.session?.auth;
-      if (view === "error" || res.statusCode >= 400 || !auth || !settings.forward) {
+      // 020: a refusal of the person page's Bring form keeps its frame (`keepsFrameOnRefusal`, `caseBar.ts`).
+      const keep = (opts as { keepCaseBar?: unknown }).keepCaseBar === true && keepsFrameOnRefusal(req.path);
+      if (view === "error" || (res.statusCode >= 400 && !keep) || !auth || !settings.forward) {
         render(view, opts as object, cb);
         return;
       }
@@ -321,15 +324,17 @@ export function placesInFrame(settings: PlacesSettings): RequestHandler {
         // (A page of a side tree, its tree at the page's edge, is drawn the window's width: by its type since adviser 054, `frameColumn.ts`.)
         // FE2: the case's own navigation offers only the pages the reader's rights open (R54), the rights read here.
         const bar = (opts as { caseBar?: { tabs?: CaseTabs; aboutPending?: boolean } }).caseBar;
-        // R121: Ask and the case's search ask investigate; a reader known not to hold it is offered neither (the navigation then searches
-        // their cases). Rights unread: both stay, and each page says.
-        const lacksInvestigate = rights !== null && !rights.has("investigate");
-        if (bar !== undefined) (opts as { caseBar: object }).caseBar = { ...bar, ...(bar.aboutPending === true ? aboutFromFrame({}, "", {}, rights) : {}), ...(bar.tabs === undefined ? {} : { tabs: caseTabsForRights(bar.tabs, rights, level) }), ...(lacksInvestigate ? { askOffered: false, searchOffered: false } : {}) };
+        // R121 (S1-P, 027 choice 6): Ask reads the case's questions (`GET …/questions`, `work_brief`) and the case's search finds
+        // (`POST …/search`, `search_records`); a reader known not to hold one is not offered it (the navigation then searches their
+        // cases). Rights unread: both stay, and each page says.
+        const lacksAsk = rights !== null && !rights.has("work_brief");
+        const lacksSearch = rights !== null && !rights.has("search_records");
+        if (bar !== undefined) (opts as { caseBar: object }).caseBar = { ...bar, ...(bar.aboutPending === true ? aboutFromFrame({}, "", {}, rights) : {}), ...(bar.tabs === undefined ? {} : { tabs: caseTabsForRights(bar.tabs, rights, level) }), ...(lacksAsk ? { askOffered: false } : {}), ...(lacksSearch ? { searchOffered: false } : {}) };
         // R109: on a Rules and alerts page with a case chosen, the frame's search is the case's own (`views/frame-search.njk`), as on the
         // case's own pages, where the case bar holds it. It reads nothing: the case is the page's. By R121's same check, a reader whose
-        // rights are known to lack investigate (a Reports viewer) keeps "Search your cases" (CFU10); with the rights unread it is the
-        // case's own, as before, and the route answers for itself.
-        const search = chosen !== null && current === "rules" && !lacksInvestigate ? { frameCaseSearch: { caseId: chosen, words: CASE_BAR_WORDS, q: "", searchHere: false } } : {};
+        // rights are known to lack the search's part (`search_records`; a Reports viewer) keeps "Search your cases" (CFU10); with the
+        // rights unread it is the case's own, as before, and the route answers for itself.
+        const search = chosen !== null && current === "rules" && !lacksSearch ? { frameCaseSearch: { caseId: chosen, words: CASE_BAR_WORDS, q: "", searchHere: false } } : {};
         // (R223 P2's `frameSearchHere`, the box shown at every width on the cases' list alone, went with UX foundations 3.0.0: the box is
         // in the row under the navigation and drawn at every width on every page.)
         // Adviser hand-off 053 (ADR-098 Amendment 18, PROPOSED; D-218; v9: "Search and Ask AI side by side on every screen"): outside a

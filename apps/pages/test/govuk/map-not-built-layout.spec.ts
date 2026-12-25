@@ -72,6 +72,8 @@ for (const width of [1440, 390]) {
 // async preflight, so for that interval the layout was the full-width two-column one of a drawn map (left edge at the window's, the keys
 // shown), then jumped back into the page's column. Held here with the preflight's range request (rule 15: the shape the module sends,
 // `Range: bytes=0-126`), so the interval is the one measured: no broken intermediate layout, then the same layout once the answer is 404.
+// Since the adviser's 066 a basemap the Conduit already says is not built is never asked for, so there is no interval: the preflight,
+// and this interval, are left for a basemap the providers' answer called built that is gone by the time the page reads it.
 test("MN2 (F04b review): while the basemap's preflight is still unanswered the layout is already the page's column, and stays so when it is answered not built", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await withCaseMap(
@@ -106,6 +108,6 @@ test("MN2 (F04b review): while the basemap's preflight is still unanswered the l
       expect(during, "before the answer").toEqual({ left: after.titleLeft, titleLeft: after.titleLeft, keysShown: false });
       expect(after).toEqual({ left: after.titleLeft, titleLeft: after.titleLeft, keysShown: false });
     },
-    { providers: [{ id: "synthetic-local", archive: undefined }] },
+    { providers: [{ id: "synthetic-local", archive: undefined, saysBuilt: true }] },
   );
 });

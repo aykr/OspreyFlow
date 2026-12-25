@@ -127,7 +127,7 @@ export async function importsATemplateList(page: Page, base: string, conduit: Fa
   await page.locator(":focus").selectOption("6");
   await press(page, "button: Save schedule");
   await expect(banner(page)).toHaveText("Sanctions sample C: refreshed every Monday at 06:00 (Europe/London).");
-  const posted = conduit.calls.filter((c) => c.method === "POST" && c.path === "/v1/studio/screening-lists").map((c) => JSON.parse(c.body) as unknown);
+  const posted = conduit.calls.filter((c) => c.method === "POST" && c.path === "/v1/screening-lists").map((c) => JSON.parse(c.body) as unknown);
   expect(posted).toEqual([{ name: "Sanctions sample C", template: "ofac_sdn", location: "lists/sample_sanctions.csv", mapping: null }]);
   expect(conduit.calls.filter((c) => c.method === "PUT").map((c) => JSON.parse(c.body) as unknown)).toEqual([{ schedule: { every: "weekly", hour: 6, weekday: 1 } }]);
 }
@@ -144,7 +144,7 @@ export async function importsABlankList(page: Page, base: string, conduit: FakeC
   await typeAt(page, "input: Name column", "full_name");
   await press(page, "button: Add and import");
   await expect(banner(page)).toHaveText("Added and imported: Watch list D is now version 1: 12 entries; 12 added, 0 changed, 0 delisted");
-  const body = JSON.parse(conduit.calls.find((c) => c.method === "POST" && c.path === "/v1/studio/screening-lists")?.body ?? "{}") as { mapping?: Record<string, unknown> };
+  const body = JSON.parse(conduit.calls.find((c) => c.method === "POST" && c.path === "/v1/screening-lists")?.body ?? "{}") as { mapping?: Record<string, unknown> };
   expect(body.mapping).toMatchObject({ ref: "ref", primary_name: "full_name", separator: "|", entity_type: "Person", entity_type_column: null, listing: "sanction" });
 }
 

@@ -1,0 +1,99 @@
+# Public money's short guide (docs/demo/public-money.md), one picture a step (adviser 049). Played by
+# `scripts/capture_walkthrough.py --shots docs/walkthrough/shots-public-money.yaml --case <the case's id> --home <the same>
+# --out docs/images/demo/public-money`, on a deployment with Public money loaded. {case} is "Public money (synthetic demo)".
+# Each shot's id is its picture's file name. The words a callout points at are the ones the pack's walk finds
+# (`apps/pages/test/walkthroughs/steps/public-money.json`). Synthetic data only; the marking strip is in every picture.
+
+viewport: {width: 1440, height: 900}
+callout_colour: "#d4351c"
+personas: [analyst, senior, engineer]
+
+chapters:
+  # Steps 1 and 2 in a chapter of their own: a step that cannot be shot does not stop the others (DEMO-1, 24 December:
+  # both disagree with the screen; seat 5's 056).
+  - {n: "1", title: "Public money: the tip-off and the spellings", parts: [1, 2]}
+  - {n: "2", title: "Public money: the network to the board", parts: [3, 4, 5, 6, 7, 8]}
+
+shots:
+  - id: 01-tip-off
+    step: "1.1"
+    title: 'A tip-off'
+    persona: analyst
+    page: /cases/search?case={case}&q=07700%20900412
+    # The number is found by its spelling; its Documents that mention it lists the tip-off (the pack's walk, step 1).
+    actions: ["click link ~Documents that mention"]
+    callouts:
+      - {n: 1, target: {role: banner}, words: "The marking strip"}
+      - {n: 2, target: {text: "Tip-off received 14 September 2026"}, words: "The tip-off names the number"}
+    alt: "Public money: a search of the case for 07700 900412. 1: the marking strip. 2: the tip-off that names it."
+
+  - id: 02-three-spellings
+    step: "2.1"
+    title: 'One person, three spellings'
+    persona: analyst
+    page: /cases/search?case={case}&q=Thrale
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Thrale-Quist"}, words: "One person, three spellings"}
+    alt: "Public money: a search for Thrale finds Thrale-Quist, Thralequist and Thrale Quist. 1: the three spellings."
+
+  - id: 03-network
+    step: "3.1"
+    title: 'The network'
+    persona: analyst
+    page: /cases/search?case={case}&q=Tarnway%20Yard
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Unit 7, Tarnway Yard"}, words: "One address, nine businesses"}
+    alt: "Public money: a search for Tarnway Yard. 1: the one address the businesses share."
+
+  - id: 04-ownership
+    step: "4.1"
+    title: 'Who really owns it'
+    persona: analyst
+    page: /cases/search?case={case}&q=Quillon%20Tarn
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Quillon Tarn Holdings Ltd"}, words: "The holding behind the suppliers"}
+    alt: "Public money: a search for Quillon Tarn Holdings. 1: the holding that owns the suppliers."
+
+  - id: 05-said-yes
+    step: "5.1"
+    title: 'The person who said yes'
+    persona: senior
+    page: /cases/search?case={case}&q=Wexcombe-Aird
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Declaration of interest: Bartholomew Wexcombe-Aird"}, words: "His declaration of interest"}
+    alt: "Public money, as the senior analyst: a search for Wexcombe-Aird finds his declaration of interest. 1: the declaration."
+
+  - id: 06-under-the-limit
+    step: "6.1"
+    title: 'Just under the limit'
+    persona: analyst
+    page: /cases/timeline?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: main}, words: "Six invoices, each just under £5,000"}
+    alt: "Public money: the timeline of the council's payments. 1: six invoices to one supplier, each just under the limit."
+
+  - id: 07-next-month
+    step: "7.1"
+    title: 'Next month'
+    persona: analyst
+    # Taken only after the presenter's --release-next-month and the engineer's load (seat 2's step 7, 24 December).
+    page: /cases/timeline?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: main}, words: "Three more invoices of £4,950, to an account the ring uses"}
+    alt: "Public money, next month: the timeline of the council's payments. 1: three more invoices, each just under the limit."
+
+  - id: 08-for-the-board
+    step: "8.1"
+    title: 'For the board'
+    persona: analyst
+    page: /cases/dossiers?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: main}, words: "The dossier for the board"}
+    alt: "Public money: the case's dossiers. 1: the dossier for the board."

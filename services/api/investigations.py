@@ -98,8 +98,10 @@ CREATE TABLE IF NOT EXISTS investigation_tab_state (
 _DOMAIN_SQL = "ALTER TABLE investigations ADD COLUMN IF NOT EXISTS domains TEXT[]"
 
 #: The owner's answer to the access lane's Q2 (ADR-052 Amendment 14): the cases an administrator
-#: chose for each dashboard identity to pull, by its account id. The only way a dashboard reaches a
-#: case: no grant and no role gives it one.
+#: chose for each dashboard identity to pull, by its account id. The only way a dashboard reached a
+#: case: no grant and no role gave it one. Since 0.7.7 item 8.3 (dashboard accounts removed) nothing
+#: chooses one and every start empties it, after recording its accounts in `dashboard_accounts`;
+#: the level queries keep reading both, so a recorded account is held to no case at all.
 #:
 #: `dashboard_accounts` (0.7.6, hand-off 002) is the store's own record of which accounts are
 #: dashboard identities': written when one is registered at Admin › Dashboards and whenever its
@@ -120,6 +122,9 @@ CREATE TABLE IF NOT EXISTS dashboard_accounts (
 );
 INSERT INTO dashboard_accounts (account_id, registered_at)
     SELECT DISTINCT account_id, now() FROM dashboard_cases ON CONFLICT DO NOTHING;
+-- 0.7.7 item 8.3: dashboard accounts are removed, and every case access one held with them. Each
+-- account is recorded above first, so the level queries still hold it to its chosen cases: none.
+DELETE FROM dashboard_cases;
 """
 
 #: ADR-052 Amendment 15 (D-151): when the purge took what a removed case alone held. The row itself
@@ -364,10 +369,6 @@ def _checked_domains(domains: Sequence[str]) -> list[DomainPack]:
     return sorted({cast(DomainPack, value) for value in domains})
 
 
-class DashboardCaseRefusedError(Exception):
-    """A case chosen for a dashboard that is not a live case of its unit: one answer for another
-    unit's, a removed one and one that does not exist (rule 3)."""
-
 
 class InvestigationNotFoundError(Exception):
     """Also raised — deliberately, not a 403 — when the investigation
@@ -376,6 +377,22 @@ class InvestigationNotFoundError(Exception):
     node/edge level extends to the investigation id itself. An
     unauthorised principal must not be able to tell "wrong unit" apart
     from "no such investigation" from outside."""
+
+
+#: A person's own grants on the cases of some units (`$1` the account, `$2` the units): the grants
+#: a move out of those units ends (`InvestigationStore.revoke_in_units`), and those its preview
+#: counts (`grants_in_units`, `authorless_if_left`), so the preview and the move cannot disagree.
+_OWN_IN_UNITS = "g.account_id = $1 AND i.owning_unit = ANY($2::text[])"
+
+
+def still_answered(
+    others: Sequence[str], unit: str | None, answers: Callable[[str, str | None], bool] | None
+) -> bool:
+    """Whether a case's other Author grants (`others`) still answer for it once the person goes: by
+    `answers` (`admin_people.answering`), or, with none given, by any grant at all. The one rule the
+    disable plan (`admin_people.author_only_items`) and the move preview (`authorless_if_left`)
+    both count by (0.7.7 W12)."""
+    return any(answers(o, unit) for o in others) if answers is not None else bool(others)
 
 
 class InvestigationStore:
@@ -616,89 +633,6 @@ class InvestigationStore:
             )
             await self._record(conn, investigation_id, by.id, "revoke", account_id, None)
 
-    async def dashboard_cases_read(self, account_id: str, principal: Principal) -> list[str]:
-        """The live cases chosen for a dashboard, by name, newest first, of the reader's units, the
-        units asked in the query's own `WHERE` (FE10; rule 3; the C3 review's M1)."""
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT i.name FROM dashboard_cases d JOIN investigations i "
-                "ON i.id = d.investigation_id WHERE d.account_id = $1 "
-                "AND i.owning_unit = ANY($2::text[]) AND i.removed_at IS NULL "
-                "ORDER BY i.created_at DESC, i.id DESC",
-                account_id,
-                principal.units,
-            )
-        return [r["name"] for r in rows]
-
-    async def dashboard_choices(self, account_id: str) -> set[str]:
-        """The cases chosen for a dashboard identity (ADR-052 Amendment 14), live or not."""
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT investigation_id FROM dashboard_cases WHERE account_id = $1", account_id
-            )
-        return {r["investigation_id"] for r in rows}
-
-    async def dashboards_of_case(self, investigation_id: str) -> list[str]:
-        """The dashboard identities chosen to pull a case, by account id, sorted."""
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT account_id FROM dashboard_cases WHERE investigation_id = $1 "
-                "ORDER BY account_id",
-                investigation_id,
-            )
-        return [r["account_id"] for r in rows]
-
-    async def choose_dashboard_cases(
-        self, account_id: str, case_ids: Sequence[str], units: Sequence[str], *, by: Principal
-    ) -> list[str]:
-        """Admin › Dashboards' choice (ADR-052 Amendment 14), the set whole, in one transaction:
-        each case must be a live case of `units` (the dashboard's, which the caller has held to
-        the administrator's own); any other refuses the whole choice (`DashboardCaseRefusedError`)
-        with nothing changed. Returns the chosen ids, sorted."""
-        wanted = sorted(set(case_ids))
-        async with self._pool.acquire() as conn, conn.transaction():
-            live = {
-                r["id"]
-                for r in await conn.fetch(
-                    "SELECT id FROM investigations WHERE id = ANY($1::text[]) "
-                    "AND owning_unit = ANY($2::text[]) AND removed_at IS NULL",
-                    wanted,
-                    list(units),
-                )
-            }
-            if live != set(wanted):
-                raise DashboardCaseRefusedError("a case chosen is not a live case of its unit")
-            now = datetime.now(UTC)
-            await self._record_dashboard_account(conn, account_id, now)
-            await conn.execute("DELETE FROM dashboard_cases WHERE account_id = $1", account_id)
-            for case_id in wanted:
-                await conn.execute(
-                    "INSERT INTO dashboard_cases (account_id, investigation_id, chosen_by, "
-                    "chosen_at) VALUES ($1, $2, $3, $4)",
-                    account_id,
-                    case_id,
-                    by.id,
-                    now,
-                )
-        return wanted
-
-    @staticmethod
-    async def _record_dashboard_account(
-        conn: asyncpg.Connection, account_id: str, now: datetime
-    ) -> None:
-        await conn.execute(
-            "INSERT INTO dashboard_accounts (account_id, registered_at) VALUES ($1, $2) "
-            "ON CONFLICT (account_id) DO NOTHING",
-            account_id,
-            now,
-        )
-
-    async def register_dashboard_account(self, account_id: str) -> None:
-        """Records `account_id` as a dashboard identity's (Admin › Dashboards' registration), so
-        every level query holds it to its chosen cases, none yet, whatever its principal's routes.
-        Kept when the dashboard is removed."""
-        async with self._pool.acquire() as conn:
-            await self._record_dashboard_account(conn, account_id, datetime.now(UTC))
 
     async def revoke_everywhere(self, account_id: str, *, by: Principal) -> list[str]:
         """Every case grant an account holds, removed and each recorded as a revoke: a dashboard
@@ -727,12 +661,39 @@ class InvestigationStore:
         async with self._pool.acquire() as conn:
             found = await conn.fetchval(
                 "SELECT count(*) FROM investigation_grants g JOIN investigations i "
-                "ON i.id = g.investigation_id AND i.removed_at IS NULL "
-                "WHERE g.account_id = $1 AND i.owning_unit = ANY($2::text[])",
+                f"ON i.id = g.investigation_id AND i.removed_at IS NULL WHERE {_OWN_IN_UNITS}",
                 account_id,
                 list(units),
             )
         return int(found or 0)
+
+    async def authorless_if_left(
+        self,
+        account_id: str,
+        units: Sequence[str],
+        answers: Callable[[str, str | None], bool],
+    ) -> int:
+        """0.7.7 W12: how many live cases of `units` a move out of them leaves with no Author: those
+        of the grants `revoke_in_units` deletes (`_OWN_IN_UNITS`, the one predicate both read) that
+        are Author grants, on a case no other Author grant still answers for. `answers` is the
+        disable plan's own (`admin_people.answering`, asked per case with its unit): a disabled
+        Author, or a team with no enabled member of the case's unit but the person, answers for
+        nothing, so the move preview and the plan count a case the same way (`still_answered`;
+        INT 040, W12c point 2). A count, never which (rule 7)."""
+        if not units:
+            return 0
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT i.owning_unit, ARRAY(SELECT o.account_id FROM investigation_grants o "
+                "WHERE o.investigation_id = g.investigation_id AND o.level = 'author' "
+                "AND o.account_id <> g.account_id) AS others "
+                "FROM investigation_grants g JOIN investigations i "
+                f"ON i.id = g.investigation_id AND i.removed_at IS NULL WHERE {_OWN_IN_UNITS} "
+                "AND g.level = 'author'",
+                account_id,
+                list(units),
+            )
+        return sum(1 for r in rows if not still_answered(r["others"], r["owning_unit"], answers))
 
     async def revoke_in_units(
         self, account_id: str, units: Sequence[str], *, by: Principal
@@ -747,8 +708,8 @@ class InvestigationStore:
                 str(row["investigation_id"])
                 for row in await conn.fetch(
                     "DELETE FROM investigation_grants g USING investigations i "
-                    "WHERE i.id = g.investigation_id AND g.account_id = $1 "
-                    "AND i.owning_unit = ANY($2::text[]) RETURNING g.investigation_id",
+                    f"WHERE i.id = g.investigation_id AND {_OWN_IN_UNITS} "
+                    "RETURNING g.investigation_id",
                     account_id,
                     list(units),
                 )

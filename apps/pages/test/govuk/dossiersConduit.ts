@@ -25,6 +25,9 @@ import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { withParts } from "@ospreyflow/glass-shared";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
+
 export const CASE = "c-fenwick";
 export const SCHEME = ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"] as const;
 export const BANDS = ["remote chance", "highly unlikely", "unlikely", "realistic possibility", "likely", "highly likely", "almost certain"];
@@ -38,18 +41,18 @@ export interface Person {
 }
 
 export const PEOPLE: Record<string, Person> = {
-  priya: { id: "acct-priya", name: "Priya Shah", level: "author", rights: ["investigate", "record_assessment", "work_cases", "read_reports"], clearance: "SECRET" },
-  alex: { id: "acct-alex", name: "Alex Morgan", level: "editor", rights: ["investigate", "record_assessment", "read_reports"], clearance: "OFFICIAL" },
-  olu: { id: "acct-olu", name: "Olu Adeyemi", level: "viewer", rights: ["investigate"], clearance: "OFFICIAL" },
+  priya: { id: "acct-priya", name: "Priya Shah", level: "author", rights: [...INVESTIGATE_PARTS, "record_assessment", "work_cases", "read_reports"], clearance: "SECRET" },
+  alex: { id: "acct-alex", name: "Alex Morgan", level: "editor", rights: [...INVESTIGATE_PARTS, "record_assessment", "read_reports"], clearance: "OFFICIAL" },
+  olu: { id: "acct-olu", name: "Olu Adeyemi", level: "viewer", rights: [...INVESTIGATE_PARTS], clearance: "OFFICIAL" },
   reports: { id: "acct-rv", name: "Rae Viewer", level: "viewer", rights: ["read_cases", "read_reports"], clearance: "OFFICIAL" },
   // Review S1 (R124): a Viewer of the case who holds the right to record assessments: the route refuses them a change by level.
-  vic: { id: "acct-vic", name: "Vic Viewer", level: "viewer", rights: ["investigate", "record_assessment", "read_reports"], clearance: "OFFICIAL" },
+  vic: { id: "acct-vic", name: "Vic Viewer", level: "viewer", rights: [...INVESTIGATE_PARTS, "record_assessment", "read_reports"], clearance: "OFFICIAL" },
   // The F2/C4 re-clearing's N4: an Editor of the case who holds the right to record assessments but not investigate, so may change no draft
   // they cannot read; Published offers them no Edit the draft.
   edna: { id: "acct-edna", name: "Edna Editor", level: "editor", rights: ["record_assessment", "read_reports"], clearance: "OFFICIAL" },
   // The F2/C4 third review's S2: an Author holding the right to work on cases but not investigate (only a custom role could give this).
   wren: { id: "acct-wren", name: "Wren Worker", level: "author", rights: ["work_cases", "read_reports"], clearance: "OFFICIAL" },
-  stranger: { id: "acct-x", name: "Sam Stranger", level: undefined, rights: ["investigate", "record_assessment"], clearance: "OFFICIAL" },
+  stranger: { id: "acct-x", name: "Sam Stranger", level: undefined, rights: [...INVESTIGATE_PARTS, "record_assessment"], clearance: "OFFICIAL" },
   demo: { id: "acct-demo", name: "Demo Analyst", level: undefined, rights: [], clearance: "OFFICIAL" },
 };
 
@@ -76,6 +79,10 @@ export interface Result {
   rests: string[];
   saved_by: string;
   saved_at: string;
+  /** What the real read sends of how it was asked and what was found (`SavedResultView.inputs`, `.found`); a connections result by default. */
+  kind?: "connections" | "query" | "trend";
+  inputs?: Record<string, unknown>;
+  found?: Record<string, unknown>;
 }
 
 export interface Entry {
@@ -136,6 +143,9 @@ export interface World {
   members: string[];
   /** The case's saved results (FS3). */
   results: Result[];
+  /** Item 0.28: the items an undone load took back. A reader who could have read one is shown its entries' place marked, as
+   * `DossierService` does (`withdrawn`, the words alone); a reader who could not is answered as before. */
+  withdrawn?: string[];
 }
 
 /** Review M1 (rule 15): each version's change in the real service's words. `words.json` is held to
@@ -197,7 +207,24 @@ export function dossiersWorld(): World {
     members: ["n-vance", "n-handset", "n-phone", "n-fairlop"],
     results: [
       { id: "r-route", title: "How are these connected? Vance, Ryan to Fairlop, Dominic", summary: "2 steps: through Seized handset",
-        rests: ["n-vance", "n-handset", "n-fairlop"], saved_by: PEOPLE.priya!.id, saved_at: T(3) },
+        rests: ["n-vance", "n-handset", "n-fairlop"], saved_by: PEOPLE.priya!.id, saved_at: T(3),
+        // As `save_connections` keeps them: the request (`ConnectionsRequest`) and the answer (`Connections`, without `more`).
+        inputs: { source: "n-vance", target: "n-fairlop", degree: null, edge_types: null },
+        found: {
+          degree: 2, searched_to: 6,
+          paths: [{
+            length: 2,
+            nodes: [
+              { id: "n-vance", type: "Person", properties: { name: "Vance, Ryan" } },
+              { id: "n-handset", type: "Device", properties: { name: "Seized handset" } },
+              { id: "n-fairlop", type: "Person", properties: { name: "Fairlop, Dominic" } },
+            ],
+            edges: [
+              { id: "x-1", type: "USED", source: "n-vance", target: "n-handset", properties: {} },
+              { id: "x-2", type: "SEEN_WITH", source: "n-handset", target: "n-fairlop", properties: {} },
+            ],
+          }],
+        } },
       { id: "r-source", title: "Drops named by Source 41", summary: "1 items and 0 links matched", rests: ["n-source"],
         saved_by: PEOPLE.priya!.id, saved_at: T(4) },
     ],
@@ -256,12 +283,14 @@ function readable(world: World, who: Person, dossier: Dossier, through = Infinit
 const resultMarking = (r: Result): string =>
   r.rests.map((id) => ITEMS.find((i) => i.id === id)!.marking).reduce((top, m) => (RANK(m) > RANK(top) ? m : top), "OFFICIAL");
 const resultView = (r: Result): Record<string, unknown> => ({
-  id: r.id, kind: "connections", title: r.title, summary: r.summary, marking: resultMarking(r), inputs: {}, found: {},
+  id: r.id, kind: r.kind ?? "connections", title: r.title, summary: r.summary, marking: resultMarking(r), inputs: r.inputs ?? {}, found: r.found ?? {},
   saved_by: r.saved_by, saved_by_name: nameOf(r.saved_by), saved_at: r.saved_at,
 });
 const NO_RESULT = { error: "result_not_found", detail: "That saved result is not in this case." };
 
 const NOT_IN_CASE = { error: "dossier_not_found", detail: "That dossier is not in this case." };
+/** `DossierService.WITHDRAWN_ENTRY_WORDS` (item 0.28). */
+const WITHDRAWN_ENTRY = "An item that was here has been withdrawn.";
 
 export async function dossiersConduit(readers: { token: string; key: string }[], given?: World): Promise<DossiersConduit> {
   const world = given ?? dossiersWorld();
@@ -274,7 +303,16 @@ export async function dossiersConduit(readers: { token: string; key: string }[],
     const d = world.dossiers.find((x) => x.id === id);
     return d !== undefined && readable(world, who, d) ? d : undefined;
   };
+  const gone = new Set(world.withdrawn ?? []);
+  const marked = (e: Entry): Record<string, unknown> => ({
+    id: e.id, kind: e.kind, side: e.side, ref: "", comment: e.comment, title: WITHDRAWN_ENTRY, detail: "", marking: "",
+    version: null, latest_version: null, sources: [], withdrawn: true,
+  });
   const entryView = (who: Person, e: Entry, frozen = false): Record<string, unknown> | undefined => {
+    if (e.kind === "item" && gone.has(e.ref)) return marked(e);
+    if (e.kind === "answer" && (e.answer?.rests ?? []).some((id) => gone.has(id))) {
+      return (e.answer?.rests ?? []).every((id) => sees(who, ITEMS.find((i) => i.id === id)!)) ? marked(e) : undefined;
+    }
     if (e.kind === "item") {
       const item = ITEMS.find((i) => i.id === e.ref)!;
       return { id: e.id, kind: "item", side: e.side, ref: e.ref, comment: e.comment, title: item.name, detail: item.type, marking: item.marking, version: null, latest_version: null };
@@ -355,7 +393,7 @@ export async function dossiersConduit(readers: { token: string; key: string }[],
       const who = PEOPLE[key]!;
       const path = decodeURIComponent(url.pathname);
 
-      if (path === "/v1/me/rights" && method === "GET") return send(200, { rights: who.rights });
+      if (path === "/v1/me/rights" && method === "GET") return send(200, { rights: withParts(who.rights) });
       if (path === "/v1/handling-scheme" && method === "GET")
         return send(200, { name: "synthetic-scheme", classification: [...SCHEME], handling_codes: { P: {} }, action_codes: {}, sanitisation_codes: {} });
       if (path === "/v1/yardstick" && method === "GET") return send(200, { name: "PHIA probabilistic yardstick", bands: BANDS.map((label, i) => ({ label, lower: i / 10, upper: i / 10 + 0.05 })) });
@@ -367,41 +405,45 @@ export async function dossiersConduit(readers: { token: string; key: string }[],
 
       // The router: what is modelled, and the right each needs.
       const routes: [RegExp, string, string, "viewer" | "editor" | "author"][] = [
-        [/^$/, "GET", "investigate", "viewer"],
-        [/^\/purpose$/, "GET", "investigate", "viewer"],
+        [/^$/, "GET", "", "viewer"],
+        [/^\/purpose$/, "GET", "work_brief", "viewer"],
         [/^\/purpose\/questions\/[^/]+\/status$/, "PUT", "work_cases", "author"],
-        [/^\/working-set\/members$/, "GET", "investigate", "viewer"],
-        [/^\/dossiers$/, "GET", "investigate", "viewer"],
+        [/^\/working-set\/members$/, "GET", "work_graph", "viewer"],
+        [/^\/dossiers$/, "GET", "work_dossiers", "viewer"],
         [/^\/dossiers$/, "POST", "record_assessment", "editor"],
-        [/^\/dossiers\/[^/]+$/, "GET", "investigate", "viewer"],
-        [/^\/dossiers\/[^/]+\/versions$/, "GET", "investigate", "viewer"],
-        [/^\/dossiers\/[^/]+\/compare$/, "GET", "investigate", "viewer"],
+        [/^\/dossiers\/[^/]+$/, "GET", "work_dossiers", "viewer"],
+        [/^\/dossiers\/[^/]+\/versions$/, "GET", "work_dossiers", "viewer"],
+        [/^\/dossiers\/[^/]+\/compare$/, "GET", "work_dossiers", "viewer"],
         [/^\/dossiers\/[^/]+\/(items|citations|gaps|close|restore|results|publish|reopen)$/, "POST", "record_assessment", "editor"],
-        [/^\/results$/, "GET", "investigate", "viewer"],
-        [/^\/case-history$/, "GET", "investigate", "viewer"],
+        [/^\/results$/, "GET", "work_graph", "viewer"],
+        [/^\/case-history$/, "GET", "work_graph", "viewer"],
         // The named-step history (`app.py`'s `get_investigation_history` and `restore_history_step`): read at the Viewer level, restored at the Editor's.
-        [/^\/history$/, "GET", "investigate", "viewer"],
-        [/^\/history\/[^/]+$/, "POST", "investigate", "editor"],
-        [/^\/results\/[^/]+$/, "GET", "investigate", "viewer"],
+        [/^\/history$/, "GET", "work_graph", "viewer"],
+        [/^\/history\/[^/]+$/, "POST", "work_graph", "editor"],
+        [/^\/results\/[^/]+$/, "GET", "work_graph", "viewer"],
         [/^\/published\/dossiers$/, "GET", "read_reports", "viewer"],
         [/^\/published\/dossiers\/[^/]+$/, "GET", "read_reports", "viewer"],
         [/^\/dossiers\/[^/]+\/publications\/\d+\/withdraw$/, "POST", "record_assessment", "editor"],
         [/^\/dossiers\/[^/]+\/(conclusion|question)$/, "PUT", "record_assessment", "editor"],
         [/^\/dossiers\/[^/]+\/entries\/[^/]+\/version$/, "PUT", "record_assessment", "editor"],
+        [/^\/dossiers\/[^/]+\/entries\/[^/]+\/comment$/, "PUT", "record_assessment", "editor"],
         [/^\/dossiers\/[^/]+\/entries\/[^/]+$/, "DELETE", "record_assessment", "editor"],
         [/^\/dossiers\/[^/]+\/gaps\/[^/]+$/, "DELETE", "record_assessment", "editor"],
       ];
       const route = routes.find(([re, verb]) => re.test(rest) && verb === method);
       if (route === undefined) return send(500, { detail: `not modelled: ${method} ${path}` });
       const [re, , right, needs] = route;
-      // The case's own read takes `investigate` or `read_cases` (require_case_read); the purpose asks
-      // `investigate` since FS5's recheck (72c563132), as the dossiers do.
+      // The case's own read (`get_investigation`) asks no right, only the case's level (`InvestigationViewerDep`): adviser 029, since
+      // `rights_for` no longer says `investigate` of anyone, the fixture asks what the route asks and no word it does not.
       const caseRead = re.source === "^$";
-      const held = who.rights.includes(right) || (caseRead && who.rights.includes("read_cases"));
+      // S1 (0.7.7): each route asks its part of `investigate` (015), and a holder of the whole holds every part (`withParts`).
+      const rights = withParts(who.rights);
+      const held = caseRead || rights.includes(right);
       if (!held) return send(403, { detail: { error: "right_required", right } });
-      // A write asks `investigate` as well, after `record_assessment` (`app.py`'s `_CHANGE_DOSSIERS`; the F2/C4 second round's review S3).
-      // The purpose's write too (`_CHANGE_PURPOSE`; the third review's S2).
-      if ((right === "record_assessment" || right === "work_cases") && !who.rights.includes("investigate")) return send(403, { detail: { error: "right_required", right: "investigate" } });
+      // A write asks its part as well, after `record_assessment` (`app.py`'s `_CHANGE_DOSSIERS` as `work_dossiers`; the F2/C4 second round's
+      // review S3). The purpose's write too, after `work_cases` (`work_brief`; the third review's S2).
+      const part = right === "record_assessment" ? "work_dossiers" : right === "work_cases" ? "work_brief" : undefined;
+      if (part !== undefined && !rights.includes(part)) return send(403, { detail: { error: "right_required", right: part } });
       if (caseId !== CASE || who.level === undefined) return send(404, { error: "investigation_not_found" });
       const order = ["viewer", "editor", "author"];
       if (order.indexOf(who.level) < order.indexOf(needs)) return send(403, { detail: `This needs ${needs} access to the case.` });
@@ -546,6 +588,14 @@ export async function dossiersConduit(readers: { token: string; key: string }[],
           content: { ...JSON.parse(JSON.stringify(now.content)) as Content, status: "working" }, changes: say("reopened") });
         return send(200, view(who, dossier));
       }
+      // `set_dossier_comment_route`: the body is the route's (a `comment` string, else FastAPI's 422); then, as `DossierService.comment`
+      // orders it, the entry must be one this reader is shown (404 `dossier_entry_not_found`), the dossier open (409), the words clean (422).
+      const commenting = /^\/entries\/([^/]+)\/comment$/.exec(tail);
+      if (commenting !== null) {
+        if (typeof body?.["comment"] !== "string") return send(422, { detail: [{ type: "missing", loc: ["body", "comment"], msg: "Field required" }] });
+        if (!now.content.entries.some((e) => e.id === commenting[1] && entryView(who, e) !== undefined))
+          return send(404, { error: "dossier_entry_not_found", detail: "That is not cited in this dossier." });
+      }
       // Every change from here on: refused when closed, else a new version.
       if (now.content.status !== "working") return send(409, { error: "dossier_closed", detail: "This dossier is closed, so it cannot be changed." });
       const c: Content = JSON.parse(JSON.stringify(now.content)) as Content;
@@ -608,6 +658,15 @@ export async function dossiersConduit(readers: { token: string; key: string }[],
         Object.assign(c, JSON.parse(JSON.stringify(then.content)));
         restored = then.version;
         said = say("restored", { restored: then.version });
+      } else if (commenting !== null) {
+        const words = text(body?.["comment"], "comment", true);
+        if (typeof words !== "string") return send(422, words);
+        const entry = c.entries.find((e) => e.id === commenting[1])!;
+        entry.comment = words;
+        const shown = entryView(who, entry)!;
+        const title = String(shown["title"]);
+        const named = entry.kind === "dossier" ? "the dossier “" + title + "”" : entry.kind === "result" ? "the saved result “" + title + "”" : entry.kind === "answer" ? "the Ask AI answer to “" + title + "”" : title;
+        said = say("commented", { title: named });
       } else {
         const em = /^\/entries\/([^/]+)(\/version)?$/.exec(tail)!;
         const entry = c.entries.find((e) => e.id === em[1] && entryView(who, e) !== undefined);

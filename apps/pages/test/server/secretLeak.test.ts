@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { loadConfig } from "../../server/config.js";
-import { COOKIE_NAME } from "../../server/sessionPolicy.js";
+import { COOKIE_NAME } from "../../areas/shell/server/sessionPolicy.js";
 import { build } from "../support/build.js";
 import { captureOutput } from "../support/capture.js";
 import type { Captured } from "../support/capture.js";

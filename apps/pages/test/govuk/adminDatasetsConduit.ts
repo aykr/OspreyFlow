@@ -245,7 +245,7 @@ export async function datasetsConduit(options: DatasetsConduitOptions): Promise<
         if (dataset.kind === "composite") return refuse(409, "composite_read_only", "Nothing can be merged into a composite: it holds none of its members' data.");
         const authors = (dataset.authors ?? []).map((a) => a.id);
         if (!reader.id || !authors.includes(reader.id)) {
-          return refuse(403, "not_an_author", `Only one of the dataset's Authors may merge a removed case's layer into it, in the Ingest Studio's 4 Runs: an Author of the dataset's case.${authors.length ? "" : " It has no Authors yet: they are named at its first Make live."}`, { right: "investigate" });
+          return refuse(403, "not_an_author", `Only one of the dataset's Authors may merge a removed case's layer into it, in the Ingest Studio's 4 Runs: an Author of the dataset's case.${authors.length ? "" : " It has no Authors yet: they are named at its first Make live."}`, { right: "work_graph" });
         }
       }
       const counts = `${row.items} items and ${row.links} links (${sizeOf(row.size_bytes)})`;

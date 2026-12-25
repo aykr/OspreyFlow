@@ -2,8 +2,6 @@
 // scopes to the dataset only through a case of the person's that loads into it. A refusal comes back
 // in the Conduit's own words.
 import type {
-  Connection,
-  ConnectionInput,
   ConnectorRead,
   DatasetOwnListImportInput,
   DatasetSubscriptions,
@@ -55,18 +53,6 @@ async function call<T>(api: SourcesApi, url: string, what: string, init: Request
   }
   return (await response.json()) as T;
 }
-
-export const listConnections = (api: SourcesApi) =>
-  call<Connection[]>(api, `${api.apiBaseUrl}/v1/ingest/connections`, "Reading the connections");
-
-export const listAdminConnections = (api: SourcesApi) =>
-  call<Connection[]>(api, `${api.apiBaseUrl}/v1/admin/connections`, "Reading the connections");
-
-export const addConnection = (api: SourcesApi, body: ConnectionInput) =>
-  call<Connection>(api, `${api.apiBaseUrl}/v1/admin/connections`, "Naming the connection", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
 
 export const listDatasetFiles = (api: SourcesApi, datasetId: string) =>
   call<IngestSourceListing>(api, `${dataset(api, datasetId)}/source-files`, "Reading the dataset's files");
@@ -120,14 +106,17 @@ export const readConnectorSource = (api: SourcesApi, datasetId: string, sourceId
     method: "POST",
   });
 
-const studioLists = (api: SourcesApi) => `${api.apiBaseUrl}/v1/studio/screening-lists`;
+/** D-371 (0.7.7, D1): the kept screening-list routes. */
+const studioLists = (api: SourcesApi) => `${api.apiBaseUrl}/v1/screening-lists`;
 
-/** The deployment-wide lists, for whoever may load screening lists; `null` for anyone else (403). */
+/** The deployment-wide lists, for whoever may load screening lists; `null` for anyone else (a 403, or the kept read's
+ * answer without `load_data_lists`). */
 export async function listDeploymentLists(api: SourcesApi): Promise<DeploymentList[] | null> {
-  const response = await fetch(studioLists(api), { headers: { Authorization: `Bearer ${api.bearerToken}` } });
+  const response = await fetch(`${studioLists(api)}?kind=named_by_rules`, { headers: { Authorization: `Bearer ${api.bearerToken}` } });
   if (response.status === 403) return null;
   if (!response.ok) throw new Error(`Reading the screening lists failed (${response.status}).`);
-  return (await response.json()) as DeploymentList[];
+  const body = (await response.json()) as { load_data_lists?: DeploymentList[] | null };
+  return body.load_data_lists ?? null;
 }
 
 export const addDeploymentList = (api: SourcesApi, body: DeploymentListInput) =>

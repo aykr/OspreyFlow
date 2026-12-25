@@ -83,7 +83,7 @@ test.describe("the Ask page with scripts", () => {
       await page.getByRole("link", { name: "Back to Home" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find anyone or anything in your cases");
     });
   });
 

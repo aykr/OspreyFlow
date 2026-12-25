@@ -1,9 +1,7 @@
 // The Ownership place's calls (`06_DECISIONS.md` ADR-109 phase C; `03_CONDUIT_MIDDLEWARE.md`
 // §3.8b): find an organisation or account by what it is called, trace who ultimately owns or
 // controls it, and put its structure on the canvas. Shapes are the generated ones.
-import type { KycStatus, Node, OwnershipView } from "../../../schemas/generated";
-import type { CanvasOutcome } from "../alerts/api";
-
+import type { Node } from "../../../schemas/generated";
 export interface OwnershipApi {
   apiBaseUrl: string;
   bearerToken: string;
@@ -43,12 +41,4 @@ export async function findEntities(a: OwnershipApi, query: string): Promise<Node
   return body.nodes;
 }
 
-export const traceOwnership = (a: OwnershipApi, nodeId: string, threshold: number) =>
-  send<OwnershipView>(caseUrl(a, `ownership/${encodeURIComponent(nodeId)}?threshold=${threshold}`), a.bearerToken, "Tracing ownership");
 
-export const ownershipToCanvas = (a: OwnershipApi, nodeId: string) =>
-  send<CanvasOutcome>(caseUrl(a, `ownership/${encodeURIComponent(nodeId)}/canvas`), a.bearerToken, "Showing the structure", { method: "POST" });
-
-/** ADR-109 phase F: the customer's KYC status and baseline risk, computed now (never stored). */
-export const kycStatus = (a: OwnershipApi, nodeId: string) =>
-  send<KycStatus>(caseUrl(a, `kyc/${encodeURIComponent(nodeId)}`), a.bearerToken, "Reading the KYC status");

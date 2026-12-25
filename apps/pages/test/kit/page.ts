@@ -31,7 +31,7 @@ import type { Response } from "supertest";
 import { createApp } from "../../server/app.js";
 import type { AppDeps } from "../../server/app.js";
 import { ALL_PAGES } from "../../server/allPages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
 import { asTheRouteAnswers } from "../support/pagedList.js";

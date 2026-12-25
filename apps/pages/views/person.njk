@@ -1,0 +1,103 @@
+{#- The person page (W2, 0.7.7; `prototype_person_077.html`, "A person"), drawn on the server and complete without a script: the person's
+    name, how many records are probably the same person and how they were grouped; what the records say; the records, each with where it
+    came from, how sure its match is, where it is and its links on (Show on the graph, See why, and, for a holder of submit_data at Editor
+    on a record of another case, Bring into this case: hand-off 018); the line that only records in cases the reader can open are listed or
+    counted; the cases the records are in; and what the records are linked to. No script. The words are `server/views/personWords.ts`'s;
+    no id, type code or provenance word is drawn.
+
+    The Bring form (018) is a plain POST with the anti-forgery token: the sentence that this case's readers will see the copy, said before
+    the button; the person's own sketches; the grade's three parts, drawn by the boards' own `drawField` as a drawn item's grade is. -#}
+{% extends "layout.njk" %}
+{% from "ui/button.njk" import button %}
+{% from "ui/caption.njk" import caption as captionPart %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/inset.njk" import inset %}
+{% from "ui/notification.njk" import notification %}
+{% from "ui/problem.njk" import problem %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/summaryList.njk" import summaryList %}
+{% from "ui/table.njk" import table %}
+{% from "ui/tag.njk" import tag %}
+{% from "ui/warning.njk" import warning %}
+{% from "boards/forms.njk" import drawField %}
+{% block content %}
+{% if view.kind == "person" %}
+{% if banner %}{{ notification({ kind: "success", text: banner }) }}
+{% endif %}<div data-person-page>
+{{ captionPart({ text: words.kind }) }}
+<h1>{{ view.name }}</h1>
+<p class="app-person-count" data-person-count>{{ tag({ text: view.count, kind: "info" }) }} {{ view.grouped }}</p>
+{% if view.limited %}{{ inset({ text: view.limited }) }}
+{% endif %}<div class="app-person-grid"><div class="app-person-main">
+<section data-person-facts>
+<h2>{{ words.facts }}</h2>
+{% if view.facts.length %}{% set facts = [] %}{% for fact in view.facts %}{% set facts = (facts.push({ key: fact.name, value: fact.value + " (" + fact.saidBy + ")" }), facts) %}{% endfor %}
+{{ summaryList({ rows: facts }) }}
+{% else %}<p class="app-text">{{ words.noFacts }}</p>
+{% endif %}</section>
+<section>
+<h2 id="person-records">{{ words.records }}</h2>
+{% set rows = [] %}{% for row in view.rows %}
+{% set sureCell %}{% if row.anchor %}{{ row.sure }}{% elif row.sure %}{{ tag({ text: row.sure, kind: "info" }) }}{% endif %}{% endset %}
+{% set actionCell %}{% for action in row.actions %}<a href="{{ action.href }}" aria-label="{{ action.label }}">{{ action.text }}</a>{% if not loop.last %} {% endif %}{% endfor %}{% if row.brought %}{{ tag({ text: bringWords.broughtTag, kind: "good" }) }}{% endif %}{% endset %}
+{% set rows = (rows.push([{ text: row.name }, { text: row.from }, { html: sureCell }, { text: row.where }, { html: actionCell }]), rows) %}
+{% endfor %}
+{% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
+<div data-person-records>{{ table({ head: head, rows: rows, caption: words.records, captionHidden: true, firstCellIsHeader: true, label: words.records }) }}</div>
+<p class="app-person-only-open">{{ words.onlyOpen }}</p>
+</section>
+</div>
+<div class="app-person-side">
+<section data-person-cases>
+<h2>{{ words.cases }}</h2>
+<ul>
+{% for c in view.cases %}<li><a href="{{ c.href }}">{{ c.name }}</a></li>
+{% endfor %}</ul>
+</section>
+<section data-person-linked>
+<h2>{{ words.linked }}</h2>
+{% if view.linked.length %}<ul>
+{% for line in view.linked %}<li>{{ line }}</li>
+{% endfor %}</ul>
+{% else %}<p class="app-text">{{ words.noLinks }}</p>
+{% endif %}</section>
+</div></div>
+</div>
+{% elif view.kind == "bring" %}
+{% if view.errors.length %}{{ errorSummary({ errors: view.errors }) }}
+{% endif %}<div data-person-bring>
+<h1>{{ view.title }}</h1>
+<p>{{ view.hint }}</p>
+{% if view.noSketch %}<p>{{ view.noSketch.text }}</p>
+<p><a href="{{ view.noSketch.link.href }}">{{ view.noSketch.link.text }}</a></p>
+{% else %}<form method="post" action="{{ view.action }}" id="bring-form" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="scheme" value="{{ view.scheme }}">
+{{ radios({ name: "board", id: "bring-board", legend: bringWords.boardLegend, items: view.boards, error: view.boardError }) }}
+{{ drawField(view.grades) }}
+{{ warning({ text: bringWords.readersSee }) }}
+{{ button({ text: bringWords.button }) }}
+</form>
+{% endif %}</div>
+<p><a href="{{ view.back }}">{{ bringWords.toPerson }}</a></p>
+{% elif view.kind == "refused" %}
+<h1>{{ bringWords.refusedTitle }}</h1>
+{{ problem({ happened: view.said, todo: view.todo, next: { text: bringWords.toPerson, href: view.back } }) }}
+{% if view.form %}<p><a href="{{ view.form }}">{{ bringWords.toForm }}</a></p>
+{% endif %}{% elif view.kind == "unsure" %}
+<h1>{{ bringWords.unsureTitle }}</h1>
+{{ problem({ happened: view.said, todo: bringWords.unsureNext, next: { text: bringWords.toPerson, href: view.back } }) }}
+{% elif view.kind == "right" %}
+<h1>{{ words.rightTitle }}</h1>
+{{ problem({ happened: view.said, todo: words.rightNext, next: { text: words.toCase, href: caseHref } }) }}
+{% elif view.kind == "ended" %}
+<h1>{{ words.about }}</h1>
+<p role="alert">{{ view.said }}</p>
+{% else %}
+<h1>{{ words.unreadableTitle }}</h1>
+{{ problem({ happened: words.unreadable, todo: words.unreadableNext, next: { text: words.toSearch, href: searchHref } }) }}
+{% endif %}
+{% if view.kind == "person" %}<p><a href="{{ searchHref }}">{{ words.toSearch }}</a></p>
+{% endif %}<p><a href="{{ caseHref }}">{{ words.toCase }}</a></p>
+<p><a href="/">{{ words.back }}</a></p>
+{% endblock %}

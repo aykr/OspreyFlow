@@ -39,7 +39,8 @@ export interface TreeLink {
 /** Whether a reader with `rights` can open the leaf's page (`server/navSections.json`'s checks; the frame answers review, should-fix
  * 2): an Alert rules or Alerts leaf asks the Rules and alerts gate (an opening right and the queue's read), Several items and Hotlists
  * `keep_watches` too, One kind of item `author_rules` too (0.7.6 item 8.27);a Reports leaf its page's own right. `rights` left out: every leaf, as before. */
-const REPORT_RIGHT: Record<string, string> = { canvas: "investigate", figures: "read_reports", trends: "run_analysis", published: "read_reports", feeds: "read_data_feeds", dashboards: "read_reports" };
+// The canvas list asks the case reports' part since S1-P (`rulesAndAlertsNav.ts`), never the retired `investigate` (adviser 029).
+const REPORT_RIGHT: Record<string, string> = { canvas: "write_case_reports", figures: "read_reports", trends: "run_analysis", published: "read_reports", feeds: "read_data_feeds", dashboards: "read_reports" };
 
 export function opensLeaf(id: string, rights?: readonly string[]): boolean {
   if (rights === undefined) return true;

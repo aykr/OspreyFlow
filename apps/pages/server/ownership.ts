@@ -9,8 +9,8 @@
  *
  * One page with the case in its query, GR1a's form: a page's path is a plain path and one page is one row in a tree (`pages.ts`,
  * decision 6). Its two forms are `GET` forms, so a find and a threshold are addresses a reader can reload and keep, and nothing here is
- * a write: *Show the structure on the canvas* (`POST .../ownership/{id}/canvas`, Editor, a write of the working set) is GG2f's, and this
- * page never asks it. Neighbourhood risk is the inspector's (GG3d's).
+ * a write: *Show the structure on the canvas* (a write of the working set at the Editor level) was GG2f's, and this
+ * page never asked it; its route left in 0.7.7. Neighbourhood risk is the inspector's (GG3d's).
  *
  * It reads through the same door a script's call takes (`conduit.ts`), as the person, with their bearer and nothing of the browser's.
  * The Conduit authorises every read (rules 3 and 4): the trace is walked as the reader reads the graph, so a party they may not see is
@@ -46,9 +46,9 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
 import { ask, notFound, plain } from "./cases.js";
-import { conduitFor, v1 } from "./conduit.js";
+import { v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -153,16 +153,18 @@ async function ownershipGet(req: Request, res: Response): Promise<void> {
   }
 
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return unreadable(503);
-  let conduit: Conduit;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return unreadable(503);
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: ownership: the person's access could not be prepared (502)");
     return unreadable();
   }
+  // Signed in and a Conduit set: checked above, with nothing awaited since.
+  if (conduit === undefined) return unreadable(503);
 
   if (node !== undefined && threshold !== undefined && "value" in threshold) {
     return drawEntity(res, conduit, caseId, node, type as EntityType, threshold.value, { unreadable, ended });

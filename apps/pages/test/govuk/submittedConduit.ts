@@ -5,7 +5,7 @@
  *
  *  - every route: no bearer, or one no reader holds, is a 401;
  *  - the case's read and its list: a case the reader holds no level on is the 404 `investigation_not_found`, as the gate answers;
- *  - the list: `investigate` asked (a 403 `right_required` naming it), and only the rows the reader may read (rule 3: a row marked above
+ *  - the list: `work_graph` asked (a 403 `right_required` naming it), and only the rows the reader may read (rule 3: a row marked above
  *    their clearance is not sent, as the store's query and the graph read leave it out);
  *  - *Verify* (`POST …/submissions/{item}/verify`): `verify_submitted` first (403 `right_required`), then the Editor level (the case's
  *    gate: 403 for a Viewer), then the item as the reader may read it (404 `submission_not_found`, word for word for a missing one and a
@@ -17,6 +17,7 @@
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { withParts } from "@ospreyflow/glass-shared";
 
 export interface SubmittedReader {
   token: string;
@@ -49,6 +50,9 @@ export interface SubmittedRow {
   merged_by_name?: string | null;
   merged_at?: string | null;
   content: string;
+  /** ET-S (0.7.7): a type proposal's row alone, as `SubmissionView` sends them: an entity type's class, and why it was proposed. */
+  new_type_class?: string | null;
+  new_type_reason?: string | null;
   /** For the fixture alone: the row's marking (0 or 1); never sent. */
   marking?: number;
 }
@@ -124,7 +128,7 @@ export async function submittedConduit(options: SubmittedConduitOptions): Promis
     const held = (id: string): SubmittedCase | undefined =>
       options.cases.find((c) => c.id === id && c.owning_unit === reader.unit && reader.levels[c.id] !== undefined);
     if (path === "/v1/me" && method === "GET") return send(200, { id: reader.account, org_unit: reader.unit, clearance: "OFFICIAL", roles: [] });
-    if (path === "/v1/me/rights" && method === "GET") return send(200, { rights: [...reader.rights].sort() });
+    if (path === "/v1/me/rights" && method === "GET") return send(200, { rights: withParts(reader.rights) });
     if (path === "/v1/investigations" && method === "GET") {
       return send(200, options.cases.filter((c) => held(c.id) !== undefined).map((c) => ({
         id: c.id, name: c.name, level: reader.levels[c.id], created_at: "2026-11-02T09:00:00Z", created_by: "acct-maker", created_by_name: null,
@@ -140,7 +144,7 @@ export async function submittedConduit(options: SubmittedConduitOptions): Promis
     const list = /^\/v1\/investigations\/([^/]+)\/submissions$/.exec(path);
     if (list && method === "GET") {
       if (options.no_answer === "list") return void req.socket.destroy();
-      if (!reader.rights.includes("investigate")) return send(right("investigate").status, right("investigate").body);
+      if (!withParts(reader.rights).includes("work_graph")) return send(right("work_graph").status, right("work_graph").body);
       const found = held(list[1] as string);
       if (!found) return send(404, { detail: { error: "investigation_not_found" } });
       if (options.list_answer) return send(options.list_answer.status, options.list_answer.body);
@@ -149,9 +153,9 @@ export async function submittedConduit(options: SubmittedConduitOptions): Promis
     const verify = /^\/v1\/investigations\/([^/]+)\/submissions\/([^/]+)\/verify$/.exec(path);
     if (verify && method === "POST") {
       if (options.no_answer === "verify") return void req.socket.destroy();
-      // `_VERIFIES`, in its order: verify_submitted, then investigate, each `require_right`'s 403 before the case is looked for.
+      // `_VERIFIES`, in its order: verify_submitted, then `work_graph` (S1: the part it asks), each `require_right`'s 403 before the case is looked for.
       if (!reader.rights.includes("verify_submitted")) return send(right("verify_submitted").status, right("verify_submitted").body);
-      if (!reader.rights.includes("investigate")) return send(right("investigate").status, right("investigate").body);
+      if (!withParts(reader.rights).includes("work_graph")) return send(right("work_graph").status, right("work_graph").body);
       const found = held(verify[1] as string);
       if (!found) return send(404, { detail: { error: "investigation_not_found" } });
       // `_authorize`'s Editor gate: a 403 whose detail is the InsufficientAccessError's words, a string with no code.

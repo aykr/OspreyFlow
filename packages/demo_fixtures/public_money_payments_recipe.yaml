@@ -1,0 +1,45 @@
+# Public money: each grant paid, from the council's account to the applicant's: a temporal TRANSACTED link
+# between two FIBO Accounts, each row an event on the timeline (as ledger_transactions_recipe.yaml).
+id: public-money-payments
+version: 1
+label: "Public money: grant payments"
+connector:
+  profile: public-money-generic
+ontology_version: 18
+pack_versions: {fibo: 1}
+
+defaults:
+  legal_basis: Synthetic demonstration data
+  provenance: {state: asserted}
+  handling: {classification: OFFICIAL, handling_code: P, originator: fennmere-counter-fraud, owning_unit: public-money}
+
+
+row_template:
+  entities:
+    - ref: payer
+      pole_class: object
+      type: Account
+      match_on: account_number
+      on_match: reference
+      properties:
+        account_number: {field: payer_account}
+    - ref: payee
+      pole_class: object
+      type: Account
+      match_on: account_number
+      on_match: reference
+      properties:
+        account_number: {field: payee_account}
+  edges:
+    - type: TRANSACTED
+      from: payer
+      to: payee
+      temporal:
+        at: {field: paid_on, transform: datetime}
+      properties:
+        amount: {field: amount}
+        transaction_type: {literal: PAYMENT}
+
+unmapped_fields:
+  - {field: payment_ref, action: ignore, note: "the payment's reference"}
+  - {field: application_ref, action: ignore, note: "the application it paid"}

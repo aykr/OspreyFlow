@@ -20,7 +20,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { loadConfig } from "../../server/config.js";
-import { SESSION_KEY_PREFIX } from "../../server/sessionStore.js";
+import { SESSION_KEY_PREFIX } from "../../areas/shell/server/sessionStore.js";
 import {
   AT_CLIENT_ID,
   AT_ORIGIN,
@@ -484,8 +484,8 @@ describe("settings", () => {
     if (said !== "(accepted)") expect(said).toContain("OSPREY_PAGES_OIDC_ALGORITHMS");
   });
 
+  // OSPREY_PAGES_OIDC_SCOPE is read under oidc sign-in too since PL7e (adviser 025), with its own checks: entraSignIn.test.ts.
   it.each([
-    "OSPREY_PAGES_OIDC_SCOPE",
     "OSPREY_PAGES_OIDC_CLIENT_CLAIM",
     "OSPREY_PAGES_OIDC_USER_ID_CLAIM",
     "OSPREY_PAGES_OIDC_DISPLAY_NAME_CLAIM",

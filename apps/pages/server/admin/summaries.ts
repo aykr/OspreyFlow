@@ -39,7 +39,8 @@ const LINES: Record<string, { path: string[]; query?: Record<string, string | nu
       return plural(b.length, "case") + (none > 0 ? ` · ${none} ${none === 1 ? "has" : "have"} no Author` : "");
     },
   }],
-  connections: [{ path: ["admin", "connections"], line: (b) => (isList(b) ? plural(b.length, "connection") : undefined) }],
+  // P3 (0.7.7): the one connections read, in the administrator's view (`connections.ts`'s `ADMINISTER_VIEW`).
+  connections: [{ path: ["ingest", "connections"], query: { view: "administer" }, line: (b) => (isList(b) ? plural(b.length, "connection") : undefined) }],
   models: [{ path: ["admin", "models"], line: (b) => (isObj(b) && isList(b["engines"]) ? plural(b["engines"].length, "engine") : undefined) }],
   maps: [
     { path: ["admin", "maps"], line: (b) => (isObj(b) && isList(b["providers"]) ? plural(b["providers"].length, "base map") : undefined) },
@@ -55,7 +56,6 @@ const LINES: Record<string, { path: string[]; query?: Record<string, string | nu
     },
   }],
   menu: [{ path: ["admin", "menu"], line: (b) => (isObj(b) && isList(b["order"]) ? plural(b["order"].length, "place") + " in the menu" : undefined) }],
-  dashboards: [{ path: ["admin", "dashboards"], line: (b) => (isList(b) ? (b.length === 0 ? "None yet" : plural(b.length, "dashboard")) : undefined) }],
   themes: [{ path: ["appearance"], line: (b) => (isObj(b) && typeof b["service_name"] === "string" ? `${b["service_name"]}${typeof b["phase"] === "string" && b["phase"] !== "" ? ` · ${b["phase"]}` : ""}` : undefined) }],
   system: [{
     path: ["admin", "system"],

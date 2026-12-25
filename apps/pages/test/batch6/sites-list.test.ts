@@ -83,12 +83,12 @@ describe("a case's list of site plans (slice S1, to A11's answer)", () => {
     expect(mainText(page.html)).toContain(SITE_LIST_WORDS.failed);
   }, 30_000);
 
-  it("SL5: without the right to investigate, the list names the right and says to ask an administrator", async () => {
+  it("SL5: without work_graph (S1: the part the reads ask), the list names the right and says to ask an administrator", async () => {
     const page = await openPage(LIST, { recording: "sites-list-no-investigate" });
     expect(page.status).toBe(403);
     await checkPage(page);
-    expect(mainText(page.html)).toContain("“Investigate”");
+    expect(mainText(page.html)).toContain("“Work graph”");
     expect(mainText(page.html)).not.toMatch(/page not found/i);
-    expect(announced(page.html)).toContain("“Investigate”");
+    expect(announced(page.html)).toContain("“Work graph”");
   }, 30_000);
 });

@@ -5,33 +5,6 @@ import type { NeedsYou } from "../../../../schemas/generated";
 
 export type { NeedsYou };
 
-export async function readNeedsYou(
-  apiBaseUrl: string,
-  bearerToken: string,
-  fetcher: typeof fetch = fetch,
-): Promise<NeedsYou> {
-  const response = await fetcher(`${apiBaseUrl}/v1/me/needs-you`, {
-    headers: { Authorization: `Bearer ${bearerToken}` },
-  });
-  if (!response.ok) throw new Error(`needs-you ${response.status}`);
-  const body = (await response.json()) as Partial<NeedsYou> | null;
-  // An answer not of this shape is said as a failed read, never shown as nothing waiting.
-  if (
-    !body ||
-    !Array.isArray(body.promotions_overdue) ||
-    !Array.isArray(body.proposals) ||
-    (body.schedule_notices !== undefined && !Array.isArray(body.schedule_notices)) ||
-    (body.schedule_notices_total !== undefined && typeof body.schedule_notices_total !== "number")
-  ) {
-    throw new Error("needs-you: the answer was not the reader's Needs you");
-  }
-  // A Conduit from before ADR-110 Amendment 19 serves no notices: none, not a failed read.
-  return {
-    ...body,
-    schedule_notices: body.schedule_notices ?? [],
-    schedule_notices_total: body.schedule_notices_total ?? body.schedule_notices?.length ?? 0,
-  } as NeedsYou;
-}
 
 /** How many things wait for the reader: each overdue promotion, each proposed link type they may
  * decide (a dataset they may not read the proposals of is never listed, ADR-143 Amendment 4's

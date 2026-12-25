@@ -49,7 +49,7 @@ import { describeChain, ownerNotes, percent } from "@ospreyflow/glass-shared";
 import { createApp } from "../../server/app.js";
 import { packTemplateFolders } from "../../server/pack.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { CENSUS, OWNERSHIP_WORDS, REQUIRED, findView, kycView, suggestBody, traceView } from "../../server/views/ownershipWords.js";
 import { RIGHT_NEEDED_WORDS } from "../../server/views/rightNeededWords.js";
@@ -65,6 +65,7 @@ import { ROLE_RIGHTS, UNKNOWN_BEARER, ownershipConduit, ownershipWorld, traceKey
 import type { Canned, Json, OwnershipConduit, Route, World } from "./ownershipConduit.js";
 import { closedAddress } from "./pageChecks.js";
 import { withoutCaseBar } from "../support/caseBar.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 // The compiled service is checked against `server/types/glassShared.d.ts`; this holds each declaration the page added to the package's
 // own: each function's own parameter type is assignable to the stub's shape (the stub asks nothing the package's type lacks) and each
@@ -745,15 +746,15 @@ describe("who owns or controls an entity, and its due diligence, on the GOV.UK t
     };
     // Slice C1: the link is one of the case's pages, drawn from the list; to a reader without the right it says which right it needs
     // (REQ-044), with no link; rights that cannot be read say so, with no link.
-    const held = await caseWorld(["investigate", "trace_ownership"]);
+    const held = await caseWorld([...INVESTIGATE_PARTS, "trace_ownership"]);
     const link = focusable(mainOf(held.text)).find((s) => s.href === formOf());
     expect(link?.text).toBe(OWNERSHIP_WORDS.caseLink);
-    const without = await caseWorld(["investigate"]);
+    const without = await caseWorld([...INVESTIGATE_PARTS]);
     expect(focusable(mainOf(without.text)).some((s) => s.href === formOf())).toBe(false);
     expect(mainText(without.text)).toContain(CASE_PARTS_WORDS.needsRight("trace_ownership"));
     expect(mainText(without.text)).not.toContain(CASE_PARTS_WORDS.rightsUnread);
     for (const over of [{ rights_no_answer: true }, { rights_answer: { status: 500, body: { detail: "boom" } } }]) {
-      const unread = await caseWorld(["investigate", "trace_ownership"], over);
+      const unread = await caseWorld([...INVESTIGATE_PARTS, "trace_ownership"], over);
       expect(focusable(mainOf(unread.text)).some((s) => s.href === formOf()), JSON.stringify(over)).toBe(false);
       expect(mainText(unread.text), JSON.stringify(over)).toContain(CASE_PARTS_WORDS.rightsUnread);
     }

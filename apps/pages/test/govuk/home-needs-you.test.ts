@@ -26,11 +26,12 @@ import { NEEDS_YOU_WORDS } from "@ospreyflow/glass-shared";
 import { createApp } from "../../server/app.js";
 import { HOME_WORDS, needsYouView } from "../../server/home.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const NEEDS = {
   promotions_overdue: [{ promotion_id: "prom-1", load_id: "load-1", dataset_id: "ds-1", raised_at: "2026-11-28T09:00:00Z", words: "A promotion of Harbour logs has waited 9 days for review." }],
@@ -67,7 +68,7 @@ async function fixture(token: string, answer: () => { status: number; body: unkn
       return send(said.status, said.body);
     }
     if (path === "/v1/me") return send(200, { id: "sub-ny1", clearance: "OFFICIAL", org_unit: "unit-1", roles: [], receivable_handling_codes: [] });
-    if (path === "/v1/me/rights") return send(200, { rights: ["investigate"] });
+    if (path === "/v1/me/rights") return send(200, { rights: [...INVESTIGATE_PARTS] });
     if (path === "/v1/investigations") return send(200, []);
     send(404, { detail: "Not Found" });
   });

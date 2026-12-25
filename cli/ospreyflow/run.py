@@ -90,6 +90,40 @@ _OUR_SENTENCE = re.compile(
 )
 
 
+#: INS-1 point 6 (the adviser's 030 point 4): a key's name **followed by its value**
+#: (`…_ACCESS_KEY=x`, `"access_key": "x"`, `AWS_ACCESS_KEY_ID: x`, `OSPREY_MODEL_KEY_OPENAI=x`,
+#: `"api_key": "x"`, "access key: x"), none of which names a word `_SECRET` looks for. A line naming
+#: a key with no value after a `:` or `=` ("ok    access-key", "network.access_key asks for a
+#: shared key", "stage 'access-key'") is not hidden: those are the producers' own words.
+_KEY_VALUE = re.compile(
+    r"(?i)(?:access[_ -]?key|api[_ -]?key|_key)(?:[ _-]id)?(?:_[a-z0-9]+)*"
+    r"[\"']?\s*[:=]\s*[\"']?[^\s\"',}]"
+)
+#: A one-time code: `harness.first_admin.one_time_code`'s shape (four groups of four of its
+#: alphabet) anywhere in a line (`harness.keycloak_people` prints "alice: ABCD-…"), or the words
+#: "one-time code:" with anything after them.
+_ONE_TIME_CODE = re.compile(
+    r"\b[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){3}\b|(?i:one-time code\s*:\s*\S)"
+)
+_KEY_HIDDEN = "  [a line holding an access key was hidden]"
+_CODE_HIDDEN = (
+    "  [a line holding a one-time code was hidden: a code is shown once, on the terminal, and "
+    "kept nowhere]"
+)
+
+
+def for_the_record(line: str) -> str:
+    """A line as the install's screen draws it and every file it writes holds it (`install.log`):
+    an access key or a one-time code hidden, whoever printed it. A line naming a secret was hidden
+    already by the runner's `Redactor`; this is the screen's own check on every line, the command's
+    own prints among them."""
+    if _KEY_VALUE.search(line):
+        return _KEY_HIDDEN
+    if _ONE_TIME_CODE.search(line):
+        return _CODE_HIDDEN
+    return line
+
+
 class Runner(Protocol):
     def __call__(
         self, argv: Sequence[str], *, env: Mapping[str, str] | None = None, cwd: Path | None = None
@@ -112,14 +146,25 @@ class StepFailed(Exception):
 
 
 class Redactor:
-    """Hides any line that names a secret, saying where the person can find it instead."""
+    """Hides any line that names a secret, saying where the person can find it instead, and any
+    line holding an access key or a one-time code (INS-1 point 6).
 
-    def __init__(self, env_file: Path | str) -> None:
+    `codes_shown`: the terminal's reading, which `ospreyflow` runs its steps with. D-222 shows each
+    person's one-time code once, on the operator's own terminal, so there a code passes; whatever
+    is kept or drawn (the install's screen, `install.log`) reads the line again through
+    `for_the_record`, which hides it."""
+
+    def __init__(self, env_file: Path | str, *, codes_shown: bool = False) -> None:
         self._notice = (
             f"  [a line naming a secret was hidden — the sign-in details are in {env_file}]"
         )
+        self._codes_shown = codes_shown
 
     def __call__(self, line: str) -> str:
+        if _KEY_VALUE.search(line):
+            return _KEY_HIDDEN
+        if not self._codes_shown and _ONE_TIME_CODE.search(line):
+            return _CODE_HIDDEN
         if (
             not _SECRET.search(_NAMED_ONLY.sub("", line))
             or _OUR_SENTENCE.fullmatch(line)
@@ -129,16 +174,25 @@ class Redactor:
         return self._notice
 
 
+#: The options that name a descriptor the command must inherit: the screen's events, and the
+#: install's own channel for one-time codes (INS-2 part 3), which never pass through its output.
+_DESCRIPTOR_OPTIONS = ("--progress-events", "--code-fd", "--codes-fd")
+
+
 def _descriptors_named(argv: Sequence[str]) -> tuple[int, ...]:
-    """The descriptor `--progress-events FD` names, which the command must inherit (POSIX; the
-    screen passes it nowhere else)."""
+    """The descriptors `_DESCRIPTOR_OPTIONS` name, which the command must inherit (POSIX; they are
+    passed nowhere else)."""
+    if os.name != "posix":
+        return ()
     words = list(argv)
-    if "--progress-events" in words and os.name == "posix":
-        try:
-            return (int(words[words.index("--progress-events") + 1]),)
-        except (IndexError, ValueError):
-            return ()
-    return ()
+    named: list[int] = []
+    for option in _DESCRIPTOR_OPTIONS:
+        if option in words:
+            try:
+                named.append(int(words[words.index(option) + 1]))
+            except (IndexError, ValueError):
+                continue
+    return tuple(named)
 
 
 class SubprocessRunner:

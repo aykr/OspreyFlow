@@ -17,6 +17,37 @@
 /* Admin > API reference: each area's summary is bold and in the body text colour with no underline, as the prototype draws it (the count after
    it in normal weight); the fold's native triangle and GOV.UK's focus box are kept. */
 .app-api-group > summary .govuk-details__summary-text { color: var(--text-primary); text-decoration: none; }
+/* Admin > API register (0.7.7 API-6; the prototype's `.apimapwrap`): the four views as links, the map of squares (one link a route, 15px, the colour
+   a class), the legend, and the panel beside it (shown by `modules/api-register-map.ts`; hidden with no script). */
+.app-api-tabs__list { display: flex; flex-wrap: wrap; list-style: none; margin: 20px 0 16px; padding: 0; border-bottom: 1px solid #b1b4b6; }
+.app-api-tabs__list a { display: inline-block; padding: 10px 14px 8px; margin-right: 4px; }
+.app-api-tabs__list a.app-api-tabs__current { color: var(--text-primary); font-weight: 700; border-bottom: 4px solid #1d70b8; text-decoration: none; }
+.app-api-map { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+.app-api-map:has(.app-api-panel[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.app-api-panel { position: sticky; top: 110px; border: 1px solid #b1b4b6; border-top: 5px solid #1d70b8; padding: 14px; background: #ffffff; color: #0b0c0c; min-height: 150px; }
+.app-api-panel p { margin: 0 0 4px; }
+.app-api-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 8px; }
+.app-api-key span { display: inline-flex; align-items: center; gap: 6px; }
+.app-api-key__swatch { width: 15px; height: 15px; display: inline-block; }
+.app-api-area { font-size: 19px; margin: 16px 0 6px; }
+.app-api-area__count { font-weight: 400; }
+.app-api-blocks { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; }
+.app-api-block { background: #f3f2f1; padding: 7px 9px; max-width: 100%; }
+.app-api-block > p { margin: 0 0 5px; font-size: 14px; color: #0b0c0c; }
+.app-api-block > div { display: flex; flex-wrap: wrap; gap: 3px; max-width: 213px; }
+.app-api-sq { display: block; width: 15px; height: 15px; }
+.app-api-sq--off { opacity: 0.16; }
+.app-api-sq:focus, .app-api-sq--on { outline: 3px solid #0b0c0c; outline-offset: 0; box-shadow: 0 0 0 6px #ffdd00; position: relative; z-index: 1; }
+.app-api-sq--reads { background: #1d70b8; }
+.app-api-sq--adds { background: #00703c; }
+.app-api-sq--changes { background: #f47738; }
+.app-api-sq--removes { background: #942514; }
+.app-api-sq--people { background: #5694ca; }
+.app-api-sq--system { background: #d53880; }
+.app-api-sq--itself { background: #505a5f; }
+.app-api-sq--unknown, .app-api-sq--same { background: #b1b4b6; }
+.app-api-sq--new { background: #4c2c92; }
+@media (max-width: 900px) { .app-api-map { grid-template-columns: minmax(0, 1fr); } .app-api-panel { position: sticky; top: auto; bottom: 0; order: 2; min-height: 0; } }
 /* The timeline dock (the last UX round, 12 December 2026; `timelineDock.css`) in the prototype's own colours: the dates chosen in link blue,
    the rest a pale blue, the span on a pale ground outlined in blue; the dimmed count on GOV.UK's yellow. */
 .timeline-dock .graph-timeline__bar { fill: #1d70b8; }
@@ -70,9 +101,9 @@
 /* C-3360 (the 11 December re-capture; the prototype wins, R263): the pages whose headings the 6 December prototype draws at sizes other than
    the two kinds of page's (`plain.css`: a case's view pages 27/19, every other page 36/24). Each carries its own key on `main` (`data-page`,
    set by its template). The sizes are the prototype's at 1440 (`prototype_0606/inventory.json`), kept to windows of 40.0625em and over so
-   the narrow scale (27 and 18 at 390) is as it was. `heading-pages.spec.ts` measures each. NOT drawn, held for the conductor: the prototype's 17px
-   (the graph's panel titles), 22px (Where to start's and the board's sections) and 30px (Rules and alerts' h1) are not among the sizes the
-   frame's C4 allows (16px or a GOV.UK heading size: `test/kit/frameChecks.ts`), and FX1 fails for each. */
+   the narrow scale (27 and 18 at 390) is as it was. `heading-pages.spec.ts` measures each. NOT drawn, held for the conductor: the prototype's
+   22px (Where to start's and the board's sections) and 30px (Rules and alerts' h1) are not among the sizes the
+   frame's C4 allows (16px or a GOV.UK heading size: `test/kit/frameChecks.ts`), and FX1 fails for each. (The graph's 17px panel titles are drawn since 0.7.7 item 0.11: `plain.css`, and C4 allows 17px for a side panel's title alone.) */
 main[data-page="where-to-start"] :where(h1) { font-size: 1.6875rem; line-height: 1.1111111111; }
 main[data-page="load-data"] :where(h2) { font-size: 1rem; line-height: 1.25; }
 @media (min-width: 40.0625em) {
@@ -245,3 +276,27 @@ main[data-page="welcome-start"] .welcome-start__home .govuk-button { margin: 0; 
 main[data-page="welcome-start"] .welcome-steps { gap: 20px; }
 main[data-page="welcome-start"] .welcome-step { padding: 14px 16px; border: 0; border-top: 5px solid #0b0c0c; background: #f3f2f1; }
 main[data-page="welcome-start"] .welcome-reopen { margin-top: 14px; }
+
+/* The person page (W2; the drawing's `A person`): its cases and links in a column beside the records, each under a blue rule; and a plain
+   paragraph's own space (`app-text`), so a heading is never flush under one (C.1: the statements, the provenance, the person page). */
+.govuk-template .app-person-grid { display: flex; flex-wrap: wrap; gap: 0 var(--sp-40); align-items: flex-start; }
+.govuk-template .app-person-main { flex: 2 1 28rem; min-width: 0; }
+.govuk-template .app-person-side { flex: 1 1 14rem; min-width: 0; }
+.govuk-template .app-person-side section { border-top: 5px solid #1d70b8; padding-top: var(--sp-16); margin-bottom: var(--sp-24); }
+.govuk-template .app-person-side h2 { font-size: 1.1875rem; margin: 0 0 var(--sp-12); }
+.govuk-template .app-person-side ul { margin: 0; padding-left: var(--sp-20); }
+.govuk-template .app-text { margin: 0 0 var(--sp-20); }
+
+/* An alert's own forms (Claim, Release, Give to, Close, Approve …): a button has room above it and the next form's label room below (C.1: p92's
+   buttons sat against their labels). */
+.govuk-template .app-alert-form { margin: 0 0 var(--sp-24); }
+.govuk-template .app-alert-form .btn { margin-top: var(--sp-12); }
+
+/* The live graph's Ranking section while it is folded (its body hidden): its heading says nothing and stood alone at the foot of the Analyse panel
+   (C.1 second run, p26 and x-graph-empty). Kept for a screen reader (the section is labelled by it); the Ranking button unfolds the body and shows it. */
+.govuk-template .live-metrics:has(> #live-metrics-body[hidden]) > h2 { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* C.1b (060): the lede above Your cases' New case and Start a drawing buttons has room beneath it; the Dossiers' Start a dossier button has room
+   before the sentence beside it. */
+.govuk-template .app-no-measure { margin-bottom: var(--sp-20); }
+.govuk-template .app-start-row .app-start-hint { margin-left: var(--sp-12); }

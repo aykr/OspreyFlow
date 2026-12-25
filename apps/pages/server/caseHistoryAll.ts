@@ -16,8 +16,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -122,16 +122,18 @@ async function historyAllGet(req: Request, res: Response): Promise<void> {
   if (!plain(caseId) || extra.length > 0) return notFound(res);
   if (kind !== undefined && !KINDS.some((k) => k === kind)) return notFound(res);
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return draw(res, caseId, 503, { kind: "unreadable" });
-  let conduit: Conduit;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return draw(res, caseId, 503, { kind: "unreadable" });
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: case history: the person's access could not be prepared (502)");
     return draw(res, caseId, 502, { kind: "unreadable" });
   }
+  // Signed in and a Conduit set: checked above, with nothing awaited since.
+  if (conduit === undefined) return draw(res, caseId, 503, { kind: "unreadable" });
   const named = await readOne(res, caseId, conduit, v1("investigations", caseId));
   if (named === undefined) return;
   const name = typeof named === "object" && named !== null ? (named as Record<string, unknown>)["name"] : undefined;

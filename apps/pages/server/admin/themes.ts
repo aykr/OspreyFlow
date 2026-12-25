@@ -31,11 +31,11 @@ import type { Request } from "express";
 import type { AppearanceSource } from "../appearance.js";
 import { ConduitUnreachable, v1 } from "../conduit.js";
 import type { Call, Conduit, Reply } from "../conduit.js";
-import { UploadRefusal, drainBody, readUploadForm } from "../upload.js";
+import { UploadRefusal, drainBody } from "../upload.js";
 import { ADMIN_THEMES_WORDS, LINK_PAIRS, PHASES, logoIsSet, logoRefusalOf, pairsOf, themesRefusalOf, themesView } from "../views/adminThemesWords.js";
 import type { LinkPair, ThemesValues, ThemesView } from "../views/adminThemesWords.js";
 import { refusalWords } from "../views/studioWords.js";
-import { formKind } from "../csrf.js";
+import { formKind, requestContext } from "../door.js";
 import { ask, refused } from "./section.js";
 import type { Access, AdminSection, SectionOutcome } from "./section.js";
 
@@ -266,13 +266,12 @@ async function removeLogo(req: Request, conduit: Conduit, fields: Record<string,
 }
 
 async function uploadLogo(req: Request, conduit: Conduit): Promise<SectionOutcome> {
-  const auth = req.session.auth;
-  if (!auth) return { kind: "not-found" };
+  const door = requestContext(req);
+  if (!door.signedIn) return { kind: "not-found" };
   const stallMs = (req.app.locals["studio"] as { bodyStallMs: number }).bodyStallMs;
   let form;
   try {
-    form = await readUploadForm(req, {
-      auth,
+    form = await door.readUploadForm({
       maxBytes: MAX_LOGO_BYTES,
       maxFiles: 1,
       stallMs,
@@ -339,7 +338,7 @@ export const themes: AdminSection = {
   label: "Themes",
   group: "What people see",
   order: 2,
-  right: "administer_system",
+  right: "manage_appearance",  // S1 (0.7.7): administer_system's part for this section
   get: themesGet,
   post: themesPost,
   upload: true,

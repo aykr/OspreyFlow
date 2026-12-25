@@ -29,7 +29,7 @@ import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { closeAll, openPage } from "./page.js";
-import { trackerFile } from "./trackerFile.js";
+import { legacyPages, trackerFile } from "./trackerFile.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PAGES_DIR = join(HERE, "..", "..");
@@ -37,9 +37,9 @@ const PREVIEW = { phase: "beta" as const, organisation: "Preview organisation", 
 
 afterEach(closeAll);
 
-/** The tracker's page ids, read from its list (`{id: …, …}` one to a line). */
+/** The ids of the v9 comparison's pages (`legacyPages`: the ids these tables have always used, found in the tracker's list by address). */
 function trackerIds(): string[] {
-  return [...readFileSync(trackerFile() as string, "utf8").matchAll(/^\s*- \{id: ([a-z0-9-]+),/gm)].map((m) => m[1] as string);
+  return (legacyPages() as { id: string }[]).map((r) => r.id);
 }
 
 /** The tracker's pages the kit serves from a recording: `[path, recording, status, Ask AI links expected in the row, where the one search
@@ -77,7 +77,7 @@ const TEMPLATES_ONLY = new Set([
   "studio-model", "studio-model-proposals", "studio-sources", "studio-connect", "studio-cloud-storage", "studio-pipelines",
   "studio-screening-lists", "studio-load-rules", "studio-runs", "studio-held-rows", "studio-publish", "studio-publish-export", "studio-releases",
   "studio-review-submitted", "studio-provenance", "case-history", "documents", "submitted", "dossiers", "admin-maps", "admin-models",
-  "admin-dashboards", "admin-markings", "reports-published", "reports-trends", "reports-data-feeds", "graph-empty", "graph-paths",
+  "admin-markings", "reports-published", "reports-trends", "reports-data-feeds", "graph-empty", "graph-paths",
   "graph-patterns", "graph-connections", "person", "map-near", "map-provenance", "canvas-report", "canvas-pipeline", "canvas-dataset-map",
   "canvas-saved-view", "canvas-studio-verify",
   // Admin pages added to the tracker after the frame (API-1, Admin › Audit › Ask): drawn inside the frame, held by FR2.

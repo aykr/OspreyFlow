@@ -33,7 +33,7 @@ import { navGroups } from "../../server/admin/page.js";
 import { SECTIONS } from "../../server/admin/sections.js";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ADMIN_WORDS, REFUSED_WORDS } from "../../server/views/adminWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
@@ -212,8 +212,8 @@ const notFoundProblems = (refused: { status: number; text: string }, unknown: { 
 const PROTOTYPE_GROUPS: [string, [string, string][]][] = [
   ["People and access", [["units", "Organisation and units"], ["people", "People"], ["sign-in-access", "Sign-in and access"], ["roles", "Roles and rights"], ["grading-scheme", "Grading scheme"]]],
   ["Data", [["datasets", "Datasets"], ["cases", "Cases"], ["connections", "Connections"], ["models", "Models"], ["maps", "Maps"], ["demo-packs", "Demo packs"]]],
-  ["What people see", [["menu", "Menu"], ["dashboards", "Dashboards"], ["themes", "Themes"]]],
-  ["Running the service", [["system", "System"], ["operations", "Operations"], ["audit", "Audit"], ["system-map", "System map"], ["api-reference", "API reference"], ["ask-safeguards", "Ask safeguards"], ["approval-rights", "Approval rights"], ["uploads", "Uploads"]]],
+  ["What people see", [["menu", "Menu"], ["themes", "Themes"]]],
+  ["Running the service", [["system", "System"], ["operations", "Operations"], ["audit", "Audit"], ["system-map", "System map"], ["api-reference", "API register"], ["ask-safeguards", "Ask safeguards"], ["approval-rights", "Approval rights"], ["uploads", "Uploads"]]],
 ];
 const COMING_WORDS: Record<string, string> = {
   "approval-rights": "Who may approve each kind of decision, how many people can, and a warning where fewer than two can.",
@@ -222,7 +222,7 @@ const COMING_WORDS: Record<string, string> = {
 const RIGHT_OF: Record<string, string> = {
   units: MANAGE_PEOPLE, people: MANAGE_PEOPLE, "sign-in-access": MANAGE_PEOPLE, roles: MANAGE_PEOPLE, menu: MANAGE_PEOPLE, "grading-scheme": ADMINISTER_SYSTEM, markings: ADMINISTER_SYSTEM,
   datasets: ADMINISTER_SYSTEM, cases: ADMINISTER_SYSTEM, connections: ADMINISTER_SYSTEM, models: "manage_models", maps: "manage_geospatial",
-  "demo-packs": ADMINISTER_SYSTEM, dashboards: "manage_dashboards", themes: ADMINISTER_SYSTEM, system: ADMINISTER_SYSTEM,
+  "demo-packs": ADMINISTER_SYSTEM, themes: ADMINISTER_SYSTEM, system: ADMINISTER_SYSTEM,
   operations: "operate_schedules", audit: "read_audit", "system-map": ADMINISTER_SYSTEM, "api-reference": ADMINISTER_SYSTEM, "ask-safeguards": "watch_ask", "approval-rights": ADMINISTER_SYSTEM, uploads: ADMINISTER_SYSTEM,
 };
 function expectedCards(rights: string[]): Cards {
@@ -305,7 +305,7 @@ describe("the Admin index (the govuk tree)", () => {
     expect(running?.cards.map((c) => [c.label, c.coming])).toEqual([
       ["System", undefined],
       ["System map", undefined],
-      ["API reference", undefined],
+      ["API register", undefined],
       ["Approval rights", "Coming Who may approve each kind of decision, how many people can, and a warning where fewer than two can."],
       ["Uploads", "Coming The largest picture an analyst may add, and the formats accepted."],
     ]);
@@ -542,7 +542,7 @@ describe("the fixture Conduit refuses what the real routes refuse", () => {
  * synthetic: Organisation and units, Cases and Menu. An administrator holding every administration right. */
 function everySection(over: Record<string, { status: number; body?: unknown }> = {}): Recording {
   // Each section's own recording first: a recording answers the first request that matches, and People's also holds Roles' read.
-  const names = ["roles", "datasets", "grading-scheme", "models", "maps", "demo-packs", "dashboards", "themes", "system", "operations", "audit", "connections", "people", "index"];
+  const names = ["roles", "datasets", "grading-scheme", "models", "maps", "demo-packs", "themes", "system", "operations", "audit", "connections", "people", "index"];
   const given = [
     { request: "GET /v1/admin/units", status: 200, body: { units: [{ name: "unit-north", people: 4, datasets: 2, cases: 3 }, { name: "unit-south", people: null, datasets: null, cases: null }], not_on_the_list: [] } },
     { request: "GET /v1/admin/cases", status: 200, body: [
@@ -554,7 +554,7 @@ function everySection(over: Record<string, { status: number; body?: unknown }> =
     { request: "GET /v1/admin/api-reference", status: 200, body: { openapi: "3.1.0", paths: { "/v1/a": { get: { summary: "A", tags: ["A"], "x-osprey-right": null, responses: {} } }, "/v1/b": { post: { summary: "B", tags: ["B"], "x-osprey-right": "manage_people", responses: {} } } } } },
     // 0.7.6 item WM-1: the map shipped with a (synthetic) release.
     { request: "GET /v1/admin/system-map", status: 200, body: { shipped: true, release: "v9.9.1", commit: "abc123def", generated: "2026-12-19T09:00:00Z", build_version: "v9.9.1", previous: null, routes: 2, pages: 1, links: 3, stories: [] } },
-    { request: "GET /v1/me/rights", status: 200, body: { rights: ["administer_system", "manage_people", "manage_dashboards", "operate_schedules", "manage_ontology", "manage_geospatial", "read_audit", "read_export_ledger", "manage_models"] } },
+    { request: "GET /v1/me/rights", status: 200, body: { rights: ["administer_system", "manage_people", "operate_schedules", "manage_geospatial", "read_audit", "read_export_ledger", "manage_models"] } },
   ];
   const answers = [...given, ...names.flatMap((n) => recording(`admin-${n}`).answers)];
   const overridden = answers.map((a) => (over[a.request] ? { ...a, ...over[a.request] } : a));
@@ -586,13 +586,12 @@ describe("the index's cards, each with its one line", () => {
       Maps: "3 base maps · 2 site plans",
       "Demo packs": "1 installed: Supplier orders (synthetic)",
       Menu: "4 places in the menu",
-      Dashboards: "1 dashboard",
       Themes: "Supplier deliveries · beta",
       System: "1 of 3 services healthy",
       Operations: "1 schedule",
       Audit: "120 entries you may read",
       "System map": "Map of release 9.9.1",
-      "API reference": "2 routes in this release",
+      "API register": "2 routes in this release",
       "Approval rights": "Coming Who may approve each kind of decision, how many people can, and a warning where fewer than two can.",
       Uploads: "Coming The largest picture an analyst may add, and the formats accepted.",
     });
@@ -617,11 +616,11 @@ describe("the index's cards, each with its one line", () => {
     const OWN: [string, string][] = [
       ["GET /v1/admin/units", "Organisation and units"], ["GET /v1/admin/people", "People"], ["GET /v1/admin/roles", "Roles and rights"],
       ["GET /v1/grading-scheme", "Grading scheme"], ["GET /v1/admin/datasets", "Datasets"], ["GET /v1/admin/cases", "Cases"],
-      ["GET /v1/admin/connections", "Connections"], ["GET /v1/admin/models", "Models"], ["GET /v1/admin/maps", "Maps"],
+      ["GET /v1/ingest/connections?view=administer", "Connections"], ["GET /v1/admin/models", "Models"], ["GET /v1/admin/maps", "Maps"],
       ["GET /v1/admin/maps/site-plans", "Maps"], ["GET /v1/admin/demo-packs", "Demo packs"], ["GET /v1/admin/menu", "Menu"],
-      ["GET /v1/admin/dashboards", "Dashboards"], ["GET /v1/appearance", "Themes"], ["GET /v1/admin/system", "System"],
+      ["GET /v1/appearance", "Themes"], ["GET /v1/admin/system", "System"],
       ["GET /v1/admin/schedules", "Operations"], ["GET /v1/admin/audit?offset=0&limit=50", "Audit"],
-      ["GET /v1/admin/system-map", "System map"], ["GET /v1/admin/api-reference", "API reference"],
+      ["GET /v1/admin/system-map", "System map"], ["GET /v1/admin/api-reference", "API register"],
     ];
     for (const [request, card] of OWN) {
       // The refused read keeps its answer's own body: only the status says it was refused, so the line must go by the status alone.
@@ -631,4 +630,42 @@ describe("the index's cards, each with its one line", () => {
       expect(Object.values(seen).filter((l) => l !== undefined).length, request).toBeGreaterThan(10);
     }
   }, 120_000);
+});
+
+/**
+ * S1, the rights split, on its condition (adviser 030 row 2): Admin is offered to a holder of any one of administer_system's seven parts,
+ * and shows only the sections that part opens. Not rows of scenario AX yet (seat 1's amendment adds them), so their titles carry no AX id.
+ * Which test fails if it is broken: a part offered no section, or another part's, or the whole's coming sections -> S1-A1; Private rules
+ * not reachable for a holder of its part alone, or drawn twice for a holder of Cases too -> S1-A2; a holder of none offered any -> S1-A3.
+ * Shown red before the change (`manage_private_rules` alone was offered nothing).
+ */
+describe("Admin's sections for a holder of one part of administer_system (S1, adviser 030 row 2)", () => {
+  const SECTIONS_OF: Record<string, string[]> = {
+    manage_appearance: ["Themes"],
+    manage_cases: ["Cases"],
+    manage_connections: ["Connections"],
+    manage_datasets: ["Datasets"],
+    // Markings is served at its address but offered nowhere in this release (D-219 question 1 (b)): Grading scheme is the offer.
+    manage_markings: ["Grading scheme"],
+    manage_private_rules: ["Private rules"],
+    manage_system: ["System", "System map", "API register", "Demo packs"],
+  };
+  const labels = (rights: string[]): string[] => navGroups(rights, undefined).flatMap((g) => g.items.map((i) => i.label));
+
+  for (const [part, sections] of Object.entries(SECTIONS_OF)) {
+    it(`S1-A1: a holder of ${part} alone is offered exactly ${sections.join(", ")}`, () => {
+      expect([...labels([part])].sort()).toEqual([...sections].sort());
+    });
+  }
+
+  it("S1-A2: Private rules is its own page for a holder of its part alone, and reached from Cases by a holder of both, never offered twice", () => {
+    const alone = navGroups(["manage_private_rules"], undefined).flatMap((g) => g.items);
+    expect(alone).toEqual([{ label: "Private rules", href: "/admin?section=cases&private-rules=1", current: false }]);
+    const both = navGroups(["manage_cases", "manage_private_rules"], undefined).flatMap((g) => g.items);
+    expect(both.map((i) => [i.label, i.href])).toEqual([["Cases", "/admin?section=cases"]]);
+  });
+
+  it("S1-A3: a holder of none of Admin's openers is offered no section", () => {
+    expect(labels(["read_reports", "create_case", "work_graph", "edit_pipelines"])).toEqual([]);
+  });
 });

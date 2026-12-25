@@ -24,15 +24,15 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
 import { ask, notFound, plain, refused } from "./cases.js";
-import { conduitFor, v1 } from "./conduit.js";
+import { v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { investigationOf, listingsOf } from "./views/casesWords.js";
 import { caseHref } from "./views/casesWords.js";
-import { rightsOf } from "./views/reportsNav.js";
+import { rightsOf } from "./views/rightsBody.js";
 import { refusalWords } from "./views/studioWords.js";
 import { SUBMITTED_WORDS as W, TAB_STATES, accountOf, rowsOf, submittedHref, tabStateOf, whenOf } from "./views/submittedWords.js";
 import type { SubmittedRow, TabState } from "./views/submittedWords.js";
@@ -55,13 +55,13 @@ function unreadable(res: Response, caseId: string, status = 502): void {
 
 async function conduitAs(req: Request, failed: (status?: number) => void): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     failed(503);
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: submitted data: the person's access could not be prepared (502)");
@@ -119,12 +119,14 @@ function rowView(caseId: string, row: SubmittedRow, read: Read): Record<string, 
   const mine = row.addedBy === read.me;
   return {
     label: row.label,
-    what: W.kindAndType(kind, row.type),
+    // ET-S (0.7.7): a new entity type says the class it sits under ("New type · under Object").
+    what: W.kindAndType(kind, row.kind === "type_proposal" && row.newTypeClass ? W.underClass(row.newTypeClass) : row.type),
     addedBy: W.addedBy(row.addedByName, whenOf(row.addedAt)),
     state: rejected ? W.states.rejected : W.states[row.state],
     // Pattern 4: the tag's colour, a help beside the words (never the only sign): rejected is bad, merged good, verified info, added neutral.
     stateKind: rejected ? "bad" : row.state === "merged" ? "good" : row.state === "verified" ? "info" : "neutral",
     notes: [
+      ...(row.kind === "type_proposal" && row.newTypeReason ? [W.whyNew(row.newTypeReason)] : []),
       ...(row.verifiedByName && row.verifiedComment ? [W.verifiedBy(row.verifiedByName, row.verifiedComment)] : []),
       ...(rejected && row.rejectedByName && row.rejectedReason ? [W.rejectedBy(row.rejectedByName, row.rejectedReason)] : []),
       ...(row.state === "merged" && row.mergedByName ? [W.mergedBy(row.mergedByName)] : []),

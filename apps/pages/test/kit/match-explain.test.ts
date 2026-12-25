@@ -158,6 +158,12 @@ describe("matchExplain's words", () => {
     const old = textOf(draw({ ...SAMPLE, match: { ...(SAMPLE["match"] as object), fields: [] } }));
     expect(old).toContain("The fields it compared were not recorded when it was made.");
     expect(old).toContain("97% likely to be the same person.");
+    // 019 (a′): a link made before its provenance was kept names the fields its vector holds; how each compared is said where its level
+    // says it, "not recorded" otherwise, and no weight.
+    const vector = { ...(SAMPLE["match"] as object), fields: [{ name: "family_name", agreed: "not recorded", weight: null }, { name: "date_of_birth", agreed: "not", weight: null }] };
+    const fromVector = docOf(draw({ ...SAMPLE, match: vector }));
+    const rows = Array.from(fromVector.querySelectorAll("tbody tr")).map((tr) => Array.from(tr.querySelectorAll("th, td")).map((c) => c.textContent?.replace(/\s+/g, " ").trim()));
+    expect(rows).toEqual([["Family name", "Not recorded when it was made", "Not recorded"], ["Date of birth", "Different", "Not recorded"]]);
   });
 
   it("ME6: the view is accessible; each weight is said in words and sign, its bar hidden from a screen reader", async () => {

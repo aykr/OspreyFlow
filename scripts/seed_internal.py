@@ -61,11 +61,13 @@ from harness.realm import (
     DEMO_ANALYST_SUBJECT,
     DEMO_ENGINEER_SUBJECT,
     DEMO_REPORT_VIEWER_SUBJECT,
+    DEMO_SENIOR_ANALYST_SUBJECT,
 )
 from scripts import real_data_acknowledgement
 from scripts.refresh import NothingToRefresh, _deployment_dir, _identity_origin
 
 from schemas.deployment import DEMO_UNIT as SCHEMAS_DEMO_UNIT
+from schemas.deployment import PUBLIC_MONEY_UNIT, PUBLIC_MONEY_UNIT_SHOWN
 
 if TYPE_CHECKING:
     from services.ingest.ceiling import DeploymentCeiling
@@ -128,6 +130,16 @@ class Dataset:
     #: window, for the pack's case: its alert rules, written by the demo admin and deployed by the
     #: demo analyst (`scripts.seed_demo_rules`).
     after_seed: str | None = None
+    #: 0.7.7 (the owner's word of 23 December 2026; the adviser's 012): the demo senior analyst
+    #: writes this pack's rule, and the rule editor asks the case's Author level, so it is the
+    #: case's one Author (R90), in place of the demo admin, where the account exists
+    #: (`_case_grants`). No other pack's case grants it anything.
+    senior_analyst_authors: bool = False
+    #: 046 (the owner's ruling of 24 December 2026): a pack seeded in a unit of its own, not the
+    #: demo analyst's (Public money's, so its senior analyst's clearance reaches no other
+    #: demonstration).
+    #: The unit is put on the organisation's list and named before the seed (`name_demo_unit`).
+    unit: str | None = None
 
     @property
     def needs_checkout(self) -> bool:
@@ -158,6 +170,7 @@ DATASETS: dict[str, Dataset] = {
         case_name="Operation Ledger (synthetic demo)",
         highest_marking="OFFICIAL",
         mid_demo_steps=("--release-week-2", "--release-list-update", "--reset-week-2"),
+        after_seed="scripts.seed_ledger_examples",
     ),
     # Its path spokes' SECRET shortcut, by design (the access-control suite's).
     "fixture-corp": Dataset(
@@ -198,6 +211,18 @@ DATASETS: dict[str, Dataset] = {
         script="scripts.seed_cyber_intrusion",
         case_name="Cyber intrusion (synthetic demo)",
         highest_marking="OFFICIAL",
+        after_seed="scripts.seed_cyber_examples",
+    ),
+    # 0.7.7 DEMO-P (D-391): a council's counter-fraud case. The declarations and the restricted
+    # register
+    # extract are OFFICIAL-SENSITIVE, the recipes' own marking (D-213: a row's cannot raise one).
+    "public-money": Dataset(
+        script="scripts.seed_public_money",
+        case_name="Public money (synthetic demo)",
+        highest_marking="OFFICIAL-SENSITIVE",
+        mid_demo_steps=("--release-next-month", "--reset-next-month"),
+        senior_analyst_authors=True,
+        unit=PUBLIC_MONEY_UNIT,
     ),
     # ADR-138 decision 3: a public dataset the administrator downloaded, placed by
     # `scripts.public_dataset stage` under `public/<id>/`; its case is named from its manifest.
@@ -399,6 +424,16 @@ ADMIN_AUTHOR_NOTE = (
     "{username}, the first administrator, is its Author, in the unit '{unit}' (there are no "
     "demo accounts)."
 )
+#: Seat 1 077 (finding 1): said instead for Public money, which has a unit of its own (046) that
+#: nobody holds on a server without demo accounts. Words only: it gives the unit to nobody, and says
+#: how the first administrator gives it to themselves in Admin (a move, `manage_organisation`, which
+#: they hold from install: `harness.first_admin.FIRST_ADMIN_ROLES`).
+PACK_UNIT_NOTE = (
+    "{username}, the first administrator, is its Author, in Public money's own unit '{shown}' "
+    "({unit}) (there are no demo accounts). Nobody holds that unit yet, and nobody is given it by "
+    "this seed. To see the case's records, give it to yourself in Admin › People: open your own "
+    "page, tick '{shown}' under Also in these units, choose Save access, then Move them."
+)
 
 
 def _sharing(
@@ -445,6 +480,37 @@ def _sharing(
     )
 
 
+def _in_the_packs_unit(spec: Dataset, sharing: Sharing) -> Sharing:
+    """046: a pack with a unit of its own (`Dataset.unit`) is seeded, and its mid-demo steps write,
+    there; every other pack in the unit `_sharing` found. Seat 1 077: where the first administrator
+    is the Author (the only sharing with a note), the note names the pack's unit, not theirs."""
+    if spec.unit is None:
+        return sharing
+    note = sharing.note
+    if note is not None and spec.unit == PUBLIC_MONEY_UNIT:
+        note = PACK_UNIT_NOTE.format(
+            username=FIRST_ADMIN_USERNAME, unit=spec.unit, shown=PUBLIC_MONEY_UNIT_SHOWN
+        )
+    elif note is not None:
+        note = ADMIN_AUTHOR_NOTE.format(username=FIRST_ADMIN_USERNAME, unit=spec.unit)
+    return dataclasses.replace(sharing, unit=spec.unit, note=note)
+
+
+def _case_grants(spec: Dataset, sharing: Sharing, subs: Mapping[str, str]) -> tuple[str, ...]:
+    """The pack's case grants: the sharing's, except where the pack's Author is the demo senior
+    analyst (`senior_analyst_authors`, Public money) and the account exists: then it is the case's
+    one Author (R90) and the demo admin's Author grant is not made (the admin works the case at
+    Editor through its unit and the Analyst role, as every analyst of the unit does). Without the
+    account (a deployment registered before it), the sharing's grants, so the case keeps a person
+    who may write its rules."""
+    senior = subs.get(DEMO_SENIOR_ANALYST_SUBJECT)
+    if not spec.senior_analyst_authors or senior is None:
+        return sharing.grants
+    admin = subs.get(DEMO_ADMIN_SUBJECT)
+    kept = tuple(g for g in sharing.grants if admin is None or g != f"{admin}=author")
+    return (*kept, f"{senior}=author")
+
+
 def _run(argv: Sequence[str]) -> str:
     """Run a command, showing each line of its output as it arrives (a seed takes minutes, and a
     silent one looks hung), and return everything it printed."""
@@ -483,6 +549,22 @@ def _api_running(compose: list[str]) -> bool:
     return "api" in out.split()
 
 
+def _make_senior_analyst(directory: Path) -> None:
+    """044 (the owner's ruling of 24 December 2026): Public money's load makes its senior analyst
+    (`harness.register_sign_in.make_senior_analyst`) in the deployment's Keycloak, before the seed
+    reads the subjects, and says what it did (never a password)."""
+    from harness.register_sign_in import make_senior_analyst
+    from harness.render import load_config
+
+    for line in make_senior_analyst(
+        issuer=_identity_origin(directory / "deployment.env"),
+        realm="osprey",
+        env_path=directory / "deployment.env",
+        config=load_config(directory / "osprey.yaml"),
+    ):
+        print(f"  {line}")
+
+
 def _lookup_subs(directory: Path) -> dict[str, str]:
     """The demo accounts' subjects, from the published Keycloak admin API."""
     from harness import keycloak_admin
@@ -495,7 +577,8 @@ def _lookup_subs(directory: Path) -> dict[str, str]:
     )
     found: dict[str, str] = {}
     for username in (DEMO_ADMIN_SUBJECT, DEMO_ANALYST_SUBJECT, DEMO_ENGINEER_SUBJECT,
-                     DEMO_REPORT_VIEWER_SUBJECT, FIRST_ADMIN_USERNAME):  # fmt: skip
+                     DEMO_REPORT_VIEWER_SUBJECT, DEMO_SENIOR_ANALYST_SUBJECT,
+                     FIRST_ADMIN_USERNAME):  # fmt: skip
         try:
             found[username] = keycloak_admin.user_id(
                 issuer=issuer, realm="osprey", token=token, username=username
@@ -552,6 +635,7 @@ def seed_internal(
     *,
     run: Callable[[Sequence[str]], str] = _run,
     lookup_subs: Callable[[Path], dict[str, str]] = _lookup_subs,
+    make_senior_analyst: Callable[[Path], None] = _make_senior_analyst,
     lookup_unit: Callable[[Path, str], str] | None = None,
     grant_roles: GrantRoles = _grant_roles,
     api_running: Callable[[list[str]], bool] = _api_running,
@@ -749,7 +833,9 @@ def seed_internal(
     if mid_demo_step is not None:
         return _mid_demo(
             spec, repo_root, directory, run,
-            _sharing(directory, lookup_subs(directory), lookup_unit, required=False),
+            _in_the_packs_unit(
+                spec, _sharing(directory, lookup_subs(directory), lookup_unit, required=False)
+            ),
             mid_demo_step, code_mounts,
         )  # fmt: skip
     if release_batch_2 or publish_reports_fallback or check:
@@ -758,7 +844,9 @@ def seed_internal(
             repo_root,
             directory,
             run,
-            _sharing(directory, lookup_subs(directory), lookup_unit, required=False),
+            _in_the_packs_unit(
+                spec, _sharing(directory, lookup_subs(directory), lookup_unit, required=False)
+            ),
             "--release-batch-2"
             if release_batch_2
             else "--check"
@@ -792,7 +880,7 @@ def seed_internal(
             repo_root, directory, run, api_running, stop_api, vault or "", confirm, accept_strays
         )
     subs = lookup_subs(directory)
-    sharing = _sharing(directory, subs, lookup_unit, required=True)
+    sharing = _in_the_packs_unit(spec, _sharing(directory, subs, lookup_unit, required=True))
     if complete or examples_only:
         missing = [
             name for name, subject in (
@@ -820,6 +908,11 @@ def seed_internal(
             "Run again with --stop-api to stop it for the seed and start it again after; "
             "stopping it is your choice, so it is not done for you"
         )
+    if spec.senior_analyst_authors:
+        # 044, and INT's read (B1): the pack's own account, made after the seed's own refusals (so a
+        # refused seed leaves none), then the subjects read again for the case's grants.
+        make_senior_analyst(directory)
+        subs = lookup_subs(directory)
     mounts = _checkout_mounts(repo_root, code_mounts)
     if spec.data_folder:
         mounts += ["-v", f"{data_root}:{CONTAINER_DATA}:ro"]
@@ -840,7 +933,7 @@ def seed_internal(
         "--org-unit",
         sharing.unit,
         *(sharing.run_as if spec.rehearsal else ()),
-        *(word for grant in sharing.grants for word in ("--grant", grant)),
+        *(word for grant in _case_grants(spec, sharing, subs) for word in ("--grant", grant)),
     ]
     # ADR-113 decision 8: the engineer edits and the report viewer reads each seeded *synthetic*
     # case — where those personas exist (a deployment registered before them seeds without them).
@@ -929,6 +1022,12 @@ def seed_internal(
         *compose, "run", "--rm", "--no-deps", "--entrypoint", "python", *mounts,
         *_switch_args(directory), "api", "-m", "scripts.name_demo_unit",
     ]) + "\n"  # fmt: skip
+    if spec.unit == PUBLIC_MONEY_UNIT:
+        # 046: the pack's own unit, put on the organisation's list and named, before its seed.
+        output += run([
+            *compose, "run", "--rm", "--no-deps", "--entrypoint", "python", *mounts,
+            *_switch_args(directory), "api", "-m", "scripts.name_demo_unit", "--public-money",
+        ]) + "\n"  # fmt: skip
     if complete:
         # Ruling (b): the case and its files, then the model's versions 1 to 3 through the routes,
         # before any pipeline is entered, so no pipeline is marked as needing attention.

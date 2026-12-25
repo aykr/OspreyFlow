@@ -46,6 +46,6 @@ export const gradingScheme: AdminSection = {
   label: "Grading scheme",
   group: "People and access",
   order: 3,
-  right: "administer_system",
+  right: "manage_markings",  // S1 (0.7.7): administer_system's part for this section
   get: gradingGet,
 };

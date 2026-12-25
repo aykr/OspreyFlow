@@ -127,7 +127,7 @@ def schedule_view(
         when = rule.retired_at.strftime("%-d %B %Y") if rule.retired_at else "an earlier date"
         return RuleScheduleView(
             rule_id=rule.id, schedule=said, state="stopped",
-            words=f"Stopped: the rule was retired on {when}.", runs=newest_first,
+            words=f"Stopped on {when}.", runs=newest_first,
         )  # fmt: skip
     refusals = _refused_in_a_row(rule, runs)
     if len(refusals) >= REFUSALS_BEFORE_STOP:

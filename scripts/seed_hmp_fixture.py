@@ -51,7 +51,11 @@ from scripts.case_seed import (
     scope_for,
 )
 from scripts.seed_analytics import seed_analytics
-from scripts.seed_support import KNOWN_STRAY_ADVICE, report_ids_stored_twice
+from scripts.seed_support import (
+    KNOWN_STRAY_ADVICE,
+    report_ids_stored_twice,
+    say_if_graph_store_lost,
+)
 from services.api.dataset_scope import stamping
 
 from adapters.graph_arcadedb.adapter import GraphArcadeDBAdapter
@@ -213,7 +217,13 @@ async def _run(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv if argv is not None else sys.argv[1:])
-    return asyncio.run(_run(args))
+    try:
+        return asyncio.run(_run(args))
+    except Exception as error:
+        # 0.7.7 item 0.2 (hand-off 008): the graph store going away is said in words.
+        if say_if_graph_store_lost(error, "seed_hmp_fixture"):
+            return 1
+        raise
 
 
 if __name__ == "__main__":

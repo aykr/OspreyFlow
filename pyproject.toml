@@ -193,7 +193,8 @@ package = false
 [project.optional-dependencies]
 extraction = [
     "spacy>=3.8",
-    "transformers>=4.50",
+    # 0.7.7 item 0.17: 5.25.0 fixes CVE-2026-145808 (its `serve` command, which nothing here runs); the floor keeps the scan honest.
+    "transformers>=5.25.0",
     "torch>=2.6",
     "deepparse>=0.9",
     "geopy>=2.4",

@@ -22,6 +22,13 @@
  *  - `PUT …/operations/quotas/{scope}/{key}` behind `administer_system` and then `operate_schedules` (that order), `RunQuotaInput`
  *    with `extra="forbid"`; a scope other than dataset or unit is 422; no quota store is 503 "run quotas are not available";
  *  - `PUT /v1/admin/settings/promotion-alert-days` behind `operate_schedules`, `PromotionAlertSetting` with `extra="forbid"`, 1 to 90.
+ * D2 (0.7.7; ADR-145 Amendment 30): Admin › Operations asks the pipeline's own routes, `GET|PATCH|POST
+ * /v1/datasets/{d}/ingest/recipes/{p}/runs|schedule|schedule/pause|schedule/resume|run?via=operations`, refused as they are, in order:
+ * the router; the bearer; `operate_schedules` (`via=operations`; without it, the pipeline's own right, `run_pipelines` or
+ * `schedule_pipelines`, then the dataset's gate, 404 `{"detail": "not_found"}`, since no Operations reader's cases load into it); then
+ * the schedule among the scheduled ones whose `dataset_id` is the path's (else 404 `schedule_not_found`, a wrong dataset alike); then
+ * each act as Admin's route did it. A change's body is `ScheduleUpdateInput` (`schedule_cron` required of an operator,
+ * `schedule_timezone`; a folder watch is refused, 422). Each answers `AdminSchedule`, its dataset by its id alone.
  * A test can replace any read's answer (`answers`), cut a read's connection (`no_answer`), or change the world.
  */
 import { createServer } from "node:http";
@@ -137,6 +144,8 @@ export function runView(n: number, over: Partial<Record<string, unknown>> = {}):
 export function scheduleBody(over: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
   return {
     recipe_id: "pl-harbour",
+    // D2: the schedule's dataset, by its id alone (never its name).
+    dataset_id: "ds-harbour",
     label: "Harbour nightly",
     case_id: "case-estuary",
     cron: "0 6 * * 1-5",
@@ -184,6 +193,50 @@ export async function operationsConduit(options: OperationsConduitOptions): Prom
     const url = new URL(req.url ?? "/", "http://fixture");
     const path = url.pathname;
     const method = req.method ?? "";
+    // D2: the pipeline's own schedule routes, asked as Admin › Operations, answered by the same world as Admin's below.
+    const kept = /^\/v1\/datasets\/([^/]+)\/ingest\/recipes\/([^/]+)\/(runs|run|schedule|schedule\/pause|schedule\/resume)$/.exec(path);
+    if (kept) {
+      const tail = kept[3] as string;
+      const wanted = tail === "runs" ? "GET" : tail === "schedule" ? "PATCH" : "POST";
+      if (method !== wanted) return send(405, { detail: "Method Not Allowed" });
+      const header = req.headers["authorization"];
+      const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+      const reader = options.readers.find((r) => r.token === token);
+      if (!reader) return send(401, { detail: "Not authenticated" });
+      if (url.searchParams.get("via") !== "operations") {
+        const own = tail === "runs" || tail === "run" ? "run_pipelines" : "schedule_pipelines";
+        if (!reader.rights.includes(own)) return send(403, { detail: { error: "right_required", right: own } });
+        return send(404, { detail: "not_found" });
+      }
+      if (!reader.rights.includes(OPERATE_SCHEDULES)) return send(403, REFUSAL);
+      const dataset = decodeURIComponent(kept[1] as string);
+      const id = decodeURIComponent(kept[2] as string);
+      const found = schedules.find((s) => s["recipe_id"] === id);
+      if (!found || found["dataset_id"] !== dataset) return send(404, { detail: { error: "schedule_not_found" } });
+      const old = "/v1/admin/schedules/" + encodeURIComponent(id);
+      if (tail === "runs") {
+        if ((options.no_answer ?? []).includes("schedule_runs")) return void req.socket.destroy();
+        const canned = options.answers?.["schedule_runs"];
+        if (canned) return send(canned.status, canned.body);
+        return send(200, options.runs?.[id] ?? [runView(1), runView(2, { outcome: "failed", rows_read: null, failure: "the source could not be read" })]);
+      }
+      if (tail === "schedule") {
+        const sent = (calls[calls.length - 1] as Call).body;
+        let given: Record<string, unknown> = {};
+        try {
+          given = sent === "" ? {} : (JSON.parse(sent) as Record<string, unknown>);
+        } catch {
+          return send(422, { detail: [{ type: "json_invalid", loc: ["body", 0], msg: "JSON decode error" }] });
+        }
+        if (typeof given["schedule_cron"] !== "string" || (given["schedule_watch"] ?? null) !== null) {
+          return send(422, { detail: { error: "schedule_refused", message: "An operator changes a schedule's time alone: give schedule_cron, and no folder watch." } });
+        }
+        const translated = { cron: given["schedule_cron"], ...(typeof given["schedule_timezone"] === "string" ? { timezone: given["schedule_timezone"] } : {}) };
+        return writeAnswer(old, send, JSON.stringify(translated));
+      }
+      const verb = tail === "run" ? "run" : tail.endsWith("pause") ? "pause" : "resume";
+      return writeAnswer(old + "/" + verb, send, verb === "run" ? "" : undefined);
+    }
     // The router first: the path's read, or its write, or neither.
     const runsOf = /^\/v1\/admin\/schedules\/([^/]+)\/runs$/.exec(path);
     let read: ReadName | undefined;
@@ -231,12 +284,13 @@ export async function operationsConduit(options: OperationsConduitOptions): Prom
     const id = decodeURIComponent((runsOf as RegExpExecArray)[1] as string);
     return send(200, options.runs?.[id] ?? [runView(1), runView(2, { outcome: "failed", rows_read: null, failure: "the source could not be read" })]);
   };
-  const writeAnswer = (path: string, send: (status: number, body: unknown) => void): void => {
+  const writeAnswer = (path: string, send: (status: number, body: unknown) => void, sentBody?: string): void => {
     const call = calls[calls.length - 1] as Call;
+    const text = sentBody ?? call.body;
     let body: unknown = undefined;
-    if (call.body !== "") {
+    if (text !== "") {
       try {
-        body = JSON.parse(call.body);
+        body = JSON.parse(text);
       } catch {
         return send(422, { detail: [{ type: "json_invalid", loc: ["body", 0], msg: "JSON decode error" }] });
       }

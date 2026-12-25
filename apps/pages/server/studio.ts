@@ -22,20 +22,18 @@ import { RULES_REFUSED_WORDS } from "./views/rulesRefusedWords.js";
 import type { Request, Response } from "express";
 import { showAccess } from "./datasetAccess.js";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { SessionEnded, StagedTooLarge, formKind, requestContext } from "./door.js";
+import type { Held, Staged } from "./door.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
 import type { Conduit } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
-import { formKind } from "./csrf.js";
 import type { PageModule, Places } from "./pages.js";
-import type { SessionStore } from "./sessionStore.js";
-import { MAX_FOLDER_BYTES, MAX_FOLDER_FILES, StagedTooLarge, heldBy } from "./staging.js";
-import type { Held, Staged } from "./staging.js";
+import { MAX_FOLDER_BYTES, MAX_FOLDER_FILES } from "./studioFolder.js";
 import { LOAD_DATA_NAV_WORDS, loadDataNav, stepStatuses } from "./views/loadDataNav.js";
 import type { DrawnNav, StepFacts } from "./views/loadDataNav.js";
 import { stepGuideOf } from "./views/stepGuide.js";
 import type { GuideDrawn } from "./views/stepGuide.js";
-import { UploadRefusal, drainBody, readUploadForm } from "./upload.js";
+import { UploadRefusal, drainBody } from "./upload.js";
 import type { UploadedForm } from "./upload.js";
 import {
   NEEDS_YOU_WORDS,
@@ -66,8 +64,6 @@ import type { DomainModel, DrawnPipeline } from "./views/datasetMapDrawing.js";
 
 interface Studio {
   forward: ForwardSettings | undefined;
-  store: SessionStore;
-  clock: () => number;
   log: (message: string) => void;
   bodyStallMs: number;
 }
@@ -250,8 +246,8 @@ export async function loadFrame(
   options: { path: string; place: Frame["place"]; dataset: string | undefined; opening?: string; withoutDataset?: boolean },
 ): Promise<Frame | "sent"> {
   const st = studioOf(req);
-  const auth = req.session.auth;
-  if (!auth || !st.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !st.forward) {
     unavailable(res);
     return "sent";
   }
@@ -297,7 +293,13 @@ export async function loadFrame(
   if (asked === null && req.method !== "GET" && options.withoutDataset !== true) return empty;
   let conduit: Conduit;
   try {
-    conduit = await conduitFor(st.forward, auth, st.log);
+    const made = await door.conduit({ log: st.log });
+    // Unreachable after the check above (nothing is awaited between them); if it were reached, the page's own answer, not a crash.
+    if (made === undefined) {
+      unavailable(res);
+      return "sent";
+    }
+    conduit = made;
   } catch (error) {
     // The provider would not renew the token and the session is ended: the app answers with the sign-in redirect (`app.ts`).
     if (error instanceof SessionEnded) throw error;
@@ -394,7 +396,7 @@ export async function loadFrame(
     path: options.path,
     query: new Set(Object.keys(req.query)),
     datasetId,
-    csrf: req.session.auth?.csrfToken ?? "",
+    csrf: requestContext(req).csrfToken ?? "",
     rights: frame.rights,
     model: frame.modelHeld,
     sources: frame.sourcesWaiting,
@@ -579,7 +581,7 @@ function livePacks(reply: { status: number; json: unknown }): string[] | undefin
 export function context(req: Request, frame: Frame, extra: Record<string, unknown>): Record<string, unknown> {
   return {
     page: "studio",
-    csrfToken: req.session.auth?.csrfToken,
+    csrfToken: requestContext(req).csrfToken,
     words: STUDIO_WORDS,
     navWords: LOAD_DATA_NAV_WORDS,
     // The frame's heading names the place and the dataset (batch 1, slice 14; the design's row 2), and one line says where it stands.
@@ -879,12 +881,14 @@ async function askImport(
 
 async function releasesPost(req: Request, res: Response): Promise<void> {
   const st = studioOf(req);
-  const auth = req.session.auth;
-  if (!auth) {
+  const door = requestContext(req);
+  const held = door.heldFolders();
+  // Read once, here, as the sign-in record was before the door: the folder is held for the person who began the step.
+  const subject = door.subject;
+  if (!door.signedIn || held === undefined || subject === undefined) {
     unavailable(res);
     return;
   }
-  const held = heldBy(st.store, req.session, st.clock);
   const multipart = formKind(req.headers["content-type"]) === "multipart";
   let form: UploadedForm | undefined;
   let fields: Record<string, string>;
@@ -901,8 +905,7 @@ async function releasesPost(req: Request, res: Response): Promise<void> {
 
   if (multipart) {
     try {
-      form = await readUploadForm(req, {
-        auth,
+      form = await door.readUploadForm({
         maxBytes: MAX_FOLDER_BYTES,
         maxFiles: MAX_FOLDER_FILES,
         stallMs: st.bodyStallMs,
@@ -969,7 +972,7 @@ async function releasesPost(req: Request, res: Response): Promise<void> {
       }
       files[path] = file.data.toString("utf8");
     }
-    const folder: Staged = { v: 1, subject: auth.subject, datasetId, files };
+    const folder: Staged = { v: 1, subject, datasetId, files };
     let token: string;
     try {
       token = await held.put(folder);

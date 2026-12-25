@@ -34,7 +34,7 @@ import { CASE_FRAME_READS, CASE_LIST_READ, FRAME_READS, GLASS_PLACE_HREFS, GLASS
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
@@ -43,6 +43,7 @@ import { LEVEL_REFUSAL, NOT_CREATOR, NOT_FOUND_BOARD, NOT_FOUND_CASE, boardsCond
 import type { Board, BoardsConduit, BoardsConduitOptions, Call, Item, Reader } from "./boardsConduit.js";
 import { closedAddress } from "./pageChecks.js";
 import { ZOOM_TOOLS, withoutCaseBar } from "../support/caseBar.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 // ------------------------------------------------------------------------------------------------ the owner's words
 
@@ -110,7 +111,7 @@ interface WorldOptions extends Partial<Omit<BoardsConduitOptions, "readers">> {
   unknownBearer?: boolean;
 }
 
-const BOTH = ["investigate", "submit_data"];
+const BOTH = [...INVESTIGATE_PARTS, "submit_data"];
 
 async function world(options: WorldOptions = {}): Promise<World> {
   const token = bearer();
@@ -261,6 +262,7 @@ function cannotProblems(res: { status: number; text: string }): string[] {
   const found: string[] = [];
   if (res.status !== 403) found.push(`the refusal answered ${res.status}`);
   if (!mainText(res.text).includes(CANNOT)) found.push("the refusal does not say the page's own words");
+  // S1: the retired right's code is kept on purpose: a word the page must never show (`no-retired-right-in-fixtures.test.ts` allows it).
   for (const word of ["right_required", "submit_data", "investigate", "editor access", "this account has", "not_the_boards_creator"]) {
     if (mainOf(res.text).replace(/<input type="hidden"[^>]*>/g, "").includes(word)) found.push(`the refusal says ${word}`);
   }
@@ -350,7 +352,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     expect(formFor(emptyPage, "make")).toBeDefined();
     // Without the right to draw, no form, whatever the case level (case 3). A Viewer who holds the right is offered it (Q2 a): the
     // route refuses, and the refusal is said (BD21).
-    const without = await world({ rights: ["investigate"] });
+    const without = await world({ rights: [...INVESTIGATE_PARTS] });
     const withoutPage = await getAs(without, listOf());
     expect(withoutPage.status).toBe(200);
     expect(formsOf(withoutPage.text)).toEqual([]);
@@ -434,7 +436,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
 
   it("BD21: a refusal for the right or the level, for a make, a share or a delete posted by hand, is the page's own words", async () => {
     const bodies: string[] = [];
-    for (const options of [{ rights: ["investigate"] }, { viewerCases: [CASE] }] as WorldOptions[]) {
+    for (const options of [{ rights: [...INVESTIGATE_PARTS] }, { viewerCases: [CASE] }] as WorldOptions[]) {
       for (const [label, post, want] of [
         ["make", (w: World) => make(w, "Supply routes"), `POST ${base()}`],
         ["share", (w: World) => share(w, "b-quay"), `POST ${base()}/b-quay/share`],
@@ -493,7 +495,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     expect(shared.status).toBe(200);
     expect(noControlProblems(shared.text)).toEqual([]);
     // Alex's own board, to a reader without the right to draw: neither.
-    expect(noControlProblems((await getAs(await world({ rights: ["investigate"] }), boardOfPath("b-quay"))).text)).toEqual([]);
+    expect(noControlProblems((await getAs(await world({ rights: [...INVESTIGATE_PARTS] }), boardOfPath("b-quay"))).text)).toEqual([]);
     const unknown = await getAs(w, NOWHERE);
     const missing = await share(w, "b-no-such-board");
     expect(notFoundProblems(missing, unknown)).toEqual([]);
@@ -657,7 +659,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     expect(formProblems(board.text, w.csrf)).toEqual([]);
     // Drawing's links (slice GG4d) come before the board's own writes: one item shown, so no link is offered. Add to this sketch's
     // search (D-322) follows the tool row.
-    expect(stops(board.text)).toEqual(["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "a: Add an item", "input: find", "button: Search", "a: All the case's documents", "a: Open Submitted data", "a: Change Tall man", "a: Picture Tall man", "a: Withdraw Tall man", `button: ${SHARE}`, "a: Delete this sketch", "a: Back to this case's sketches", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(stops(board.text)).toEqual(["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "a: Add an item", "input: find", "button: Search", "a: All the case's documents", "input: node", "button: Show what is linked to it", "a: Open Submitted data", "a: Change Tall man", "a: Picture Tall man", "a: Withdraw Tall man", `button: ${SHARE}`, "a: Delete this sketch", "a: Back to this case's sketches", "a: Back to Home", ...FOOTER_TAB_STOPS]);
     const asked = await getAs(w, confirmOf("b-quay"));
     expect(formProblems(asked.text, w.csrf)).toEqual([]);
     expect(stops(asked.text)).toEqual(["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "button: Delete sketch", "a: Cancel and go back to the sketch", "a: Back to Home", ...FOOTER_TAB_STOPS]);
@@ -672,7 +674,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     await remove(w, "b-quay");
     const banner = await getAs(w, listOf());
     expect(hasBanner(banner.text)).toBe(true);
-    pages.push(banner, await make(await world({ rights: ["investigate"] }), "x"));
+    pages.push(banner, await make(await world({ rights: [...INVESTIGATE_PARTS] }), "x"));
     for (const page of pages) expect(formProblems(page.text, w.csrf)).toEqual([]);
   });
 
@@ -765,7 +767,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     });
 
     it("BD31: the refusals' checks fail for the Conduit's words, a creator's 403 said in words, controls for every reader", async () => {
-      const w = await world({ rights: ["investigate"] });
+      const w = await world({ rights: [...INVESTIGATE_PARTS] });
       const real = await make(w, "x");
       expect(cannotProblems(real)).toEqual([]);
       // Everywhere it is said, the page's `<title>` first among them: the plant must reach the main landmark the check reads.

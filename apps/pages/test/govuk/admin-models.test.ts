@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ADMIN_MODELS_WORDS } from "../../server/views/adminModelsWords.js";
 import { testClock } from "../support/clock.js";
 import { FRAME_READS } from "../support/frameRead.js";
@@ -85,6 +85,15 @@ const PEOPLE = ["Keyholder Synthetic", "Editor Synthetic", "Checker Synthetic"];
 const peopleProblems = (html: string): string[] => PEOPLE.filter((p) => html.includes(p)).map((p) => `the page names ${p}`);
 
 describe("Admin › Models (the govuk tree)", () => {
+  it("MOA: the answers marked wrong moved to Audit: Models points there, to a holder of both rights the part needs, and to nobody else (0.7.7 W13)", async () => {
+    const both = await world({ rights: [MANAGE_MODELS, "read_audit"] });
+    const said = textOf(mainOf((await getAs(both, SECTION)).text)).replace(/\s+/g, " ");
+    expect(said).toMatch(/Looking for answers people marked wrong\? They are in Audit ?\./);
+    expect(mainOf((await getAs(both, SECTION)).text)).toContain('<a href="/admin?section=audit">Audit</a>');
+    const alone = await world();
+    expect(textOf(mainOf((await getAs(alone, SECTION)).text))).not.toContain("marked wrong");
+  });
+
   it("MO1: each key's state in the React section's words, never its identifier and never a key", async () => {
     const res = await getAs(await world(), SECTION);
     expect(res.status).toBe(200);

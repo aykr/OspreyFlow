@@ -31,7 +31,7 @@ import type * as Real from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { NOT_FOUND } from "../../server/views/notFoundWords.js";
 import { contactsUrl, eventsUrl } from "../../modules/graph/liveInspector.js";
@@ -365,6 +365,19 @@ describe("the server draws the inspector for an address with &link= or &node=", 
     expect(text(partOf(most.text, "contacts"))).toContain("The 50 most are shown of 120.");
     expect(hrefsOf(partOf(most.text, "contacts"))).toEqual([]);
     expect((alex as World).calls.map((c) => c.query)).toEqual([{ edge_type: "OWNS", limit: "10" }, { edge_type: "SEEN_AT", limit: "50" }]);
+  });
+
+  it("W8-13: with scripts off, the server-drawn panel still lists who shares an item's contacts, for an Editor holding the right, and draws no Add to the case (the button is the module's)", async () => {
+    const [editor] = await worlds({ readers: [{ level: "editor", rights: ["investigate", "confirm_inferred"] }] });
+    const res = await getAs(editor as World, `${PATH}&node=n-supplier&contacts=OWNS`);
+    expect(res.status).toBe(200);
+    const contacts = partOf(res.text, "contacts");
+    expect(itemsOf(contacts)).toBe(10);
+    expect(text(contacts)).toContain("Supplier 1, shares 30 contacts");
+    expect(text(contacts)).not.toContain("Add to the case");
+    expect(text(contacts)).not.toContain(INSPECTOR_WORDS.addSays);
+    expect(contacts).not.toMatch(/<button/);
+    expect(text(boxOf(res.text))).not.toContain("Confirm this item");
   });
 
   it("IN9: a link outside the reader's working set: each part says it is not in the case's graph", async () => {

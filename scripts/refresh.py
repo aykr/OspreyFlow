@@ -342,6 +342,10 @@ def _models_up_to_date(directory: Path) -> bool:
 #: was rendered with (`harness.apply._keep_the_version`, `harness.fresh_only`). Refresh moves it by
 #: its own step (`_release_up_to_date`), so it is never named as differing.
 _KEPT_RELEASE = "OSPREY_RELEASE_VERSION"
+#: 0.7.7 item 0.2 (hand-off 008): Lite's graph-store heap is sized by `apply` from Docker's memory,
+#: or is the operator's own (`harness.apply.lite_heap_lines`), so it differs from the render's on
+#: purpose and is never named as differing. A missing one is still added, as the render writes it.
+_KEPT_HEAP = "OSPREY_ARCADEDB_HEAP"
 
 
 def _the_render_writes(directory: Path) -> list[str] | None:
@@ -456,7 +460,7 @@ def _plain_lines_differing(directory: Path) -> list[str]:
         key
         for line in wanted
         if (key := _the_key(line)) is not None
-        and key != _KEPT_RELEASE
+        and key not in (_KEPT_RELEASE, _KEPT_HEAP)
         and _may_be_added(key)
         and key in held
         and held[key] != _value_of(line)
@@ -874,8 +878,9 @@ def _pins_moved(directory: Path) -> None:
     header_end = text.find("\nname:") + 1
     document = yaml.safe_load(text)
     services = document.get("services", {})
-    # report-sync runs the Conduit's image with no `build` of its own: rendered in pull mode it
-    # looked "moved" to a registry image that does not exist (ADR-111 Amendment 4's refresh).
+    # A service that runs the Conduit's image with no `build` of its own (report-sync did, until
+    # 0.7.7): rendered in pull mode it looked "moved" to a registry image that does not exist
+    # (ADR-111 Amendment 4's refresh).
     config = _like_the_deployment(config, services, directory)
     images = service_images(config, build_context=_build_context(services))
     # The refusal `render()` makes, said here too, as this pass does not go through it: a deployment
@@ -1337,12 +1342,14 @@ def _search_index_rebuilt(
 
 def retired_notices(directory: Path) -> list[str]:
     """ADR-095 Amendment 4 (C-0320): one line for each model the deployment's osprey.yaml names
-    (an earlier install wrote every model out) that this release no longer ships. Nothing is
-    rewritten. Each starts `refresh: models.`, which `update` echoes from its files step."""
+    (an earlier install wrote every model out) that this release no longer ships, and (0.7.7 item
+    8.3) one for a `reporting:` block, the report sync's, set aside. Nothing is rewritten. Each
+    starts `refresh: models.` or `refresh: reporting:`, which `update` echoes from its files
+    step."""
     path = directory / "osprey.yaml"
     if not path.is_file():
         return []
-    return [f"refresh: {notice}" for notice in load_config(path).models.retired_notices]
+    return [f"refresh: {notice}" for notice in load_config(path).retired_notices]
 
 
 def main(argv: Sequence[str] | None = None, *, repo_root: Path = REPO_ROOT) -> int:

@@ -30,7 +30,7 @@ import type { Express } from "express";
 
 import { createApp } from "../../server/app.js";
 import { ALL_PAGES } from "../../server/allPages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { VIEW_CHOICES, CANVAS_WORDS } from "../../server/views/reportCanvasWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
@@ -40,6 +40,7 @@ import { CASE, dossiersConduit } from "./dossiersConduit.js";
 import { briefConduit } from "./caseBriefConduit.js";
 import { canvasWorld, reportCanvasConduit } from "./reportCanvasConduit.js";
 import type { CanvasConduit, CanvasWorld } from "./reportCanvasConduit.js";
+import { withParts } from "@ospreyflow/glass-shared";
 
 const SERVICES = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "services", "api");
 const REPORT_PY = readFileSync(join(SERVICES, "report_canvas.py"), "utf8");
@@ -216,7 +217,7 @@ describe("the double hides a dossier block its reader may not read, as the real 
 });
 
 describe("a write asks investigate as well as record_assessment, in each double as in the real routes (the second round's review S3)", () => {
-  it("RD8: edna, an Editor holding record_assessment without investigate, is refused a dossier write and a canvas write, naming investigate", async () => {
+  it("RD8: edna, an Editor holding record_assessment without investigate, is refused a dossier write and a canvas write, naming each route's part", async () => {
     const token = bearer();
     const canvas = await reportCanvasConduit([{ token, key: "edna" }]);
     const dossiers = await dossiersConduit([{ token, key: "edna" }]);
@@ -225,22 +226,23 @@ describe("a write asks investigate as well as record_assessment, in each double 
       const res = await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
       return { status: res.status, json: JSON.parse(await res.text()) };
     };
-    const refused = { detail: { error: "right_required", right: "investigate" } };
-    const writes: [string, string, string, unknown][] = [
-      [canvas.url, "POST", C, { title: "Another" }],
-      [canvas.url, "PUT", `${C}/r-calls/title`, { title: "Renamed" }],
-      [canvas.url, "POST", `${C}/r-calls/blocks`, event("count")],
-      [dossiers.url, "POST", `/v1/investigations/${CASE}/dossiers`, { hypothesis: "Another" }],
+    // S1-P: each write asks `record_assessment`, then its route's part (`_as_part(_CHANGE_DOSSIERS, …)`), and is refused in the part's name.
+    const refused = (right: string) => ({ detail: { error: "right_required", right } });
+    const writes: [string, string, string, unknown, string][] = [
+      [canvas.url, "POST", C, { title: "Another" }, "write_case_reports"],
+      [canvas.url, "PUT", `${C}/r-calls/title`, { title: "Renamed" }, "write_case_reports"],
+      [canvas.url, "POST", `${C}/r-calls/blocks`, event("count"), "write_case_reports"],
+      [dossiers.url, "POST", `/v1/investigations/${CASE}/dossiers`, { hypothesis: "Another" }, "work_dossiers"],
     ];
-    for (const [base, method, path, body] of writes) {
+    for (const [base, method, path, body, part] of writes) {
       const answer = await send(base, method, path, body);
-      expect([method, path, answer.status, answer.json]).toEqual([method, path, 403, refused]);
+      expect([method, path, answer.status, answer.json]).toEqual([method, path, 403, refused(part)]);
     }
   });
 });
 
 describe("a purpose or brief write asks investigate as well as work_cases, in each double as in the real routes (the third review's S2)", () => {
-  it("RD9: an Author holding work_cases without investigate is refused a purpose write and each brief write, naming investigate", async () => {
+  it("RD9: an Author holding work_cases without investigate is refused a purpose write and each brief write, naming the brief's part", async () => {
     const token = bearer();
     const dossiers = await dossiersConduit([{ token, key: "wren" }]);
     const brief = await briefConduit({ readers: [{ token, key: "noInvestigate" }] });
@@ -249,7 +251,8 @@ describe("a purpose or brief write asks investigate as well as work_cases, in ea
       const res = await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
       return { status: res.status, json: JSON.parse(await res.text()) };
     };
-    const refused = { detail: { error: "right_required", right: "investigate" } };
+    // S1-P: the purpose's and the brief's writes ask `work_cases`, then the brief's part (`work_brief`), refused in its name.
+    const refused = { detail: { error: "right_required", right: "work_brief" } };
     const B = "/v1/investigations/c-pier/brief";
     const writes: [string, string, string, unknown][] = [
       [dossiers.url, "PUT", `/v1/investigations/${CASE}/purpose/questions/q-1/status`, { status: "answered", dossiers: ["d-1"] }],

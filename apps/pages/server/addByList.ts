@@ -19,8 +19,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import { atLeast, levelOfPerson, mayDo, rightsOfPerson } from "./mayDo.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
@@ -64,13 +64,13 @@ async function ask(conduit: Conduit, call: Call): Promise<Reply | undefined> {
 
 async function conduitAs(req: Request, failed: () => void): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     failed();
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: add by list: the person's access could not be prepared (502)");
@@ -101,19 +101,19 @@ async function addGet(req: Request, res: Response): Promise<void> {
   if (conduit === undefined) return;
   const name = await caseName(res, conduit, caseId, unreadable);
   if (name === undefined) return;
-  // RR1-F4 (D-225): the form only to a reader the add would take, the right to investigate at the Editor level (the route's own
-  // `require_right(INVESTIGATE)` and `InvestigationEditorDep`); anyone else, or rights or a level unread, is drawn no form.
+  // RR1-F4 (D-225): the form only to a reader the add would take, the graph's part at the Editor level (the route's own
+  // `require_right(WORK_GRAPH)` and `InvestigationEditorDep`); anyone else, or rights or a level unread, is drawn no form.
   const rights = await rightsOfPerson(conduit);
   const level = rights === "ended" ? "ended" : await levelOfPerson(conduit, caseId);
   if (rights === "ended" || level === "ended") return ended(res);
-  if (!mayDo(rights, "investigate") || !atLeast(level, "editor")) {
-    delete req.session.addList;
+  if (!mayDo(rights, "work_graph") || !atLeast(level, "editor")) {
+    requestContext(req).pageState.clear("addList");
     return void res.render("add-by-list", context(ADD_WORDS.title(name), { kind: "none", says: ADD_WORDS.noAdd, toGraph: liveHref(caseId) }));
   }
-  const list = req.session.addList;
+  const list = requestContext(req).pageState.get("addList");
   const showCounts = counted === "1" && list !== undefined && list.caseId === caseId;
   // The form reached afresh: any list counted before is forgotten.
-  if (!showCounts) delete req.session.addList;
+  if (!showCounts) requestContext(req).pageState.clear("addList");
   res.render(
     "add-by-list",
     context(ADD_WORDS.title(name), {
@@ -135,7 +135,7 @@ async function addPost(req: Request, res: Response): Promise<void> {
   const step = fields["step"];
   if (step !== "count" && step !== "add") return notFound(res);
   const stop = (status: number, kind: string, extra: Record<string, unknown> = {}): void => {
-    delete req.session.addList;
+    requestContext(req).pageState.clear("addList");
     res.status(status).render("add-by-list", context(ADD_WORDS.title(""), { kind, caseId, toGraph: liveHref(caseId), again: addHref(caseId), ...extra }));
   };
   let identifiers: string[];
@@ -150,7 +150,7 @@ async function addPost(req: Request, res: Response): Promise<void> {
     identifiers = [pasted];
     withLinks = fields["with_links"] === "yes";
   } else {
-    const list = req.session.addList;
+    const list = requestContext(req).pageState.get("addList");
     if (list === undefined || list.caseId !== caseId) return notFound(res);
     identifiers = list.identifiers;
     withLinks = list.withLinks;
@@ -160,28 +160,28 @@ async function addPost(req: Request, res: Response): Promise<void> {
   const reply = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "working-set", "add-by-identifiers"), json: { identifiers, confirm: step === "add", with_links: withLinks } });
   if (reply === undefined || reply.status >= 500) return stop(502, "said", { says: ADD_WORDS.failed });
   if (reply.status === 401) {
-    delete req.session.addList;
+    requestContext(req).pageState.clear("addList");
     return ended(res);
   }
   const answer = reply.json as { received?: unknown } | undefined;
   if (reply.status === 413) return stop(422, "said", { says: ADD_WORDS.tooMany(typeof answer?.received === "number" ? answer.received : MAX + 1) });
   const cap = reply.status === 409 ? capOf(reply.json) : undefined;
   if (cap !== undefined) return stop(409, "cap", { says: cap });
-  // The route needs the right to investigate: that refusal is said as the right, not the Editor level (REQ-044; the N1 to N3 review, F2).
+  // The route needs the graph's part (`work_graph`): that refusal is said as the right, not the Editor level (REQ-044; the N1 to N3 review, F2).
   const wantsRight = (reply.json as { detail?: { error?: unknown } } | undefined)?.detail?.error === "right_required";
   if (reply.status === 403) return stop(403, "said", { says: wantsRight ? ADD_WORDS.rightNeeded : ADD_WORDS.editorNeeded });
   if (reply.status >= 400) {
-    delete req.session.addList;
+    requestContext(req).pageState.clear("addList");
     return notFound(res);
   }
   const counts = countsOf(reply.json);
   if (counts === undefined) return stop(502, "said", { says: ADD_WORDS.failed });
   if (step === "count") {
-    req.session.addList = { caseId, identifiers, withLinks, said: countsSaid(counts), records: recordsOf(counts) };
+    requestContext(req).pageState.set("addList", { caseId, identifiers, withLinks, said: countsSaid(counts), records: recordsOf(counts) });
     res.redirect(303, addHref(caseId, true));
     return;
   }
-  delete req.session.addList;
+  requestContext(req).pageState.clear("addList");
   res.redirect(303, liveHref(caseId));
 }
 

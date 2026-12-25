@@ -1,0 +1,104 @@
+# Public money: the business recovery grant applications, one row per application. The applicant business
+# (with its company number, as its own identifier), its
+# contact, phone, email, bank account and address; and, where the grant was approved, the officer's APPROVED
+# link (a link type the dataset's own model adds). Next month's file loads through this same template.
+id: public-money-applications
+version: 1
+label: "Public money: grant applications"
+connector:
+  profile: public-money-generic
+ontology_version: 18
+pack_versions: {fibo: 1}
+
+defaults:
+  legal_basis: Synthetic demonstration data
+  provenance: {state: asserted}
+  handling: {classification: OFFICIAL, handling_code: P, originator: fennmere-counter-fraud, owning_unit: public-money}
+
+
+row_template:
+  entities:
+    - ref: business
+      pole_class: organisation
+      type: Organisation
+      match_on: name
+      on_match: reference
+      properties:
+        name: {field: business_name}
+        org_ref: {field: company_number}
+    - ref: contact
+      pole_class: person
+      type: Person
+      match_on: family_name
+      on_match: reference
+      properties:
+        family_name: {field: contact_family}
+        given_names: {field: contact_given}
+    - ref: phone
+      pole_class: object
+      type: Endpoint
+      match_on: value_normalised
+      on_match: reference
+      properties:
+        value_raw: {field: phone}
+        value_normalised: {field: phone, transform: msisdn}
+        endpoint_kind: {literal: msisdn}
+    - ref: email
+      pole_class: object
+      type: Endpoint
+      match_on: value_normalised
+      on_match: reference
+      properties:
+        value_raw: {field: email}
+        value_normalised: {field: email, transform: email}
+        endpoint_kind: {literal: email}
+    - ref: account
+      pole_class: object
+      type: Account
+      match_on: account_number
+      on_match: reference
+      properties:
+        account_number: {field: bank_account}
+        currency: {literal: GBP}
+    - ref: address
+      pole_class: location
+      type: Location
+      match_on: name
+      on_match: reference
+      properties:
+        name: {field: address}
+    - ref: officer
+      pole_class: person
+      type: Person
+      match_on: family_name
+      on_match: reference
+      when: {field: approver_family, is: not_null}
+      properties:
+        family_name: {field: approver_family}
+        given_names: {field: approver_given}
+  edges:
+    - type: MEMBER_OF
+      from: contact
+      to: business
+    - type: USES
+      from: contact
+      to: phone
+    - type: USES
+      from: contact
+      to: email
+    - type: HOLDS_ACCOUNT
+      from: business
+      to: account
+    - type: REGISTERED_AT
+      from: business
+      to: address
+    - type: APPROVED
+      from: officer
+      to: business
+      when: {field: decision, equals: approved}
+
+unmapped_fields:
+  - {field: received_on, action: ignore, note: "the date the application arrived; not a property of any item"}
+  - {field: amount_requested, action: ignore, note: "the payments file carries what was paid"}
+  - {field: decided_on, action: ignore, note: "the date of the decision"}
+  - {field: decision, action: ignore, note: "read by the APPROVED link's condition"}

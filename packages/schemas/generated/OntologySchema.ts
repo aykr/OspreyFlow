@@ -21,6 +21,7 @@ export type Values = string[] | null;
 export type Properties = PropertyDef[];
 export type Blocking = string[];
 export type Comparisons = string[];
+export type Hidden = boolean;
 export type EntityTypes = EntityTypeDef[];
 export type Name2 = string;
 export type From = string[];
@@ -35,7 +36,7 @@ export type Label = string | null;
 export type Aliases = string[];
 export type DirectSince = string | null;
 export type AnalystDefined = boolean;
-export type Hidden = boolean;
+export type Hidden1 = boolean;
 export type Properties1 = PropertyDef[];
 export type EdgeTypes = EdgeTypeDef[];
 export type OverlayRevision = number;
@@ -65,6 +66,7 @@ export interface EntityTypeDef {
   identifiers?: Identifiers;
   properties?: Properties;
   resolution?: ResolutionConfig | null;
+  hidden?: Hidden;
   [k: string]: unknown;
 }
 /**
@@ -114,7 +116,7 @@ export interface EdgeTypeDef {
   aliases?: Aliases;
   direct_since?: DirectSince;
   analyst_defined?: AnalystDefined;
-  hidden?: Hidden;
+  hidden?: Hidden1;
   properties?: Properties1;
   [k: string]: unknown;
 }

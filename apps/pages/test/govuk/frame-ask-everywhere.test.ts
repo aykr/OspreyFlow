@@ -27,7 +27,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { ALL_PAGES } from "../../server/allPages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { closeAll, openPage, recording } from "../kit/page.js";
 import type { Recording } from "../kit/page.js";
 import { testClock } from "../support/clock.js";

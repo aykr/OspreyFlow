@@ -30,12 +30,10 @@ import httpx
 from principal_auth import OidcSettings
 from schemas.admin import (
     AccessInput,
-    DashboardIdentity,
     InviteInput,
     OrganisationArrival,
     PersonAccount,
     PersonValueSource,
-    RegisteredDashboard,
     SignInDelivery,
 )
 from schemas.rights import (
@@ -52,7 +50,7 @@ DASHBOARD_PREFIX = "osprey-dashboard-"
 _RIGHT_VALUES = {r.value for r in Right}
 #: The claims a principal is built from (`harness/realm.py::PRINCIPAL_CLAIMS`), mapped from user
 #: attributes; kept in step with it by `test_identity_admin.py`'s mapper case.
-_PRINCIPAL_CLAIMS = (("clearance", False), ("org_unit", False),
+_PRINCIPAL_CLAIMS = (("clearance", False), ("org_unit", True),
                      ("receivable_handling_codes", True), ("roles", True))  # fmt: skip
 
 
@@ -77,11 +75,6 @@ _PAGE = 500
 class IdentityAdminRefused(Exception):
     """The identity provider refused or could not be reached; said in words, never swallowed."""
 
-
-class NoSuchDashboard(IdentityAdminRefused):
-    """The identity provider holds no dashboard identity of that name (never registered, or
-    already deleted). Told apart from its other refusals because a removal whose first attempt
-    deleted the identity and then failed in the mart is finished by removing it again."""
 
 
 class PersonActionRefused(Exception):
@@ -120,9 +113,6 @@ class UnknownRoleError(ValueError):
     """A role outside the known set, or a client that is not a dashboard's — refused before any
     call to the identity provider."""
 
-
-class DashboardExistsError(Exception):
-    pass
 
 
 class PersonExistsError(Exception):
@@ -233,14 +223,6 @@ def _person(user: dict[str, Any]) -> PersonAccount:
     )
 
 
-def dashboard_slug(name: str) -> str:
-    """A dashboard's name, as its Keycloak client id carries it after `osprey-dashboard-` and as
-    Entra ID's registration stores it (ADR-148 Amendment 10)."""
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-    if not slug:
-        raise UnknownRoleError("a dashboard needs a name of letters or digits")
-    return slug[:48]
-
 
 def codes_kept(asked: Iterable[str], held: Iterable[str], givable: Iterable[str]) -> list[str]:
     """The handling codes an access save writes (AD3e1 point 1, the owner's ruling (a) of 5 December
@@ -332,11 +314,7 @@ class PeopleDirectory(Protocol):
     async def link_organisation(
         self, user_id: str, subject: str
     ) -> tuple[PersonAccount, OrganisationArrival]: ...
-    async def list_dashboards(self) -> list[DashboardIdentity]: ...
-    async def create_dashboard(
-        self, name: str, *, clearance: str, org_unit: str, application_id: str | None = None
-    ) -> RegisteredDashboard: ...
-    async def delete_dashboard(self, client_id: str) -> None: ...
+    async def remove_dashboard_clients(self) -> list[str]: ...
 
 
 class IdentityAdmin(FindsPeople):
@@ -820,124 +798,37 @@ class IdentityAdmin(FindsPeople):
         joined = _person(user).model_copy(update={"organisation_linked": True})
         return joined, arrival
 
-    # --- dashboards ---------------------------------------------------------------------------
+    # --- dashboard accounts, removed (0.7.7 item 8.3) ---------------------------------------------
 
-    def _client(self, client_id: str, audience: str) -> dict[str, Any]:
-        mappers = [
-            {
-                "name": claim, "protocol": "openid-connect",
-                "protocolMapper": "oidc-usermodel-attribute-mapper",
-                "config": {"user.attribute": claim, "claim.name": claim, "jsonType.label": "String",
-                           "multivalued": "true" if many else "false",
-                           "access.token.claim": "true", "id.token.claim": "false"},
-            }
-            for claim, many in _PRINCIPAL_CLAIMS
-        ] + [{
-            "name": "audience-conduit", "protocol": "openid-connect",
-            "protocolMapper": "oidc-audience-mapper",
-            "config": {"included.custom.audience": audience, "access.token.claim": "true",
-                       "id.token.claim": "false"},
-        }]  # fmt: skip
-        return {
-            "clientId": client_id, "protocol": "openid-connect", "publicClient": False,
-            "serviceAccountsEnabled": True, "standardFlowEnabled": False,
-            "directAccessGrantsEnabled": False, "implicitFlowEnabled": False,
-            "protocolMappers": mappers,
-        }  # fmt: skip
-
-    async def _uuid(self, client_id: str) -> str | None:
-        answer = await self._call("GET", "/clients", params={"clientId": client_id})
-        if answer.status_code != 200:
-            # An error page is not a list of clients: said in words, never iterated.
-            raise IdentityAdminRefused(
-                f"the identity provider did not look the dashboard up ({answer.status_code})"
-            )
-        exact = [c for c in answer.json() if c.get("clientId") == client_id]
-        return str(exact[0]["id"]) if exact else None
-
-    async def _identity(self, client: dict[str, Any]) -> DashboardIdentity:
-        account = (await self._call("GET", f"/clients/{client['id']}/service-account-user")).json()
-        attributes = account.get("attributes") or {}
-        return DashboardIdentity(
-            client_id=str(client["clientId"]), account_id=str(account["id"]),
-            name=str(client["clientId"]).removeprefix(DASHBOARD_PREFIX),
-            clearance=_first(attributes, "clearance"), org_unit=_first(attributes, "org_unit"),
-            receivable_handling_codes=[
-                str(c) for c in attributes.get("receivable_handling_codes") or []
-            ],
-        )  # fmt: skip
-
-    async def list_dashboards(self) -> list[DashboardIdentity]:
-        found = (
-            await self._call(
-                "GET", "/clients", params={"clientId": DASHBOARD_PREFIX, "search": "true"}
-            )
-        ).json()
-        return [
-            await self._identity(c)
-            for c in found
-            if str(c.get("clientId", "")).startswith(DASHBOARD_PREFIX)
-        ]
-
-    async def create_dashboard(
-        self, name: str, *, clearance: str, org_unit: str, application_id: str | None = None
-    ) -> RegisteredDashboard:
-        if application_id is not None:
-            raise UnknownRoleError(
-                "an application id names an Entra ID app registration; on this deployment "
-                "the service creates the dashboard's own client: leave it out"
-            )
-        client_id = f"{DASHBOARD_PREFIX}{dashboard_slug(name)}"
-        made = await self._call(
-            "POST",
-            "/clients",
-            json=self._client(client_id, self._settings.oidc_audience or "osprey-conduit"),
+    async def remove_dashboard_clients(self) -> list[str]:
+        """Remove every `osprey-dashboard-*` client the realm holds, with its service account and
+        secret (dashboard accounts were removed in 0.7.7, D-372, D-380): the upgrade's step,
+        run at every start, so it is done once whatever happens and does nothing after. Answers
+        the client ids removed. Only the realm's own "done" counts; anything else is said."""
+        found = await self._call(
+            "GET", "/clients", params={"clientId": DASHBOARD_PREFIX, "search": "true"}
         )
-        if made.status_code == 409:
-            raise DashboardExistsError(client_id)
-        if made.status_code != 201:
+        if found.status_code != 200:
             raise IdentityAdminRefused(
-                f"the identity provider did not register the dashboard ({made.status_code})"
+                f"the identity provider did not list the dashboard clients ({found.status_code})"
             )
-        uuid = await self._uuid(client_id)
-        if uuid is None:
-            raise IdentityAdminRefused("the dashboard was registered but cannot be found")
-        secret = str((await self._call("GET", f"/clients/{uuid}/client-secret")).json()["value"])
-        account = (await self._call("GET", f"/clients/{uuid}/service-account-user")).json()
-        attributes = {**(account.get("attributes") or {}), "clearance": [clearance],
-                      "org_unit": [org_unit], "roles": ["reports_viewer"],
-                      "receivable_handling_codes": ["P"]}  # fmt: skip
-        await self._call(
-            "PUT", f"/users/{account['id']}", json={**account, "attributes": attributes}
-        )
-        return RegisteredDashboard(
-            dashboard=DashboardIdentity(client_id=client_id, account_id=str(account["id"]),
-                                        name=client_id.removeprefix(DASHBOARD_PREFIX),
-                                        clearance=clearance, org_unit=org_unit),
-            secret=secret,
-        )  # fmt: skip
-
-    async def delete_dashboard(self, client_id: str) -> None:
-        if not client_id.startswith(DASHBOARD_PREFIX):
-            raise UnknownRoleError(f"{client_id} is not a dashboard identity")
-        uuid = await self._uuid(client_id)
-        if uuid is None:
-            raise NoSuchDashboard("no such dashboard")
-        gone = await self._call("DELETE", f"/clients/{uuid}")
-        if gone.status_code == 404:
-            # It went between the lookup and this call: the provider holds no such dashboard.
-            raise NoSuchDashboard("no such dashboard")
-        if gone.status_code not in (200, 204):
-            # Only the realm's own "done" is a removal (as `remove person` reads it): a 5xx or a 409
-            # leaves the dashboard registered with its working secret, and says so.
-            raise IdentityAdminRefused(
-                f"the identity provider did not remove the dashboard ({gone.status_code})"
-            )
+        removed: list[str] = []
+        for client in found.json():
+            client_id = str(client.get("clientId", ""))
+            if not client_id.startswith(DASHBOARD_PREFIX):
+                continue
+            gone = await self._call("DELETE", f"/clients/{client['id']}")
+            if gone.status_code not in (200, 204, 404):
+                raise IdentityAdminRefused(
+                    f"the identity provider did not remove {client_id} ({gone.status_code})"
+                )
+            removed.append(client_id)
+        return removed
 
 
 __all__ = [
-    "CONDUIT_ACCOUNTS", "DashboardExistsError", "DashboardIdentity", "IdentityAdmin",
-    "IdentityAdminRefused", "NoSuchDashboard", "OrganisationArrival", "PersonAccount",
-    "PersonActionRefused", "RegisteredDashboard",
+    "CONDUIT_ACCOUNTS", "IdentityAdmin",
+    "IdentityAdminRefused", "OrganisationArrival", "PersonAccount",
+    "PersonActionRefused",
     "UnknownRoleError", "allowed_role",
 ]  # fmt: skip

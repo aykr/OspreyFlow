@@ -18,8 +18,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -34,8 +34,8 @@ import { showRulesAndAlerts } from "./rulesAndAlerts.js";
 import { aboutOf } from "./rulesAbout.js";
 import type { LeafId } from "./views/rulesAndAlertsNav.js";
 import { draftGet, framePost, newRuleGet, newRuleHref } from "./ruleDraft.js";
-import { conditionPage, countPage, editorAct, linkPage, patternNewPage } from "./ruleEditor.js";
-import { changesGet, ruleGet, ruleHref } from "./rule.js";
+import { conditionPage, countPage, editorAct, linkPage, patternChangePage, patternNewPage } from "./ruleEditor.js";
+import { changesGet, ruleAct, ruleGet, ruleHref } from "./rule.js";
 
 interface Settings {
   forward: ForwardSettings | undefined;
@@ -92,7 +92,8 @@ async function rulesGet(req: Request, res: Response): Promise<void> {
   // Held rows left Rules and alerts for Load data > the dataset > Runs (WP-DS item 3, Q1): the old view is a path nothing serves.
   if (req.query["held"] !== undefined) return notFound(res);
   // RULE-ED (R113): a draft's condition and count pages, and its actions (remove, Preview, Test, Deploy).
-  if (req.query["draft"] !== undefined && (req.query["condition"] !== undefined || req.query["count"] !== undefined || req.query["link"] !== undefined)) {
+  if (req.query["draft"] !== undefined && (req.query["condition"] !== undefined || req.query["count"] !== undefined || req.query["link"] !== undefined || req.query["pattern"] !== undefined)) {
+    if (req.query["pattern"] !== undefined) return req.query["pattern"] === "1" ? patternChangePage(req, res, caseId) : notFound(res);
     if (req.query["link"] !== undefined) return linkPage(req, res, caseId);
     return req.query["condition"] !== undefined ? conditionPage(req, res, caseId) : countPage(req, res, caseId);
   }
@@ -107,6 +108,8 @@ async function rulesGet(req: Request, res: Response): Promise<void> {
     if (req.method === "POST") return framePost(req, res, caseId);
     return req.query["draft"] !== undefined ? draftGet(req, res, caseId) : newRuleGet(req, res, caseId);
   }
+  // W14 (ADR-146 Amendment 14): a rule's own controls, each its route's (stop, ask, withdraw, approve, turn down, start again).
+  if (req.query["rule"] !== undefined && req.method === "POST") return ruleAct(req, res, caseId);
   if (req.method !== "GET") return notFound(res);
   // RM2a2: one rule, its file, or the case's Changes, on the same page.
   if (req.query["rule"] !== undefined) return ruleGet(req, res, caseId);
@@ -115,16 +118,18 @@ async function rulesGet(req: Request, res: Response): Promise<void> {
   const part = req.query["part"];
   if (part !== undefined && part !== "screening") return notFound(res);
   const screening = part === "screening";
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return unreadable(res, settings, 503);
-  let conduit: Conduit;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return unreadable(res, settings, 503);
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: rules: the person's access could not be prepared (502)");
     return draw(res, 502, { kind: "unreadable" });
   }
+  // Signed in and a Conduit set: checked above, with nothing awaited since.
+  if (conduit === undefined) return unreadable(res, settings, 503);
   // One read: the inventory's, or for the screening view the lists' (batch 9: the inventory no longer draws the lists, so reads none).
   const answers: Reply[] = [];
   for (const path of [screening ? v1("screening-lists") : v1("investigations", caseId, "alert-sources")]) {

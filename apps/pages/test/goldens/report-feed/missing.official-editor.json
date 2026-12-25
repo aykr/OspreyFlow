@@ -5,7 +5,7 @@
         "error": "investigation_not_found"
       },
       "method": "GET",
-      "path": "/v1/investigations/case-that-is-not-there/reports/feed",
+      "path": "/v1/investigations/case-that-is-not-there/reports",
       "query": {
         "format": "csv",
         "weeks": "12"

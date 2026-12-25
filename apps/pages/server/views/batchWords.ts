@@ -7,7 +7,7 @@
  * only "Nothing was kept." to a refusal whose words do not already say it, and never an exception's text. The add-by-list counts are
  * said by the shared `countSentence`, exactly as the workspace says them.
  */
-import { capSentence, countSentence } from "@ospreyflow/glass-shared";
+import { capSentence, countSentence, rightName } from "@ospreyflow/glass-shared";
 import type { IdentifierCounts } from "@ospreyflow/glass-shared";
 
 const COUNT = new Intl.NumberFormat("en-GB");
@@ -54,8 +54,9 @@ export const ADD_WORDS = {
   fewer: "Add fewer at once",
   editorNeeded: "You need the Editor level on this case to change its graph. Nothing was added.",
   /** RR1-F4 (D-225): the form is not drawn to a reader whose rights or level the add would refuse; this is said in its place. */
-  noAdd: "Adding items to this case's graph needs the right to investigate and the Editor level on the case. Ask the case's Author for the level, or an administrator for the right.",
-  rightNeeded: "Adding items to the graph needs the right to investigate, which your account does not hold. Ask an administrator to give it to you. Nothing was added.",
+  // S1-P: the add asks the graph's part (`work_graph`), named as Admin names it.
+  noAdd: `Adding items to this case's graph needs the right “${rightName("work_graph")}” and the Editor level on the case. Ask the case's Author for the level, or an administrator for the right.`,
+  rightNeeded: `Adding items to the graph needs the right “${rightName("work_graph")}”, which your account does not hold. Ask an administrator to give it to you. Nothing was added.`,
   failed: "The list could not be counted or added just now. Nothing was added. Try again in a few minutes.",
   unreadable: "This case could not be read just now. Nothing is shown. Try again in a few minutes.",
   toGraph: "Back to the live graph",

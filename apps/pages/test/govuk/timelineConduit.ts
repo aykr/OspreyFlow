@@ -10,7 +10,7 @@
  *  - then who the bearer is (FastAPI's `HTTPBearer`, a dependency): none is 401 `{"detail": "Not authenticated"}`; one it does not know
  *    is 401 with the resolver's own reason;
  *  - then the route-level right (`require_right(Right.INVESTIGATE)`, solved before the body is validated and before the case's gate):
- *    403 `{"detail": {"error": "right_required", "right": "investigate"}}`;
+ *    403 `{"detail": {"error": "right_required", "right": "work_graph"}}`;
  *  - for the histogram, then the body (`HistogramRequest`): not JSON, no `filter.investigation_scope`, an unknown `bucketing`,
  *    `fixed_interval` without a positive `interval_seconds`, or `categorical` without a `field` is 422 with FastAPI's `detail` list (the
  *    model's validator). FC6 part 4: `categorical` by `edge_type` (a top-level event column, `_TOP_LEVEL_FIELDS`) is answered as the
@@ -37,6 +37,7 @@
 import { createServer } from "node:http";
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { withParts } from "@ospreyflow/glass-shared";
 
 export interface Reader {
   token: string;
@@ -124,7 +125,7 @@ export interface TimelineConduit {
 
 export const NOT_FOUND_CASE = { error: "investigation_not_found" };
 export const UNKNOWN_BEARER = "token is missing required claim: subject ('sub')";
-export const RIGHT_REFUSAL = { detail: { error: "right_required", right: "investigate" } };
+export const RIGHT_REFUSAL = { detail: { error: "right_required", right: "work_graph" } };
 /** FastAPI's 422 for `fixed_interval` without `interval_seconds` (the model's own validator), its one detail's message. */
 export const INTERVAL_REQUIRED = "Value error, interval_seconds is required for fixed_interval bucketing";
 /** FastAPI's 422 for `categorical` without `field` (the same validator). */
@@ -242,7 +243,7 @@ export async function timelineConduit(options: TimelineConduitOptions): Promise<
     if (token === undefined) return send(401, { detail: "Not authenticated" });
     const reader = options.readers.find((r) => r.token === token);
     if (!reader) return send(401, { detail: UNKNOWN_BEARER });
-    if (!reader.rights.includes("investigate")) return send(403, RIGHT_REFUSAL);
+    if (!withParts(reader.rights).includes("work_graph")) return send(403, RIGHT_REFUSAL);
     const visible = (c: TimelineCase): boolean => c.owning_unit === reader.unit && reader.levels[c.id] !== undefined;
     // Rule 3, as the adapter's query: an event the reader may not read, or with an end they may not read, is neither counted nor listed.
     const readable = (e: ReturnType<typeof eventOf>): boolean =>

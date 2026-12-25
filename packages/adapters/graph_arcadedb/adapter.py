@@ -141,6 +141,7 @@ from .builders import (
     SuggestLocationsBuilder,
     SuggestNodesBuilder,
     render_count_deleted_visible_gremlin,
+    render_count_taken_back_links_visible_gremlin,
     render_count_visible_gremlin,
     render_edges_among_gremlin,
     render_existing_ids_sql,
@@ -172,6 +173,7 @@ from .lookup import unique_id_types, vertex_records
 from .naming import (
     logical_type_name,
     physical_edge_labels,
+    physical_type_labels,
     physical_type_name,
     set_edge_aliases,
 )
@@ -1010,7 +1012,8 @@ class GraphArcadeDBAdapter:
             if edge_type is None or "*" in allowed:
                 anything = True
                 break
-            joined.update(physical_type_name(t) for t in allowed)
+            # ET-P (0.7.7): an end of a type proposed in a case is stored under its own label.
+            joined.update(label for t in allowed for label in physical_type_labels(t))
         types: set[str] | None = None if anything else joined
         ends = await self._vertex_records(
             ids, tx=tx, types=None if types is None else sorted(types)
@@ -1089,6 +1092,20 @@ class GraphArcadeDBAdapter:
             rids = await self._record_ids(types, chunk)
             # Sent even when no id resolved: an absent id must cost what a hidden one costs.
             query = render_count_deleted_visible_gremlin(rids, self._access, principal)
+            results = await self._client.gremlin(query)
+            counted += int(results[0].get("result") or 0) if results else 0
+        return counted
+
+    async def count_taken_back_links_visible(
+        self, edge_ids: Sequence[EdgeId], principal: Principal
+    ) -> int:
+        counted = 0
+        chunks = _id_chunks(edge_ids)
+        types = await self._types_with_unique_id("edge") if chunks else []
+        for chunk in chunks:
+            rids = await self._record_ids(types, chunk)
+            # Sent even when no id resolved: an absent id must cost what a hidden one costs.
+            query = render_count_taken_back_links_visible_gremlin(rids, self._access, principal)
             results = await self._client.gremlin(query)
             counted += int(results[0].get("result") or 0) if results else 0
         return counted
@@ -1362,7 +1379,8 @@ class GraphArcadeDBAdapter:
         if not chunks:
             return {}
         types = await self._types_with_unique_id("vertex")
-        label = physical_type_name(target_type)
+        # ET-P (0.7.7): every stored label the type answers to, its aliases' with its own.
+        labels = set(physical_type_labels(target_type))
         query = {
             (last, found): render_reach_step_gremlin(
                 self._access, principal, target_type=target_type, last=last, any_record=found
@@ -1397,7 +1415,7 @@ class GraphArcadeDBAdapter:
                     for subject in standing:
                         if there in passed[subject]:
                             continue
-                        if row["l"] == label:
+                        if row["l"] in labels:
                             reached = str(row["i"])
                             if subject not in found or reached < found[subject]:
                                 found[subject] = reached

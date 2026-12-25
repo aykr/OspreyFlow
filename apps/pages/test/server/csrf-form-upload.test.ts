@@ -20,10 +20,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
-import { CSRF_REFUSED } from "../../server/csrf.js";
+import { CSRF_REFUSED } from "../../areas/shell/server/csrf.js";
 import { FORM_UPLOAD_WORDS } from "../../server/formUpload.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";

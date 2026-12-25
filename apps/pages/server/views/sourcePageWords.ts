@@ -45,12 +45,7 @@ export interface LineageRow {
 const STATUS_WORDS: Record<string, string> = { draft: "draft", published: "deployed", flagged: "needs attention", superseded: "previous version" };
 export const statusWords = (status: string): string => STATUS_WORDS[status] ?? status;
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-/** A date as the screen says it ("22 November 2026", in UTC); null for one that is not a date. */
-export function onDate(iso: string): string | null {
-  const at = new Date(iso);
-  return Number.isNaN(at.getTime()) ? null : `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()] ?? ""} ${at.getUTCFullYear()}`;
-}
+export { onDate } from "./onDate.js";
 
 export const SOURCE_PAGE_WORDS = {
   title: "Load data · Source",

@@ -57,15 +57,15 @@ import type { Request, Response } from "express";
 
 import { eventsElsewhereParts } from "@ospreyflow/glass-shared";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { atLeast, levelOfPerson, mayDo } from "./mayDo.js";
 import { clearLit, markLit, timelineLight } from "./timelineLit.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
-import { rightsOf } from "./views/reportsNav.js";
+import { rightsOf } from "./views/rightsBody.js";
 import { RIGHT_NEEDED_WORDS, rightNeeded, rightRequired } from "./views/rightNeededWords.js";
 import { refusalWords } from "./views/studioWords.js";
 import {
@@ -351,16 +351,18 @@ async function timelineGet(req: Request, res: Response): Promise<void> {
   const ended = (): void => void res.status(401).render("timeline", context({ kind: "ended" }, { ended: refusalWords(401, undefined, "") }));
 
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return unreadable(503);
-  let conduit: Conduit;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return unreadable(503);
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: timeline: the person's access could not be prepared (502)");
     return unreadable();
   }
+  // Signed in and a Conduit set: checked above, with nothing awaited since.
+  if (conduit === undefined) return unreadable(503);
 
   if (window !== null && "refused" in window) {
     const from = typeof req.query["from"] === "string" ? req.query["from"] : "";

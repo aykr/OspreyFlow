@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from typing import Any
@@ -40,7 +40,9 @@ from schemas.rights import (
     ADMINISTRATION_RIGHTS,
     CUSTOM_ROLE_PREFIX,
     RETIRED_RIGHTS,
+    RETIRED_TO_NOTHING,
     SINGLE_RIGHT_PREFIX,
+    SPLIT_RIGHTS,
     Right,
     forbidden_pairs_in,
     right_name,
@@ -128,6 +130,28 @@ class RoleRefused(Exception):
         self.detail = detail
 
 
+#: 066 (the owner, 24 December 2026): `watch_ask` may be given to others and never to oneself, by
+#: any road: a role holding it, a single grant, a role one already holds that gains it. Two people
+#: may each give it to the other (the audit shows both).
+WATCH_ASK_NOT_TO_YOURSELF = (
+    "You may give See and manage Ask AI's safeguards to others, not to yourself."
+)
+
+
+def refuse_watch_ask_to_yourself() -> RoleRefused:
+    return RoleRefused("not_to_yourself", WATCH_ASK_NOT_TO_YOURSELF)
+
+
+WATCH_ASK_NOT_LINKED = (
+    "This account holds See and manage Ask AI's safeguards, so an organisation sign-in cannot be "
+    "linked to it here. An operator links it on the server."
+)
+
+
+def refuse_watch_ask_link() -> RoleRefused:
+    return RoleRefused("watch_ask_account", WATCH_ASK_NOT_LINKED)
+
+
 def giver_may_give(right: Right, giver_rights: Iterable[Right]) -> bool:
     """Whether someone holding `giver_rights` may put `right` in a role, or give it: the owner's
     ruling on L2.5 Q3b (a), 8 November 2026. An administration right only by a holder of it, every
@@ -158,7 +182,25 @@ def role_refusal(
         raise RoleRefused("name_taken", f"a role called {name.strip()} already exists")
     if not rights:
         raise RoleRefused("no_rights", "a role needs at least one right")
+    # 0.7.7 (adviser 030): a right retired to nothing is offered to no one; a role naming it is
+    # refused in words, as `investigate` is, never as a name this deployment does not know.
+    retired = sorted({n for n in rights if n in RETIRED_TO_NOTHING})
+    if retired:
+        raise RoleRefused(
+            "retired_right",
+            f"the right {right_name(retired[0])} is retired and guards nothing "
+            f"({RETIRED_TO_NOTHING[retired[0]]}): leave it out of the role",
+            right=retired[0],
+        )
     parsed = parse_rights(rights)
+    # S1 (015 question 3): `investigate` is retired, offered to no one: a role names its parts.
+    if Right.INVESTIGATE in parsed:
+        raise RoleRefused(
+            "retired_right",
+            "the right to investigate is now its parts: choose the ones the role needs "
+            f"({rights_listed(sorted(r.value for r in SPLIT_RIGHTS[Right.INVESTIGATE]))})",
+            right=Right.INVESTIGATE.value,
+        )
     pairs = forbidden_pairs_in(parsed)
     if pairs:
         a, b = pairs[0]
@@ -412,9 +454,17 @@ class CustomRoleStore:
         return _role(row)
 
     async def update(
-        self, role_id: str, name: str, rights: Sequence[Right], *, by: str
+        self,
+        role_id: str,
+        name: str,
+        rights: Sequence[Right],
+        *,
+        by: str,
+        also: Callable[[Any], Awaitable[None]] | None = None,
     ) -> tuple[CustomRole, CustomRole]:
-        """A new version; the one before it and the one after, for the audit."""
+        """A new version; the one before it and the one after, for the audit. `also` runs inside the
+        transaction, given its connection, so what it writes (audit rows) commits or fails with
+        the change."""
         now = datetime.now(UTC)
         values = [r.value for r in rights]
         async with self._pool.acquire() as conn, conn.transaction():
@@ -447,6 +497,8 @@ class CustomRoleStore:
                 by,
                 now,
             )
+            if also is not None:
+                await also(conn)
         return _role(before), _role(after)
 
     async def versions(self, role_id: str) -> list[CustomRoleVersion]:

@@ -110,7 +110,6 @@ from harness.render import (
     write_store_files,
 )
 from harness.render import write as write_artefacts
-from harness.reporting import reporting_secrets
 from harness.site import (
     TLS_FINGERPRINT_FILE,
     answer_localhost_with_loopback,
@@ -1041,12 +1040,107 @@ def holds_a_retired_gateway_master(env_text: str) -> bool:
 #: Amendments 2 and 3). Superset left the product in 0.7.6, so a deployment's next render drops them
 #: from `deployment.env` instead of carrying them over; its sign-in client goes from the realm with
 #: them (`harness.realm.RETIRED_CLIENT_IDS`).
+#:
+#: 0.7.7 item 8.3 (the owner's ruling, D-372 and D-380): the report sync's settings and secrets,
+#: written by `harness.reporting` while it was a component, likewise. Its settings are not secrets
+#: and no render writes them now; they are named here too, so that no line of the sync's is ever
+#: carried over, whatever a later `_SECRET_KEY` matches.
 RETIRED_SECRET_KEYS = frozenset({
     "SUPERSET_SECRET_KEY",
     "SUPERSET_OIDC_CLIENT_SECRET",
     "SUPERSET_EMBEDDER_PASSWORD",
     "SUPERSET_GUEST_TOKEN_SECRET",
+    "REPORT_MART_READER",
+    "REPORT_MART_READER_PASSWORD",
+    "REPORT_SYNC_TOKEN_URL",
+    "REPORT_SYNC_CONDUIT_URL",
+    "REPORT_SYNC_INTERVAL_SECONDS",
+    "REPORT_SYNC_SCOPE",
+    "REPORT_SYNC_DASHBOARDS",
 })
+
+
+#: 0.7.7 item 0.2 (hand-off 008): Lite's graph-store heap, the operator's own setting, which wins.
+HEAP_KEY = "OSPREY_ARCADEDB_HEAP"
+#: The heap `apply` last sized from Docker's memory, written beside `HEAP_KEY` whenever it differs
+#: from the heap before 008, so a later `apply` can tell the product's value from the operator's.
+HEAP_SIZED_KEY = "OSPREY_ARCADEDB_HEAP_SIZED"
+
+
+def docker_memory_bytes() -> int | None:
+    """The memory Docker reports (`docker info`'s `MemTotal`, in bytes): the same reading
+    preflight's memory check makes (`harness.preflight.context.default_memory_probe`) and the
+    doctor makes (`ospreyflow.doctor`'s `MemTotal`). None when Docker does not say."""
+    from harness.preflight.context import default_memory_probe
+
+    try:
+        return default_memory_probe()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def lite_heap_lines(previous: str, memory: int | None) -> tuple[list[str], str]:
+    """0.7.7 item 0.2 (hand-off 008): Lite's `deployment.env` heap lines, and the sentence `apply`
+    says of them.
+
+    **Whose value is it.** `previous` (the deployment's `deployment.env` before this apply, empty
+    on a first install) holds the product's heap when its `HEAP_KEY` value is the one `apply` last
+    sized (`HEAP_SIZED_KEY`) or, with no `HEAP_SIZED_KEY`, the heap every Lite install was given
+    before 008 (`LITE_HEAP_BEFORE_008`). Any other value is the operator's and is kept, with its
+    `HEAP_SIZED_KEY` as it was, so it stays the operator's on every later apply. The one value that
+    cannot be told apart: an install made before 008 whose operator typed the default itself — it
+    is taken as the default.
+
+    The product's heap (or none) is sized from `memory` (`profiles.lite_arcadedb_heap_gib`). Where
+    Docker did not say, the product's earlier heap is kept, or on a first install the heap before
+    008."""
+    from harness.profiles import (
+        LITE_HEAP_BEFORE_008,
+        lite_arcadedb_heap_gib,
+        lite_heap_opts,
+    )
+
+    held = _env_pairs(previous)
+    value, sized = held.get(HEAP_KEY), held.get(HEAP_SIZED_KEY)
+    if value is not None and value != (sized if sized is not None else LITE_HEAP_BEFORE_008):
+        kept = [f"{HEAP_KEY}={value}", *([f"{HEAP_SIZED_KEY}={sized}"] if sized else [])]
+        return kept, (
+            f"the graph store's heap is your own ({HEAP_KEY}={value} in deployment.env), kept"
+        )
+    if memory is None and value is not None:
+        kept = [f"{HEAP_KEY}={value}", *([f"{HEAP_SIZED_KEY}={sized}"] if sized else [])]
+        return kept, "Docker did not say how much memory it has, so the graph store's heap is kept"
+    heap = lite_arcadedb_heap_gib(memory)
+    opts = lite_heap_opts(heap)
+    lines = [f"{HEAP_KEY}={opts}"]
+    if opts != LITE_HEAP_BEFORE_008:
+        lines.append(f"{HEAP_SIZED_KEY}={opts}")
+    if memory is None:
+        return lines, (
+            f"Docker did not say how much memory it has, so the graph store's heap is {heap} GiB"
+        )
+    return lines, (
+        f"the graph store's heap is {heap} GiB, a quarter of Docker's {memory / 1024**3:.1f} GiB "
+        f"(4 to 8 GiB); to set your own, change {HEAP_KEY} in deployment.env, which apply "
+        "then keeps"
+    )
+
+
+def with_lite_heap(text: str, lines: Sequence[str]) -> str:
+    """`text` (a `deployment.env`) with its heap lines replaced by `lines`, where the first was."""
+    out: list[str] = []
+    placed = False
+    for line in text.splitlines():
+        key = line.partition("=")[0]
+        if key in (HEAP_KEY, HEAP_SIZED_KEY) and not line.startswith("#"):
+            if not placed:
+                out += lines
+                placed = True
+            continue
+        out.append(line)
+    if not placed:
+        out += lines
+    return "\n".join(out) + "\n"
 
 
 API_PORT_KEY = "OSPREY_API_PORT"
@@ -1715,6 +1809,7 @@ def stage_deployment(
     previous_env: str,
     environ: Mapping[str, str],
     installed: Path | None = None,
+    memory_of_docker: Callable[[], int | None] | None = None,
 ) -> Staged:
     """Step 1, shared by an install and by `--reapply` (ADR-137): every file of the deployment
     rendered into `stage`, a folder beside the deployment's own at the same depth (so a relative
@@ -1797,8 +1892,6 @@ def stage_deployment(
         + f"OIDC_TOKEN_EXCHANGE_CLIENT_ID={CONDUIT_CLIENT_ID}\n"
         + f"OIDC_TOKEN_EXCHANGE_CLIENT_SECRET={secret}\n"
         + f"OIDC_ADMIN_USERS_URL=http://keycloak:8080/admin/realms/{realm}/users\n"
-        # ADR-111 Amendment 2: the reporting components' secrets, only for what is switched on.
-        + reporting_secrets(config)
         + pages_secret_lines()
         + analytics_secret_lines(config)
         + proxy_lines
@@ -1832,7 +1925,16 @@ def stage_deployment(
         kept = access_token_sign_in.with_installer_secret(kept, config, environ)
     except ValueError as refused:
         raise ApplyFailed("render", str(refused)) from None
-    write_private(env_path, keep_the_api_port(kept, environ, previous_env))
+    kept = keep_the_api_port(kept, environ, previous_env)
+    if config.profile is Profile.LOCAL_LITE:
+        # 0.7.7 item 0.2 (hand-off 008): Lite's graph-store heap from Docker's memory; the
+        # operator's own kept. Lite alone: Small, a cluster and a cloud platform keep their own.
+        heap_lines, heap_words = lite_heap_lines(
+            previous_env, (memory_of_docker or docker_memory_bytes)()
+        )
+        kept = with_lite_heap(kept, heap_lines)
+        print(f"apply: {heap_words}.", flush=True)
+    write_private(env_path, kept)
     if holds_a_retired_gateway_master(previous_env):
         print(f"apply: {RETIRED_GATEWAY_MASTER_WORDS}.", flush=True)
     # What the file now holds, not what this run minted: where a secret was kept, the stores and
@@ -1961,10 +2063,11 @@ def main(
     global _PROGRESS  # noqa: PLW0603 -- the one run's, read by the stages below
     _PROGRESS = Progress(args.progress, args.progress_events)
     # ADR-095 Amendment 4: a model this release no longer ships, named in osprey.yaml (an earlier
-    # install wrote every model out), is said once, on a first apply and a reapply alike.
-    # A file that does not load says nothing here: its refusal is the apply's own, below.
+    # install wrote every model out), is said once, on a first apply and a reapply alike; and
+    # (0.7.7 item 8.3) a `reporting:` block, the report sync's, set aside. A file that does not
+    # load says nothing here: its refusal is the apply's own, below.
     try:
-        notices = load_config(args.config).models.retired_notices if args.config.is_file() else []
+        notices = load_config(args.config).retired_notices if args.config.is_file() else []
     except Exception:  # noqa: BLE001
         notices = []
     for notice in notices:
@@ -2100,11 +2203,6 @@ def main(
         # ADR-135 Amendment 2 decision 3: the installer's model keys go into the gateway.
         result.record("model keys", move_model_keys_into_gateway(compose_file))
 
-        # 4a. The deployment's extraction model downloaded before the install says it is ready
-        # (build order step 25 (a), found on the first server: a fresh Small reported ready while
-        # `ollama-models` was still fetching the 14b, and Ask answered 404 for two minutes).
-        result.record("models", _wait_for_models(compose_file, config))
-
         # 4b. The two service-account grants a realm import cannot express, because it would need
         # client ids that do not exist until the import has run. Separate grants on purpose: the
         # pre-check must not borrow the impersonation client's own authority.
@@ -2157,6 +2255,14 @@ def main(
             )
             result.record("search index", "rebuilt from the graph")
             _PROGRESS.end("search rebuild")
+
+        # 4e. The deployment's extraction model downloaded before the install says it is ready
+        # (build order step 25 (a), found on the first server: a fresh Small reported ready while
+        # `ollama-models` was still fetching the 14b, and Ask answered 404 for two minutes). After
+        # the demo accounts and the search rebuild, which need no model
+        # (`tests/harness/test_apply_steps_go_forward.py`), so an install's steps only go forward:
+        # the drawings' step 3, Start the service, then step 4, Download the AI models (INS-1).
+        result.record("models", _wait_for_models(compose_file, config))
 
         # 5. Seed, under the ordering guard.
         datasets = [d for d in args.seed.split(",") if d]

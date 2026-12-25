@@ -14,6 +14,7 @@ This module depends on nothing but the standard library, as the rest of the comm
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 #: The `appearance.brand` values a deployment may set. `ospreyflow` is the GOV.UK pages without the
@@ -50,6 +51,15 @@ class Domain:
     service_name: str | None
     #: Said at the end of the install.
     note: str = ""
+    #: INS-1 (D-389): what the install's screens say of the demonstration this starter loads, read
+    #: from here and written nowhere else. Its name; what it is, in a few words; and the sentence
+    #: that says where it opens (`{name}` is the name). Empty where the starter loads none.
+    demo_name: str = ""
+    demo_about: str = ""
+    demo_opens: str = ""
+    #: The case the demonstration opens on, which the end screen names ("Try first"); empty where
+    #: the drawings give none.
+    demo_case: str = ""
 
 
 DOMAINS: dict[str, Domain] = {
@@ -57,9 +67,18 @@ DOMAINS: dict[str, Domain] = {
         "crime",
         "Crime and intelligence analysis",
         ("niem",),
-        ("prison-intelligence", "hmp"),
+        # D-388 (the owner, 22 December 2026): HMP is kept as test data and no longer loaded here;
+        # `ospreyflow demo add hmp` still adds it.
+        ("prison-intelligence",),
         True,
         "Analyse crime intelligence",
+        demo_name="Prison Intelligence",
+        demo_about="a prison's records, end to end",
+        demo_opens=(
+            '{name} opens on one case, "Fenwick Moor throw-overs", with its people, calls, '
+            "visits and reports."
+        ),
+        demo_case="Fenwick Moor throw-overs",
     ),
     "aml": Domain(
         "aml",
@@ -70,17 +89,28 @@ DOMAINS: dict[str, Domain] = {
         "Investigate money laundering",
         "Operation Ledger brings its synthetic screening lists; its typology and screening "
         "templates are deployed in the case as its walkthrough describes (DEMO_GUIDE.md §8b).",
+        demo_name="Operation Ledger",
+        demo_about="a bank's accounts, screened and traced",
+        demo_opens=(
+            "{name} opens on a finished example: a sketch, a saved connection and a published "
+            "dossier."
+        ),
     ),
     "fraud": Domain(
         "fraud",
         "Fraud detection",
         ("fibo",),
+        # D-391: Fixture Corp opens the Fraud choice until Public money loads and its walkthrough
+        # passes; the screens read the demonstration from here, so that change is made here alone.
         ("fixture-corp",),
         True,
         "Investigate fraud",
         "PaySim (6.36 million simulated mobile-money transactions) is offered as your own "
         "download, never fetched by the install: get it from https://www.kaggle.com/datasets/"
         "ealaxi/paysim1, then run ospreyflow demo add paysim --file <path>.",
+        demo_name="Fixture Corp",
+        demo_about="a company's email network",
+        demo_opens="{name} opens on its own case, with its people and the emails between them.",
     ),
     "cyber": Domain(
         "cyber",
@@ -91,6 +121,9 @@ DOMAINS: dict[str, Domain] = {
         "Investigate cyber incidents",
         "A public network-traffic dataset can be added beside it: ospreyflow demo add public "
         "--file <path> --manifest vast-2012-mc2 (section 1a of the administration guide).",
+        demo_name="Cyber Intrusion",
+        demo_about="a threat actor's campaign against a water company",
+        demo_opens=("{name} opens on a story: a saved connection and a published dossier."),
     ),
     "blank": Domain(
         "blank",
@@ -103,6 +136,20 @@ DOMAINS: dict[str, Domain] = {
         "cases you create.",
     ),
 }
+
+
+def demo_names(packs: Sequence[str]) -> str:
+    """What the install's screens call the demonstration made of `packs`, from the table above:
+    the names of the domains that load them ("A", "A and B"), else the pack's own id; empty where
+    there are none."""
+    named: list[str] = []
+    for pack in packs:
+        found = next(
+            (d.demo_name for d in DOMAINS.values() if pack in d.demo_packs and d.demo_name), pack
+        )
+        if found not in named:
+            named.append(found)
+    return " and ".join(named) if len(named) < 3 else ", ".join(named[:-1]) + " and " + named[-1]
 
 
 class UnknownStarter(ValueError):

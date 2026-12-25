@@ -26,6 +26,7 @@
         {
           "created_at": "2026-11-01T09:00:00Z",
           "created_by": "someone-synthetic",
+          "created_by_name": null,
           "dataset_ids": [],
           "datasets": [],
           "domains": [],

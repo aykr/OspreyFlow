@@ -28,7 +28,6 @@ RENAMED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("dataset_loads", "owning_unit"),
     ("datasets", "owning_unit"),
     ("document_texts", "owning_unit"),
-    ("entra_dashboards", "org_unit"),
     ("entra_people", "org_unit"),
     ("entra_people", "admin_org_unit"),
     ("extraction_candidates", "owning_unit"),

@@ -48,4 +48,17 @@ test.describe("Trends with scripts switched off", () => {
       expect(conduit.calls.some((c) => c.method === "POST" && c.url.endsWith("/dossiers/dossier-harbour/results"))).toBe(true);
     });
   });
+
+  test("TKO7: with scripts off, the list's cards draw their charts, and Enter on a card's The figures as a table opens its table (0.7.7 p43)", async ({ page }) => {
+    await withService("trend-many", async (s) => {
+      await page.goto(`${s.base}/session/sign-in`);
+      await page.goto(`${s.base}${PAGE}`);
+      const card = page.locator("li.app-trend-card").first();
+      await expect(card.locator("rect.pack-trend__bar")).toHaveCount(9);
+      await expect(card.getByRole("table")).toBeHidden();
+      await focusThenEnter(page, card.getByText("The figures as a table"));
+      await expect(card.getByRole("table")).toBeVisible();
+      await expect(page.getByText("Charts are drawn for the first 8 saved trends. The other 2 are listed by name.")).toBeVisible();
+    });
+  });
 });

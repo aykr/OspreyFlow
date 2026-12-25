@@ -1,8 +1,10 @@
 """The terminal screen for an install (0.7.6 steps 4 and D2): draws `ScreenModel` only.
 
 Screen 8 (progress: a row per stage, the running one counting its time from this screen's own
-clock, a log pane that keeps every line), screen 9 (failure: the stage, the exit code, the step's
-last 20 lines, and the three choices) and screen 10 (done).
+clock, a log pane that keeps every line), the failure screen (INS-1 part 3, as drawn: the step that
+stopped, what works, what happened in one plain phrase, the choices, the command for later and the
+log's path; never the exit code or the log's content, which D shows the step's last lines of) and
+screen 10 (done).
 
 Textual is an optional extra (`pip install ospreyflow-cli[screen]`, pinned in
 `screen.requirements.txt`), so this module imports nothing outside the standard library when it
@@ -15,8 +17,11 @@ there is no second program to start and no way for the install's text to land on
 not own (what the thread prints is caught as the step's lines).
 
 Every action is reachable by keyboard alone (CLAUDE.md rule 13): `q` quits (once the install has
-ended), `l` moves to the log, `r` to the rows, `s` saves the log; Tab and Shift+Tab move between
-them as in any terminal screen, Enter presses a button. The mouse is never required.
+ended), `d` shows or folds the details (the stages' rows and the log, under the drawn steps: INS-1),
+`l` moves to the log, `r` to the rows, `s` saves the log; on the end, `t` shows how to trust the
+certificate, `o` opens the address, `d` the closing lines, Enter finishes; on a failure, Up and
+Down choose, Enter takes the choice, Esc stops here and `d` shows the step's last lines. Tab and
+Shift+Tab move between them as in any terminal screen. The mouse is never required.
 """
 
 from __future__ import annotations
@@ -29,23 +34,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import questions
+from . import install_steps, screen_cloud, screen_steps, screen_top
 from .progress import Event, Output, StageBegan
-from .screen_model import FailureAsk, ScreenModel, Session
+from .screen_model import FailureAsk, PlanAsk, ScreenModel, Session
 
 #: The words each status is drawn as. A status is never colour alone: the word is always there.
 STATUS_WORDS = {"running": "running", "done": "done", "skipped": "skipped", "failed": "FAILED"}
-#: The three choices of screen 9, in the owner's words (ruling 7.2).
-QUESTION = "Remove the failed install and try again?"
-#: R207: the question after a successful install, in the plain prompt's own words.
-MAP_QUESTION_WORDS = questions.MAP_QUESTION.removesuffix(" [y/N]")
-MAP_HELP = (
-    "The install has worked. A map of one region can be built now: it downloads the region's "
-    "extract and takes a while. No region is suggested; you choose it on the next screen. "
-    "Choosing No changes nothing: the command to build it later is on the last screen. "
-    "Tab moves, Enter presses, Esc is No."
-)
-CHOICES = ("Remove and retry", "Keep it and quit", "Show the whole log")
 
 
 def available() -> bool:
@@ -98,7 +92,7 @@ class _Lines:
 def run(work: Callable[[Session], int], *, log_path: Path | None = None) -> int:
     """Runs the install's `work` under the screen at the real terminal; its code, or what it
     raised once the screen has gone."""
-    app = make_app(ScreenModel(), work=work, log_path=log_path)
+    app = make_app(ScreenModel(log_file=log_path), work=work, log_path=log_path)
     app.run()
     if app.error is not None:
         raise app.error
@@ -113,6 +107,7 @@ def make_app(
     clock: Callable[[], float] = time.monotonic,
     tick: float = 1.0,
     log_path: Path | None = None,
+    open_url: Callable[[str], object] | None = None,
 ) -> Any:
     """The Textual application over `model`. Call `app.show(event)` (from the thread that runs the
     install: `app.call_from_thread`) to add an event; the model and the screen take it together.
@@ -121,25 +116,102 @@ def make_app(
     seconds for the time a running row has had."""
     from textual.app import App, ComposeResult
     from textual.binding import Binding
-    from textual.containers import Horizontal, VerticalScroll
+    from textual.containers import Vertical, VerticalScroll
     from textual.screen import ModalScreen, Screen
-    from textual.widgets import Button, Footer, Header, Input, RichLog, Static
+    from textual.widgets import Footer, Input, RichLog, Static
 
-    class LogScreen(Screen[None]):
-        """The whole log, from its first line."""
+    blocks = screen_top.blocks_here()
+
+    def top_for(kind: screen_top.Kind) -> str:
+        """The top lines of an install screen (`screen_top.top_lines`, the one function), over the
+        install's steps (a plan with none of the optional ones, until the install says its own)."""
+        if not model.plan:
+            model.plan = model.tables.plan(demo=None, map_region=None)
+        step = model.current_step()
+        return "\n".join(
+            screen_top.top_lines(
+                kind, step=step.number, total=len(model.plan), name=step.name, blocks=blocks
+            )
+        )
+
+    class TailScreen(Screen[None]):
+        """D on the failure screen: the last lines the failed step said (at most 20), as the log
+        holds them (every line read for the record first: no secret, key or one-time code). The
+        whole log is in its file, which the failure screen names; it is not shown here."""
+
+        BINDINGS = [Binding("escape", "app.pop_screen", "Back"), Binding("d", "app.pop_screen")]
+
+        def compose(self) -> ComposeResult:
+            failed = model.failed_stage()
+            said = "\n".join(model.last_lines(failed)) or "(the step said nothing)"
+            yield Static(
+                "The last lines the step said. Esc goes back.", id="tail-help", markup=False
+            )
+            with VerticalScroll(id="tail-scroll"):
+                yield Static(said, id="last-lines", markup=False)
+            yield Footer()
+
+    class FullPlanScreen(Screen[None]):
+        """ "Show the full plan": OpenTofu's own text of the plan. Esc goes back to the choice."""
 
         BINDINGS = [Binding("escape", "app.pop_screen", "Back")]
 
-        def compose(self) -> ComposeResult:
-            yield Static("The whole log. Esc goes back; s saves it.", id="log-help", markup=False)
-            yield RichLog(id="whole-log", markup=False, wrap=True)
-            yield Footer()
+        def __init__(self, full: tuple[str, ...]) -> None:
+            super().__init__()
+            self.full = full
 
-        def on_mount(self) -> None:
-            whole = self.query_one("#whole-log", RichLog)
-            for line in model.log:
-                whole.write(line)
-            whole.focus()
+        def compose(self) -> ComposeResult:
+            yield Static(
+                "OpenTofu's plan, as it said it. Esc goes back.", id="plan-help", markup=False
+            )
+            with VerticalScroll(id="full-plan-scroll"):
+                said = "\n".join(self.full) or "(OpenTofu said nothing more)"
+                yield Static(said, id="full-plan", markup=False)
+
+    class PlanScreen(Screen[str]):
+        """The plan screen as drawn (D-393, "The plan"; seat 1's 060):
+        `screen_cloud.plan_screen_lines`.
+        Up and Down move the ">" among "Show the full plan", "Stop here. Make nothing" (where it
+        starts) and "Make it"; Enter takes the one it is on; Esc is "Stop here". Nothing but "Make
+        it" makes anything."""
+
+        BINDINGS = [
+            Binding("up", "move(-1)", "Up", show=False),
+            Binding("down", "move(1)", "Down", show=False),
+            Binding("enter", "choose", "Choose", show=False),
+            Binding("escape", "stop", "Stop here", show=False),
+        ]
+
+        def __init__(self, ask: PlanAsk) -> None:
+            super().__init__()
+            self.ask = ask
+            self.cursor = screen_cloud.SELECTED
+
+        def lines(self) -> str:
+            return "\n".join(
+                screen_cloud.plan_screen_lines(
+                    self.ask.plan, self.ask.cloud, cursor=self.cursor, blocks=blocks
+                )
+            )
+
+        def compose(self) -> ComposeResult:
+            with VerticalScroll(id="plan-scroll"):
+                yield Static(self.lines(), id="plan", markup=False)
+
+        def action_move(self, by: int) -> None:
+            self.cursor = max(0, min(len(screen_cloud.CHOICES) - 1, self.cursor + by))
+            self.query_one("#plan", Static).update(self.lines())
+
+        def action_choose(self) -> None:
+            if self.cursor == 0:
+                self.app.push_screen(FullPlanScreen(self.ask.full))
+            elif self.cursor == 2:
+                self.dismiss("make")
+            else:
+                self.dismiss("stop")
+
+        def action_stop(self) -> None:
+            self.dismiss("stop")
 
     class SavePrompt(ModalScreen[str | None]):
         BINDINGS = [Binding("escape", "cancel", "Cancel")]
@@ -158,156 +230,140 @@ def make_app(
         def action_cancel(self) -> None:
             self.dismiss(None)
 
-    class FailureScreen(Screen[str]):
-        """Screen 9: what failed, and the choice. Keep is the button focused first, so Enter alone
-        never removes anything."""
+    def log_where() -> str:
+        """Where the log is, as the failure screen names it: its path, the home folder as ~."""
+        if log_path is None:
+            return "install.log"
+        where, home = str(log_path), str(Path.home())
+        return "~" + where[len(home) :] if where.startswith(home + os.sep) else where
 
-        AUTO_FOCUS = "#keep"
-        # The text scrolls; the buttons keep their own rows at 80 by 24.
-        DEFAULT_CSS = """
-        FailureScreen #failure-scroll { height: 1fr; min-height: 3; }
-        FailureScreen #buttons { height: auto; }
-        """
+    class FailureScreen(Screen[str]):
+        """The failure screen as drawn (INS-1 part 3, "If a step fails"; before it, 0.7.6's screen
+        9): `screen_steps.failure_lines`, whole. Up and Down move the ">" among the choices, Enter
+        takes the one it is on (the first, "Try step n again", to begin with: nothing is removed by
+        Enter alone), Esc stops here, keeping what works; D shows the step's last lines. The
+        drawing has no line of keys, and 24 lines are its own, so the keys are these and no
+        others."""
+
+        BINDINGS = [
+            Binding("up", "move(-1)", "Up", show=False),
+            Binding("down", "move(1)", "Down", show=False),
+            Binding("enter", "choose", "Choose", show=False),
+            Binding("escape", "stop", "Stop here", show=False),
+            Binding("d", "tail", "Details", show=False),
+        ]
 
         def __init__(self, ask: FailureAsk) -> None:
             super().__init__()
             self.ask = ask
+            self.cursor = 0
+            self.choices = screen_steps.failure_choices(model, ask)
+
+        def lines(self) -> str:
+            return "\n".join(
+                screen_steps.failure_lines(
+                    model, self.ask, cursor=self.cursor, log_where=log_where(), blocks=blocks
+                )
+            )
 
         def compose(self) -> ComposeResult:
-            ask = self.ask
-            yield Static(QUESTION if ask.can_remove else "The install failed.", id="question",
-                         markup=False)  # fmt: skip
-            yield Static(f"Stage: {ask.stage}", id="stage", markup=False)
-            yield Static(f"Exit code: {ask.code}", id="code", markup=False)
             with VerticalScroll(id="failure-scroll"):
-                said = "\n".join(ask.last_lines) or "(the step said nothing)"
-                yield Static(f"The last lines it said:\n{said}", id="last-lines", markup=False)
-                if ask.refusal:
-                    yield Static(ask.refusal, id="refusal", markup=False)
-                yield Static(self.words(), id="words", markup=False)
-            with Horizontal(id="buttons"):
-                if ask.can_remove:
-                    yield Button(CHOICES[0], id="remove")
-                yield Button(CHOICES[1], id="keep")
-                yield Button(CHOICES[2], id="show-log")
-            yield Footer()
+                yield Static(self.lines(), id="failure", markup=False)
 
-        def words(self) -> str:
-            ask = self.ask
-            if not ask.can_remove:
-                return f"{ask.why_not}\nKeep it and quit leaves everything as it is."
-            return (
-                "Remove and retry removes the half-made deployment this run made, then starts "
-                "the install again from its first screen. Keep it and quit leaves it. To remove "
-                f"it yourself later, run: {ask.command}"
-            )
+        def action_move(self, by: int) -> None:
+            self.cursor = max(0, min(len(self.choices) - 1, self.cursor + by))
+            self.query_one("#failure", Static).update(self.lines())
 
-        def on_button_pressed(self, event: Button.Pressed) -> None:
-            if event.button.id == "show-log":
-                self.app.push_screen(LogScreen())
-            else:
-                self.dismiss(event.button.id or "keep")
+        def action_choose(self) -> None:
+            self.dismiss(self.choices[self.cursor][0])
 
-    class MapScreen(Screen[str]):
-        """R207: "Build the basemap now?" then, after Yes, the region. No is the button focused
-        first. No region is ticked, unless the chosen demo packs declare one (`suggested`,
-        hand-off 008): that one is ticked after Yes, and the notice says why. The state of each
-        choice is said in words, never colour alone. Dismisses with the region, or "" for no map."""
+        def action_stop(self) -> None:
+            self.dismiss("keep")
 
-        AUTO_FOCUS = "#no"
-        DEFAULT_CSS = """
-        MapScreen #map-body { height: 1fr; min-height: 3; }
-        MapScreen #buttons { height: auto; }
-        MapScreen #map-notice { height: auto; }
-        """
-        BINDINGS = [Binding("escape", "decline", "Not now")]
+        def action_tail(self) -> None:
+            self.app.push_screen(TailScreen())
 
-        def __init__(self, regions: tuple[str, ...], suggested: str | None = None) -> None:
-            super().__init__()
-            self.regions = regions
-            self.suggested = suggested if suggested in regions else None
-            self.asking_region = False
+    class TrustScreen(Screen[None]):
+        """How to trust this install's certificate on this computer: the install's own words."""
+
+        BINDINGS = [Binding("escape", "app.pop_screen", "Back")]
 
         def compose(self) -> ComposeResult:
-            yield Static(MAP_QUESTION_WORDS, id="map-question", markup=False)
-            with VerticalScroll(id="map-body"):
-                yield Static(MAP_HELP, id="map-help", markup=False)
-            yield Static("", id="map-notice", markup=False)
-            with Horizontal(id="buttons"):
-                yield Button("No, not now", id="no")
-                yield Button("Yes, build it", id="yes")
+            with VerticalScroll(id="trust-scroll"):
+                yield Static("\n".join(model.trust_how), id="trust-how", markup=False)
+            yield Static("Esc goes back.", markup=False)
             yield Footer()
-
-        def action_decline(self) -> None:
-            self.dismiss("")
-
-        async def on_button_pressed(self, event: Button.Pressed) -> None:
-            from textual.widgets import RadioButton, RadioSet
-
-            button = event.button.id
-            if button == "no":
-                self.dismiss("")
-            elif button == "yes":
-                # The question becomes the region chooser: the known regions, none chosen but the
-                # one the demo packs declare.
-                self.asking_region = True
-                self.query_one("#map-question", Static).update(
-                    questions.map_region_words(self.regions)
-                )
-                body = self.query_one("#map-body", VerticalScroll)
-                await body.remove_children()
-                rows = [
-                    RadioButton(f"(chosen) {r}", value=True)
-                    if r == self.suggested
-                    else RadioButton(f"(not chosen) {r}")
-                    for r in self.regions
-                ]
-                await body.mount(RadioSet(*rows, id="region"))
-                await self.query_one("#buttons").remove_children()
-                await self.query_one("#buttons").mount(
-                    Button("Not now", id="no"), Button("Build this region", id="build")
-                )
-                self.query_one("#map-notice", Static).update(
-                    "No region is chosen. Arrows move, Space chooses."
-                    if self.suggested is None
-                    else f"Chosen: {self.suggested}, where the demo packs' places are. "
-                    "Space chooses another."
-                )
-                self.query_one("#region").focus()
-            elif button == "build":
-                chosen = self.query_one("#region", RadioSet).pressed_index
-                if chosen < 0:
-                    self.query_one("#map-notice", Static).update(
-                        "Choose a region first (Space), or press Not now."
-                    )
-                else:
-                    self.dismiss(self.regions[chosen])
-
-        def on_radio_set_changed(self, event: Any) -> None:
-            from textual.widgets import RadioButton
-
-            for index, button in enumerate(event.radio_set.query(RadioButton)):
-                state = "(chosen) " if index == event.radio_set.pressed_index else "(not chosen) "
-                button.label = state + self.regions[index]
-            self.query_one("#map-notice", Static).update(
-                f"Chosen: {self.regions[event.radio_set.pressed_index]}. "
-                "Build this region builds it; Not now builds nothing."
-            )
 
     class DoneScreen(Screen[None]):
-        """Screen 10: the lines the install ends with, from the code plain mode prints them with."""
+        """Screen 10, the end as drawn (INS-1 point 7) where the install said its facts: the
+        address, who to sign in as, where the passwords are, trusting the certificate once. The
+        lines plain mode ends with are below it, D shows them. An install that said no facts shows
+        those lines alone."""
 
         BINDINGS = [
-            Binding("enter", "app.quit", "Finish"),
-            Binding("q", "app.quit", "Finish"),
+            Binding("enter", "finish", "Finish"),
+            Binding("q", "finish", "Finish"),
+            Binding("s", "show_code", "Show the code"),
+            Binding("t", "trust", "Trust the certificate"),
+            Binding("o", "open", "Open it"),
+            Binding("d", "details", "Details"),
         ]
 
         def compose(self) -> ComposeResult:
-            yield Static("OspreyFlow is installed. Enter or q finishes.", id="done-title",
-                         markup=False)  # fmt: skip
-            with VerticalScroll(id="done-scroll"):
+            ready = model.ready
+            if ready is not None:
+                lines = screen_steps.ready_lines(ready, blocks=blocks)
+                yield Static("\n".join(lines), id="ready", markup=False)
+            else:
+                yield Static(top_for("ready"), id="top", markup=False)
+                yield Static("OspreyFlow is installed. Enter or q finishes.", id="done-title",
+                             markup=False)  # fmt: skip
+            scroll = VerticalScroll(id="done-scroll")
+            # Folded away from the first frame where the drawn end is shown; D shows it.
+            scroll.display = ready is None
+            with scroll:
                 yield Static("\n".join(model.closing), id="done-lines", markup=False)
+            yield Static("", id="done-status", markup=False)
             yield Footer()
+
+        def _codes(self) -> Any:
+            return getattr(model.ready, "codes", None)
+
+        def action_show_code(self) -> None:
+            """S: the install's one-time codes are shown, once (INS-2 part 3: `screen_code`)."""
+            codes = self._codes()
+            if codes is None:
+                return
+            codes.show()
+            drawn = screen_steps.ready_lines(model.ready, blocks=blocks)
+            self.query_one("#ready", Static).update("\n".join(drawn))
+
+        def action_finish(self) -> None:
+            """Enter or q: codes shown are forgotten here; ones never shown are said on the terminal
+            as the screen goes (`main._say_the_codes`), so nobody is left without them."""
+            codes = self._codes()
+            if codes is not None and codes.state == "shown":
+                codes.forget()
+            self.app.exit()
+
+        def action_details(self) -> None:
+            scroll = self.query_one("#done-scroll")
+            scroll.display = not scroll.display
+
+        def action_trust(self) -> None:
+            if model.trust_how:
+                self.app.push_screen(TrustScreen())
+
+        def action_open(self) -> None:
+            if model.ready is None:
+                return
+            opener = open_url
+            if opener is None:
+                import webbrowser
+
+                opener = webbrowser.open
+            opener(model.ready.origin)
+            self.query_one("#done-status", Static).update(f"Opened {model.ready.origin}")
 
     class SessionOfApp:
         """The install thread's side of the application: each call crosses to the app's loop."""
@@ -321,13 +377,20 @@ def make_app(
         def ask_after_failure(self, ask: FailureAsk) -> str:
             return str(self.app.call_from_thread(self.app.ask, ask))
 
-        def ask_map(self, regions: tuple[str, ...], suggested: str | None = None) -> str | None:
-            return self.app.call_from_thread(self.app.ask_map, regions, suggested) or None
+        def ask_plan(self, ask: PlanAsk) -> str | None:
+            """The plan screen's answer: "make" for "Make it" alone (the caller makes nothing on any
+            other answer, and on none, as when the screen is closed or the terminal is lost)."""
+            answer = self.app.call_from_thread(self.app.ask_plan, ask)
+            return answer if answer in ("make", "stop") else None
+
+        def set_plan(self, plan: list[install_steps.Planned]) -> None:
+            self.app.call_from_thread(self.app.set_plan, plan)
 
     class InstallScreen(App[None]):
         TITLE = title
         BINDINGS = [
             Binding("q", "leave", "Quit"),
+            Binding("d", "details", "Details"),
             Binding("r", "focus_rows", "Rows"),
             Binding("l", "focus_log", "Log"),
             Binding("s", "save_log", "Save log"),
@@ -343,19 +406,46 @@ def make_app(
             self.status = ""
             self._began: dict[int, float] = {}
             self._rows: Static
+            self._top: Static
             self._log: RichLog
             self._status: Static
 
         def compose(self) -> ComposeResult:
-            yield Header()
-            self._rows = Static("", id="rows", markup=False)
-            self._rows.can_focus = True
-            yield self._rows
-            self._log = RichLog(id="log", markup=False, wrap=True)
-            yield self._log
+            # INS-1: the screen as drawn (the steps, their counts, the keys); the stages' rows and
+            # the log are the details, which D (or l, r) shows.
+            self._top = Static(self._drawn(), id="top", markup=False)
+            yield self._top
+            details = Vertical(id="details")
+            details.display = False  # folded away from the first frame; D (or l, r) shows it
+            with details:
+                self._rows = Static("", id="rows", markup=False)
+                self._rows.can_focus = True
+                yield self._rows
+                self._log = RichLog(id="log", markup=False, wrap=True)
+                yield self._log
             self._status = Static("", id="status", markup=False)
             yield self._status
             yield Footer()
+
+        def _drawn(self) -> str:
+            if not model.plan:
+                model.plan = model.tables.plan(demo=None, map_region=None)
+            began = self._step_began()
+            so_far = clock() - began if began is not None else 0.0
+            name = log_path.name if log_path is not None else "install.log"
+            return "\n".join(
+                screen_steps.install_lines(model, so_far, log_name=name, blocks=blocks)
+            )
+
+        def _step_began(self) -> float | None:
+            """When the step under way began, by the screen's clock: its first stage's start."""
+            key = model.current_step().key
+            for index, row in enumerate(model.rows):
+                if model.tables.steps_of(row.id)[:1] == [key] and row.id not in (
+                    model.tables.spans
+                ):
+                    return self._began.get(index)
+            return None
 
         def on_mount(self) -> None:
             self.set_interval(tick, self._draw)
@@ -378,7 +468,9 @@ def make_app(
 
         async def _ended(self) -> None:
             self.working = False
-            if self.error is None and self.result == 0 and model.closing:
+            # The end as drawn whenever the install reached it: a demonstration left after it
+            # failed (exit 1, item 0.3) is an install otherwise complete (INS-1 part 3).
+            if self.error is None and model.closing:
                 await self.push_screen(DoneScreen())
             else:
                 self.exit()
@@ -388,22 +480,27 @@ def make_app(
             import asyncio
             import dataclasses
 
-            ask = dataclasses.replace(ask, last_lines=model.last_lines(model.failed_row()))
+            ask = dataclasses.replace(ask, last_lines=model.last_lines(model.failed_stage()))
             chosen: asyncio.Future[str] = asyncio.get_running_loop().create_future()
             await self.push_screen(
                 FailureScreen(ask), lambda result: chosen.set_result(result or "keep")
             )
             return await chosen
 
-        async def ask_map(self, regions: tuple[str, ...], suggested: str | None = None) -> str:
-            """R207's question, on its own screen above the progress, until it is answered."""
+        async def ask_plan(self, ask: PlanAsk) -> str:
+            """The plan screen, until a choice is made; "stop" if it is dismissed with none."""
             import asyncio
 
-            answered: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+            chosen: asyncio.Future[str] = asyncio.get_running_loop().create_future()
             await self.push_screen(
-                MapScreen(regions, suggested), lambda result: answered.set_result(result or "")
+                PlanScreen(ask), lambda result: chosen.set_result(result or "stop")
             )
-            return await answered
+            return await chosen
+
+        def set_plan(self, plan: list[install_steps.Planned]) -> None:
+            """The install's steps, once it knows which apply: the top lines count over them."""
+            model.plan = plan
+            self._draw()
 
         # -- drawing ------------------------------------------------------------------------------
         def show(self, event: Event) -> None:
@@ -418,10 +515,15 @@ def make_app(
 
         def _draw(self) -> None:
             now = clock()
+            self._top.update(self._drawn())
             self._rows.update(
                 "\n".join(
                     row_text(
-                        r.label, r.status, r.seconds, r.said, r.note,
+                        r.label,
+                        r.status,
+                        r.seconds,
+                        r.said,
+                        r.note,
                         so_far=now - self._began.get(index, now),
                     )  # fmt: skip
                     for index, r in enumerate(model.rows)
@@ -439,10 +541,16 @@ def make_app(
             else:
                 self.exit()
 
+        def action_details(self) -> None:
+            details = self.query_one("#details")
+            details.display = not details.display
+
         def action_focus_rows(self) -> None:
+            self.query_one("#details").display = True
             self._rows.focus()
 
         def action_focus_log(self) -> None:
+            self.query_one("#details").display = True
             self._log.focus()
 
         def action_save_log(self) -> None:

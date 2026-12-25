@@ -234,6 +234,7 @@ main.app-main--view :where(h2) { font-size: 1rem; line-height: 1.25; }
 .app-side-nav__title { font-weight: 700; margin-bottom: 10px; }
 /* The tree is a dense area: 16px, as the final prototype draws it (FRAME_SKETCH_v3: 19px for reading, 16px for dense areas). */
 .app-side-nav, .app-side-nav .govuk-body, .app-side-nav .govuk-list { font-size: 1rem; }
+.app-side-nav .app-side-nav__note { font-size: 1.1875rem; line-height: 1.3157894737; }
 .app-side-nav .govuk-list > li { border-left: 4px solid transparent; padding: 5px 0 5px 12px; margin-bottom: 0; }
 .app-side-nav .govuk-list > li:has(.app-side-nav__current) { border-left-color: #0b0c0c; background: #f3f2f1; }
 .app-side-nav__line { display: block; color: #505a5f; font-size: 1rem; line-height: 1.25; margin-top: 2px; font-weight: 400; }
@@ -284,8 +285,10 @@ main.app-main--view :where(h2) { font-size: 1rem; line-height: 1.25; }
 /* The graph and the map start at the band's rule, as the prototype's frame does (`caseBodyFlush`); every other case page has room above. */
 .app-case-body.app-case-body--flush { padding-top: 0; }
 /* F07 (the visual sweep, R205): with nothing selected the Inspector takes only the height of what it says, so Metrics, Query builder
-   and Analyse move up under it, rather than an equal share of the side column. */
-.govuk-template .panel-frames__slot[data-panel-slot="inspector"]:has([data-inspector-empty]) { flex: 0 0 auto; }
+   and Analyse move up under it, rather than an equal share of the side column. Seat 1 (INT 154, GBS1): not while the slot also holds
+   Ask beside the graph or an alert's why, which sit above the Inspector in its slot: the shrink left the slot its header's height and
+   clipped them to nothing (with scripts off, an open Ask's answer could not be read). */
+.govuk-template .panel-frames__slot[data-panel-slot="inspector"]:has([data-inspector-empty]):not(:has(#graph-ask, #live-graph-alert-about)) { flex: 0 0 auto; }
 /* 0.7.5 P5 (the owner's 7c): the column's one Arrange control stands first in its row of controls; open, its moves (each panel's Move up
    and Move down, worded in full) take a line of their own and wrap, so the row never runs past the column at 1024 or 390. */
 .govuk-template .panel-frames__controls { flex-wrap: wrap; }
@@ -533,6 +536,14 @@ main[data-page="load-data"] { padding-top: 16px; }
 .search-layout__side { flex: 0 0 17rem; background: #f3f2f1; padding: 15px; box-sizing: border-box; }
 .search-layout__side h2 { margin-top: 0; }
 .search-layout__results { flex: 1 1 30rem; min-width: 0; }
+/* W15 (the frozen 0.7.6 prototype's Search results from Home, `.res`): Everything you can open's results, each its kind, its name at
+   22px close under it, its line, and its tag on one line; the space between results, not inside one. Spacing alone, no colour. */
+.govuk-template main .search-everything__result { margin: 0; padding: 12px 0; border-top: 1px solid #b1b4b6; }
+/* W15, the owner's approval (038): v9's thin rule over each result, and the space above the grey panel under the opening line. */
+.govuk-template main .search-everything__summary { margin: 0 0 15px; }
+.govuk-template main .search-everything__result > p { margin: 0 0 5px; }
+.govuk-template main .search-everything__result > h2 { margin: 2px 0 4px; font-size: 1.375rem; line-height: 1.3; }
+.search-everything__result .govuk-tag { max-width: none; }
 /* Hand-off 052 (the frozen v9 prototype's Search results, D-151): no fold round the filters; Show's small tick boxes close under their
    legend, and Where from the library's filter drop-down, as wide as the column, its words the tick boxes' size. With a script the form is
    `search-filters--auto` (`modules/search-filters.ts`: a change applies itself) and Filter is kept out of sight while More filters is
@@ -558,6 +569,8 @@ main[data-page="load-data"] { padding-top: 16px; }
 .govuk-template :is(.panel-frames__side, .app-side-type) :is(p, li, dt, dd, td, th, label, legend, a, button, input, select, textarea, span, strong, .govuk-body, .govuk-body-m, .govuk-hint, .govuk-label, .govuk-tag, .govuk-button, .govuk-fieldset__legend) { font-size: 16px; line-height: 1.25; }
 .govuk-template :is(.panel-frames__side, .app-side-type) :is(h2, .govuk-heading-m, .govuk-heading-l) { font-size: 19px; line-height: 1.3; }
 .govuk-template :is(.panel-frames__side, .app-side-type) :is(h3, h4, h5, h6, .govuk-heading-s, summary, caption) { font-size: 16px; line-height: 1.25; font-weight: 700; }
+/* 0.7.7 item 0.11 (p26; the owner): a side panel's heading (Inspector, Analyse) is 17px, as the prototype's `.panel h2`. No token holds 17 (the scale has 16 and 19), so it is written as the timeline dock's 17px is (below). Keeps the rule above's 1.25 line and bold. */
+.govuk-template .panel-frames__side .panel-frames__header .panel-frames__title { font-size: 17px; }
 /* The live graph's panel and Inspector (packages/design/graphPage.css), where they name a GOV.UK class: kept in this theme's
    folder (ADR-152 Amendment 4; the theme-rule check). A facts row with nothing to say is not shown; the marking's tag sits
    close; the lead's button keeps no margin of its own in its row. */
@@ -674,7 +687,7 @@ main[data-page="load-data"] { padding-top: 16px; }
    content has 30px above it (its own margin joins the margin of what ends above, so the larger holds); a paragraph and the list under it have 10px
    between; and a form's text fields and areas stand at reading width, 520px, unless the page gave one a width class of its own. The graph's and the
    map's working areas, the side panels and tables are not touched: their headings and fields are other patterns (N1, N2, P4). */
-.govuk-template main h2:not(:first-child):not(.live-graph *, .case-map-layout *, .panel-frames *, .app-side-type *, .search-layout__side *) { margin-top: 30px; }
+.govuk-template main h2:not(:first-child):not(.live-graph *, .case-map-layout *, .panel-frames *, .app-side-type *, .search-layout__side *, .search-everything__result *) { margin-top: 30px; }
 .govuk-template main p + :is(ul, ol):not(.live-graph *, .case-map-layout *, .panel-frames *, .app-side-type *) { margin-top: 10px; }
 .govuk-template main form :is(input.govuk-input, textarea.govuk-textarea):not([class*="--width-"]):not(.app-page-search__input):not(table *, .live-graph *, .case-map-layout *, .panel-frames *, .app-side-type *) { max-width: 32.5rem; }
 
@@ -723,7 +736,7 @@ main[data-page="load-data"] { padding-top: 16px; }
 
 /* 0.7.5: the Domain model page's boxes (the prototype's "Domain model" screen): Starting point, Entity and link types, Reference lists and
    Versions, each a bordered box in the page's tokens, one under another; the tags on one line; the actions a row of buttons. */
-.govuk-template .studio-model-box { box-sizing: border-box; margin: 0 0 var(--sp-16); padding: var(--sp-12) var(--sp-16); border: 1px solid var(--border-subtle); background: var(--surface-raised); }
+.govuk-template .studio-model-box { box-sizing: border-box; margin: 0 0 var(--sp-16); padding: var(--sp-12) var(--sp-16); border: 1px solid var(--border-subtle); background: var(--surface-app); }
 .govuk-template .studio-model-box > h2 { margin: 0 0 var(--sp-8); }
 .govuk-template .studio-model-tags { display: flex; flex-wrap: wrap; gap: var(--sp-8); margin: 0 0 var(--sp-8); }
 .govuk-template .studio-model-classes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-16) var(--sp-24); }
@@ -762,7 +775,7 @@ main[data-page="load-data"] { padding-top: 16px; }
 .govuk-template .studio-model-diagram__scroll { overflow-x: auto; }
 .govuk-template .model-diagram { display: block; max-width: 100%; font: 14px var(--ui); }
 .govuk-template .model-diagram__column { font-size: 13px; font-weight: bold; fill: var(--text-secondary); }
-.govuk-template .model-diagram__box { fill: var(--surface-raised); stroke: var(--border-strong); stroke-width: 2; }
+.govuk-template .model-diagram__box { fill: var(--surface-band); stroke: var(--border-strong); stroke-width: 2; }
 .govuk-template .model-diagram__node text { fill: var(--text-primary); }
 .govuk-template .model-diagram__node--person .model-diagram__box { stroke: var(--ch-indigo); }
 .govuk-template .model-diagram__node--object .model-diagram__box { stroke: var(--ch-jade); }
@@ -1015,6 +1028,9 @@ html[data-canvas-full] [data-canvas-region-full] > .studio-model-diagram__scroll
    words, so the table fits its frame. */
 .studio-runs-list { table-layout: auto; }
 .studio-runs-list .govuk-tag { white-space: nowrap; max-width: none; }
+/* CI run 3's S2e (INT 055, 1): the person page's count and its "only the cases you can open" line keep the space GOV.UK's
+   spacing 6 gave them, through the page's own classes, not a design system's (PL1 holds at least 20px). */
+.govuk-template main :is(.app-person-count, .app-person-only-open) { margin-bottom: var(--sp-32); }
 .studio-runs-list .studio-run-number { white-space: nowrap; } /* 0.7.6 item 8.12: a numbered run ("Run 459") stays whole, as v8's L-0459; a run named by its time still wraps (RT1, RF1). */
 /* 088 (D-314; v9 screen 25): Undo this run's warning, an inset ruled in the error colour (v9's warnbox; no tint token, so no fill). */
 .govuk-template .studio-run-warning { border-left-color: var(--error); }
@@ -1248,7 +1264,10 @@ html[data-canvas-full] [data-canvas-region-full] > .studio-model-diagram__scroll
 .govuk-template .timeline-dock .timeline-dock__sep, .govuk-template .timeline-dock .timeline-dock__meta { color: #505a5f; }
 /* 090 (v9's map `.head .hint`): the line above the map in secondary grey. */
 .govuk-template .case-map-layout > .case-map__summary { color: #505a5f; }
-.govuk-template .timeline-dock .graph-timeline__mini { width: 200px; max-width: none; height: 20px; }
+/* v9's 200 by 20 sparkline. The dock's own rule (`timelineDock.css`: `flex: 1 1 3rem`, 532294c4c, GW179 at 1024) lets it take the room left on the
+   line so it never wraps to a second row; this rule's old `max-width: none` let that growth run to the whole line (577px at 1440). Its
+   ceiling is v9's 200px, so it is 200 where the line has the room (1440) and less where it has not (1024). */
+.govuk-template .timeline-dock .graph-timeline__mini { width: auto; max-width: 200px; height: 20px; }
 .govuk-template .timeline-dock .graph-timeline__mini polyline { fill: none; stroke: #1d70b8; stroke-width: 1.5; }
 /* 073 (v9's `.oftl-shown`): the dock's "Shown: … Clear" line, its own line at the right beside the fold, seen folded and open; the map's strip
    is the graph's (p29 item 1). */
@@ -1377,6 +1396,16 @@ main[data-page="load-data"] .govuk-hint.pipeline-page__state { font-size: 1rem; 
 .pipeline-palette .pipeline-palette__item--step.govuk-button { border-radius: 10px; }
 .pipeline-palette .pipeline-palette__item--item.govuk-button { border-width: 2.5px; }
 .pipeline-palette .pipeline-palette__item--link.govuk-button { border-style: dashed; }
+/* 0.7.7 item 0.11 (p50; the owner's notes left from 0.7.6; v9's `mappings.html` editor leaf): white in place of the theme's pale blue (the editor block, the
+   canvas, the palette's boxes, the drawing's boxes), a source in the grey band, an ink edge 1px (2px for a target item); the 13px stays (BX6, CU5). `pipeline-editor-v9.spec.ts` PE1 to PE4. */
+.govuk-template .pipeline-editor-block { background: var(--surface-app); }
+.govuk-template .pipeline-canvas[data-editing] .pipeline-canvas__scroll { background: var(--surface-app); }
+.govuk-template .pipeline-palette .pipeline-palette__item.govuk-button { background: var(--surface-app); border: 1px solid var(--text-primary); }
+.govuk-template .pipeline-palette .pipeline-palette__item--source.govuk-button { background: var(--surface-band); }
+.govuk-template .pipeline-palette .pipeline-palette__item--item.govuk-button { border-width: 2px; }
+.govuk-template .pipeline-palette .pipeline-palette__item--link.govuk-button { border-style: dashed; }
+.govuk-template .pipeline-canvas__box rect { fill: var(--surface-app); }
+.govuk-template .pipeline-canvas__box--source rect { fill: var(--surface-band); }
 /* Detail's facts and Mapped so far stack each label above its value, so no label wraps mid-phrase in 280 px (hand-off 079; moved to the theme by the integrator for trial 99, theme rules). */
 .dataset-map-panel .govuk-summary-list__row { display: block; }
 .dataset-map-panel .govuk-summary-list__key, .dataset-map-panel .govuk-summary-list__value { display: block; width: 100%; padding-right: 0; }
@@ -1760,6 +1789,8 @@ html[data-canvas-full] [data-canvas-region-full] > .system-map-explorer__scroll 
    boxes, and the Proposals and versions page has v9's gaps (the h1 20px above its text, 14px between a table's heading and its table). No
    resize grip is drawn at rest (see the grip rules above). Tokens and px only. */
 .govuk-template main:has(.studio-model) h1, .govuk-template main:has(.studio-proposals) h1 { margin-bottom: 20px; }
+/* 0.7.7 item 0.11 (p48; v9's Lists screen): Screening lists' note, or its intro, 20px under the heading as v9's (the page had the 36px heading's 40px). `screening-lists-layout.spec.ts` SLL1. */
+.govuk-template main:has(.studio-screening-lists) h1 { margin-bottom: 20px; }
 .govuk-template .studio-model > .govuk-body, .govuk-template .studio-model > .studio-model-tags { margin-bottom: var(--sp-8); }
 .govuk-template .studio-model > .govuk-button-group.studio-model-actions { margin-bottom: var(--sp-8); }
 .govuk-template .studio-model > .studio-model-changes { margin-bottom: var(--sp-12, 12px); }
@@ -1789,3 +1820,7 @@ html[data-canvas-full] [data-canvas-region-full] > .system-map-explorer__scroll 
 
 /* 077 item 13 (v9's map head): room between the tab row's rule and the title. */
 .govuk-template .case-map__title { margin: var(--sp-24) 0 var(--sp-8); }
+
+/* W2, the person page (`views/person.njk`; hand-offs 014, 020). Its count, "N records, probably the same person", on one line beside
+   its grouping: GOV.UK Frontend caps a tag at 160px, which broke it over three lines. No colour of its own. */
+.govuk-template .app-person-count .govuk-tag { white-space: nowrap; max-width: none; }

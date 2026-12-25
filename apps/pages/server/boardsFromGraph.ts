@@ -27,9 +27,10 @@ import type { Request, Response } from "express";
 import { assertedFields } from "./boardsDraw.js";
 import type { DrawContext, Field, Kept, Problem } from "./boardsDraw.js";
 import { v1 } from "./conduit.js";
+import { requestContext } from "./door.js";
 import type { Call, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
-import { UploadRefusal, drainBody, readUploadForm } from "./upload.js";
+import { UploadRefusal, drainBody } from "./upload.js";
 import { BOARDS_WORDS, boardHref, boardRowsOf, boardsHref, cannotView, madeBoardId, meIdOf, missingMakeRight } from "./views/boardsWords.js";
 import type { BoardView } from "./views/boardsWords.js";
 import { FROM_GRAPH_WORDS } from "./views/boardsFromGraphWords.js";
@@ -145,7 +146,7 @@ async function chooserOf(ctx: ListContext, asked: FromGraph, kept: { board: stri
       : [FROM_GRAPH_WORDS.evidenceTitle(label), FROM_GRAPH_WORDS.evidenceChooseHint, FROM_GRAPH_WORDS.noBoardsEvidence(label)];
   }
   // The person's own boards (only a board's creator adds to it), the one they opened last first, then in the list's order.
-  const last = ctx.req.session.lastBoard?.[caseId];
+  const last = requestContext(ctx.req).pageState.get("lastBoard")?.[caseId];
   const own = rows.filter((b) => b.createdBy === id);
   const ordered = [...own.filter((b) => b.id === last), ...own.filter((b) => b.id !== last)];
   const said = (field: string): string | undefined => problems.find((p) => p.field === field)?.text;
@@ -227,7 +228,7 @@ export async function chooserPost(ctx: ListContext, asked: FromGraph): Promise<v
   const words = asked.kind === "place-link"
     ? added.length > 0 ? FROM_GRAPH_WORDS.placedLink : FROM_GRAPH_WORDS.alreadyPlacedLink
     : added.length > 0 ? FROM_GRAPH_WORDS.placed(label as string) : FROM_GRAPH_WORDS.alreadyPlaced(label as string);
-  req.session.boardSaid = { board: `${caseId}\n${boardId}`, words };
+  requestContext(req).pageState.set("boardSaid", { board: `${caseId}\n${boardId}`, words });
   res.redirect(303, boardHref(caseId, boardId));
 }
 
@@ -268,7 +269,7 @@ export async function evidenceGet(ctx: DrawContext, view: BoardView, node: strin
   if (view.draw === undefined) return ctx.notFound();
   const label = await itemLabel(ctx, ctx.caseId, node);
   if (label === undefined) return;
-  ctx.req.session.evidenceFor = { board: `${ctx.caseId}\n${ctx.boardId}`, node, label };
+  requestContext(ctx.req).pageState.set("evidenceFor", { board: `${ctx.caseId}\n${ctx.boardId}`, node, label });
   if (!(await ctx.choose(view))) return;
   const form = evidenceForm(ctx, view, node, label, {}, []);
   if (form === undefined) return ctx.notFound();
@@ -296,12 +297,11 @@ const PARTS = ["source", "intelligence", "handling"] as const;
 /** The evidence form's post (multipart, scripts off): the token first, the form's own action before a byte of the file is read. */
 export async function evidencePost(req: Request, res: Response, node: string, context: () => Promise<DrawContext | undefined>, refused: (status: number, words: string) => void): Promise<void> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return refused(503, BOARDS_WORDS.unreadableBoard);
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return refused(503, BOARDS_WORDS.unreadableBoard);
   let form;
   try {
-    form = await readUploadForm(req, {
-      auth,
+    form = await door.readUploadForm({
       maxBytes: settings.forward.uploadMaxBytes,
       maxFiles: 1,
       stallMs: settings.bodyStallMs,
@@ -368,9 +368,9 @@ export async function evidencePost(req: Request, res: Response, node: string, co
   if (problem !== undefined) return redrawEvidence(ctx, node, kept, [problem], reply.status);
   if (reply.status !== 201) return ctx.unreadable();
   const key = `${ctx.caseId}\n${ctx.boardId}`;
-  const asked = req.session.evidenceFor;
+  const asked = requestContext(req).pageState.get("evidenceFor");
   const label = asked !== undefined && asked.board === key && asked.node === node ? asked.label : FROM_GRAPH_WORDS.theItem;
-  req.session.boardSaid = { board: key, words: FROM_GRAPH_WORDS.attached(label) };
-  delete req.session.evidenceFor;
+  requestContext(req).pageState.set("boardSaid", { board: key, words: FROM_GRAPH_WORDS.attached(label) });
+  requestContext(req).pageState.clear("evidenceFor");
   res.redirect(303, boardHref(ctx.caseId, ctx.boardId));
 }

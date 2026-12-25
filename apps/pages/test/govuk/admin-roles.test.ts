@@ -22,7 +22,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { ADMIN_ROLES_WORDS } from "../../server/views/adminRolesWords.js";
 import { testClock } from "../support/clock.js";
@@ -31,12 +31,12 @@ import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { rightRefusalProblems } from "../batch5/support/refusal.js";
 import { buttonsIn, choicesOf, errorSummaryOf, fieldOf, legendsIn, rowsIn, tablesIn } from "../batch5/support/read.js";
-import { CHANGED_BY, MANAGE_PEOPLE, rolesConduit } from "./adminRolesConduit.js";
+import { CHANGED_BY, INVESTIGATE_PARTS, MANAGE_PEOPLE, rolesConduit } from "./adminRolesConduit.js";
 import type { CustomRoleWorld, RolesConduit, RolesConduitOptions } from "./adminRolesConduit.js";
 
 // The compiled service is checked against `server/types/glassShared.d.ts`; this holds the new declarations to the package's own types.
 type Conforms<R, S> = R extends S ? true : never;
-export const STUB_CONFORMS_TO_THE_PACKAGE: [Conforms<typeof Real.ADMINISTRATION_RIGHTS, typeof Stub.ADMINISTRATION_RIGHTS>, Conforms<typeof Real.groupsFor, typeof Stub.groupsFor>] = [true, true];
+export const STUB_CONFORMS_TO_THE_PACKAGE: [Conforms<typeof Real.ADMINISTRATION_RIGHTS, typeof Stub.ADMINISTRATION_RIGHTS>, Conforms<typeof Real.groupsFor, typeof Stub.groupsFor>, Conforms<typeof Real.asParts, typeof Stub.asParts>, Conforms<typeof Real.RETIRED_WHOLES, typeof Stub.RETIRED_WHOLES>, Conforms<typeof Real.FORBIDDEN_PAIRS, typeof Stub.FORBIDDEN_PAIRS>] = [true, true, true, true, true];
 
 const ROLES = "/admin?section=roles";
 const NOWHERE = "/nothing-is-served-here";
@@ -135,7 +135,8 @@ describe("Admin › Roles (the govuk tree)", () => {
     const text = textOf(main);
     expect(text).toContain(ADMIN_ROLES_WORDS.intro);
     expect(tablesIn(main).map((t) => t.caption)).toContain("Built-in roles");
-    expect(text).toContain("Analyst 4 rights Create case, Propose types, Record assessment, Submit data Copy Analyst into a new role");
+    // p78 (adviser 047): Held by after Rights; this world has no people, so nobody holds a built-in role.
+    expect(text).toContain("Analyst 4 rights Create case, Propose types, Record assessment, Submit data 0 people Copy Analyst into a new role");
     expect(text).toContain("Super user A preset: gives Analyst, Data Engineer, Rule author together");
     expect(text).toContain("Northern desk v3 2 rights Create case, Read reports 3 people Edit Northern desk Copy Northern desk into a new role Versions of Northern desk");
     expect(text).toContain("Auditors v1 2 rights Read audit, Read reports 1 person");
@@ -345,5 +346,162 @@ describe("Admin › Roles (the govuk tree)", () => {
     expect(choicesOf(form, "rights").find((c) => c.value === "read_reports")?.label).toBe("Read reports");
     expect(form).toMatch(/value="read_reports" aria-describedby="[^"]+-item-hint"/);
     expect(buttonsIn(form)).toEqual([{ words: "Save", kind: "main" }]);
+  });
+});
+
+/**
+ * S1, the rights split, on its condition (adviser 030 row 1): the editor reads and saves a stored role through its parts, as Admin › Menu
+ * does. Not rows of scenario AR yet (seat 1's amendment adds them), so their titles carry no AR id. Which test fails if it is broken:
+ *  - a role stored naming `investigate` opened with `investigate` ticked, its nine parts not, or saved unchanged into a 409  -> S1-E1
+ *  - `investigate` drawn as a box, in a new role's form or the preset's copy (the derived word `rights_for` adds)          -> S1-E2
+ *  - *Copy Super user* saved unchanged refused (the retired word, or both halves of the forbidden pair)                     -> S1-E3
+ *  - a right no built-in role gives (`watch_ask`) left out of an edit's boxes, and so dropped by a save unchanged          -> S1-E4
+ * Each was shown red on the page before its fix, against this fixture, which refuses `retired_right` as `role_refusal` does.
+ */
+describe("Admin › Roles reads and saves a role through its parts (S1, adviser 030 row 1)", () => {
+  // The real preset's rights (`rights_for(SUPER_USER_PRESET)`), as the Conduit answers them since the condition; before it, with the
+  // derived `investigate` beside the nine parts.
+  const PRESET = ["accept_types", "add_ingest_files", "add_site_plans", "ask_model", "author_rules", "confirm_inferred", "create_case", "decide_held_rows", "deploy_rules", "edit_graph", "edit_pipelines", "edit_target_model", "export", "export_override", "extract_files", "keep_watches", "load_screening_lists", "manage_strength_influencers", "merge_datasets", "merge_submitted", "operate_schedules", "propose_types", "publish_pipelines", "read_alert_queue", "read_data_feeds", "read_held_rows", "read_reports", "read_rule_audit", "record_assessment", "remove_case", "resolve_entities", "review_promotions", "revert_loads", "run_analysis", "run_pipelines", "schedule_pipelines", "submit_data", "trace_ownership", "triage_alerts", "verify_pipelines", "verify_submitted", "work_cases", ...INVESTIGATE_PARTS];
+  // Deliberate (S1; `no-retired-right-in-fixtures.test.ts` allows it): a role's rights as stored before the split, which the roles
+  // route still reads as the parts; never a person's rights answer, which since adviser 029 never names the whole.
+  const PRESET_BEFORE = [...PRESET, "investigate"];
+  const NIGHT: CustomRoleWorld = { id: "role-night", name: "Night desk", rights: ["investigate", "read_reports"], holders: 2 };
+  const NINE_AND_REPORTS = [...INVESTIGATE_PARTS, "read_reports"].sort();
+  const GIVER = [...HOLDER, "operate_schedules"];
+  const values = (html: string): string[] => choicesOf(mainOf(html), "rights").map((c) => c.value);
+  const sentRights = (c: RolesConduit): string[][] =>
+    c.calls.filter((call) => call.method !== "GET").map((call) => ((JSON.parse(call.body ?? "{}") as { rights?: string[] }).rights ?? []).slice().sort());
+
+  for (const asStored of [false, true]) {
+    it(`S1-E1: a role stored before the split opens with its nine parts ticked and no investigate box, and saved unchanged is one PUT of them, saved (catalogue ${asStored ? "by stored names" : "through the parts"})`, async () => {
+      const w = await world({ custom: [NORTH, NIGHT], preset: asStored ? PRESET_BEFORE : PRESET, asStored, rights: GIVER });
+      const form = await getAs(w, `${ROLES}&role=role-night&edit=1`);
+      expect(form.status).toBe(200);
+      expect(checkedOf(form.text)).toEqual(NINE_AND_REPORTS);
+      expect(values(form.text)).not.toContain("investigate");
+      const res = await post(w, { action: "save", role: "role-night", name: "Night desk", rights: checkedOf(form.text) });
+      expect(res.status, res.text).toBe(303);
+      expect(sentRights(w.conduit)).toEqual([NINE_AND_REPORTS]);
+      expect(textOf(mainOf((await getAs(w, ROLES)).text))).toContain("Night desk saved as v2.");
+      // Unticking one part sends the other eight: no one box stands for all nine.
+      w.conduit.calls.splice(0);
+      const eight = NINE_AND_REPORTS.filter((r) => r !== "work_matches");
+      expect((await post(w, { action: "save", role: "role-night", name: "Night desk", rights: eight })).status).toBe(303);
+      expect(sentRights(w.conduit)).toEqual([eight]);
+    });
+  }
+
+  it("S1-E2: investigate is never drawn as a box: not in a new role's form, not under Other, not in the preset's copy", async () => {
+    const w = await world({ preset: PRESET_BEFORE, asStored: true, rights: GIVER });
+    for (const path of [`${ROLES}&role=new`, `${ROLES}&role=new&copy=super_user`]) {
+      const res = await getAs(w, path);
+      expect(res.status, path).toBe(200);
+      expect(values(res.text), path).not.toContain("investigate");
+      expect(values(res.text), path).toEqual(expect.arrayContaining(INVESTIGATE_PARTS));
+      expect(textOf(mainOf(res.text)), path).not.toMatch(/\bInvestigate\b/);
+    }
+  });
+
+  for (const preset of [PRESET, PRESET_BEFORE]) {
+    it(`S1-E3: Copy Super user saves unchanged: every right of the preset but the forbidden pair's second, which the form says it left unticked (${preset.length} rights)`, async () => {
+      const w = await world({ preset, asStored: preset === PRESET_BEFORE, rights: GIVER });
+      const copy = await getAs(w, `${ROLES}&role=new&copy=super_user`);
+      expect(copy.status).toBe(200);
+      const ticked = checkedOf(copy.text);
+      expect(ticked).toEqual(PRESET.filter((r) => r !== "accept_types").sort());
+      expect(textOf(mainOf(copy.text))).toContain(ADMIN_ROLES_WORDS.pairLeftOut("Propose types", "Accept types"));
+      const res = await post(w, { action: "save", name: nameOf(copy.text) ?? "", rights: ticked });
+      expect(res.status, res.text).toBe(303);
+      expect(sentRights(w.conduit)).toEqual([ticked]);
+      expect(textOf(mainOf((await getAs(w, ROLES)).text))).toContain("Super user (copy) saved as v1.");
+    });
+  }
+
+  it("S1-E4: a right no built-in role gives stays drawn and ticked in an edit, so a save unchanged keeps it", async () => {
+    const watcher: CustomRoleWorld = { id: "role-watch", name: "Watchers", rights: ["read_reports", "watch_ask"] };
+    const w = await world({ custom: [watcher] });
+    const form = await getAs(w, `${ROLES}&role=role-watch&edit=1`);
+    expect(checkedOf(form.text)).toEqual(["read_reports", "watch_ask"]);
+    expect((await post(w, { action: "save", role: "role-watch", name: "Watchers", rights: checkedOf(form.text) })).status).toBe(303);
+    expect(sentRights(w.conduit)).toEqual([["read_reports", "watch_ask"]]);
+  });
+
+  // 061 (the owner's ruling, 24 December): Make a new role, and changing a role, offer `watch_ask`, unticked. ADR-112 Amendment 17 says it may be
+  // granted in a custom role; the form drew only the rights a built-in role holds, so it could not be.
+  const SEES = "See who watches Ask AI's safeguards";
+  const boxOf = (html: string, value: string) => choicesOf(html, "rights").find((c) => c.value === value);
+  it("WA1: the new-role form offers watch_ask, unticked, named and said as the Ask safeguards page says what it shows", async () => {
+    const w = await world();
+    const blank = await getAs(w, `${ROLES}&role=new`);
+    expect(boxOf(blank.text, "watch_ask"), "the box").toBeDefined();
+    expect(boxOf(blank.text, "watch_ask")?.checked).toBe(false);
+    const text = textOf(mainOf(blank.text));
+    expect(text).toContain(SEES);
+    expect(text).toContain("See and manage Ask AI's safeguards.");
+    // A copy of a built-in role does not tick it either: no built-in role holds it.
+    expect(boxOf((await getAs(w, `${ROLES}&role=new&copy=analyst`)).text, "watch_ask")?.checked).toBe(false);
+    expect(checkedOf(blank.text)).toEqual([]);
+  });
+
+  it("WA2: ticking it is part of the one POST, and a role without it is offered it unticked when edited, so a save unchanged does not add it", async () => {
+    const w = await world();
+    expect((await post(w, { action: "save", name: "Ask watchers", rights: ["read_reports", "watch_ask"] })).status).toBe(303);
+    expect(sentRights(w.conduit)).toEqual([["read_reports", "watch_ask"]]);
+    const plain: CustomRoleWorld = { id: "role-plain", name: "Plain", rights: ["read_reports"] };
+    const w2 = await world({ custom: [plain] });
+    const form = await getAs(w2, `${ROLES}&role=role-plain&edit=1`);
+    expect(boxOf(form.text, "watch_ask")?.checked).toBe(false);
+    expect((await post(w2, { action: "save", role: "role-plain", name: "Plain", rights: checkedOf(form.text) })).status).toBe(303);
+    expect(sentRights(w2.conduit)).toEqual([["read_reports"]]);
+  });
+
+  it("WA3: the other rights no built-in role holds are NOT drawn (listed for the adviser, not added)", async () => {
+    const w = await world();
+    const blank = await getAs(w, `${ROLES}&role=new`);
+    for (const right of ["edit_matching_rules", "read_store_commands", "write_sql_transforms", "manage_organisation"]) expect(boxOf(blank.text, right), right).toBeUndefined();
+  });
+});
+
+/**
+ * p78 (the owner's layout notes; adviser 047, answer 1): "Held by" beside each built-in role and the preset, drawn as a custom role's is,
+ * from the `holders` the Conduit now sends for them (`list_roles_route`, counted as a custom role's). Not rows of scenario AR, so their
+ * titles carry no AR id. Which test fails if it is broken:
+ *  - the built-in table without a Held by column, or the column anywhere but after Rights, as the custom table has it  -> P78-H1
+ *  - a built-in count drawn in other words than a custom role's ("1 person", "2 people"), or not the Conduit's number      -> P78-H1
+ *  - the count needing a script to appear, or the page asking anything more of the Conduit for it                          -> P78-H2
+ */
+describe("Admin › Roles: how many hold each built-in role (p78, adviser 047)", () => {
+  const PEOPLE = [
+    { id: "p-ash", name: "Ash Example", username: "ash.example", roles: ["analyst", "role:role-north"] },
+    { id: "p-bo", name: "Bo Sample", username: "bo.sample", roles: ["analyst", "data_engineer", "rule_author"] },
+    { id: "p-cy", name: "Cy Test", username: "cy.test", roles: ["osprey-admin"] },
+  ];
+
+  it("P78-H1: each built-in role and the preset show Held by, after Rights, in a custom role's words", async () => {
+    const w = await world({ people: PEOPLE });
+    const tables = tablesIn(mainOf((await getAs(w, ROLES)).text));
+    const built = tables.find((t) => t.caption === "Built-in roles");
+    const custom = tables.find((t) => t.caption === "Custom roles");
+    expect(built?.heads).toEqual(["Role", "Rights", "Held by", "Copy"]);
+    expect(custom?.heads.slice(2, 4)).toEqual(["Rights", "Held by"]);
+    const heldBy = Object.fromEntries((built?.rows ?? []).map((r) => [(r[0] ?? "").replace(/ A preset:.*$/, ""), r[2]]));
+    expect(heldBy).toEqual({
+      Analyst: "2 people",
+      "Data Engineer": "1 person",
+      Admin: "1 person",
+      "Reports Viewer": "0 people",
+      "Rule author": "1 person",
+      "Super user": "1 person",
+    });
+    // A custom role's count, in the same words (AR1's Northern desk, 3 people).
+    expect(custom?.rows.find((r) => r[0] === "Northern desk")?.[3]).toBe("3 people");
+  });
+
+  it("P78-H2: the count is in the page as sent, with no script, from the one catalogue read", async () => {
+    const w = await world({ people: PEOPLE });
+    const res = await getAs(w, ROLES);
+    expect(mainOf(res.text)).not.toMatch(/<script|\son[a-z]+=/i);
+    expect(rowsIn(res.text, "Built-in roles").map((r) => r[2])).toEqual(["2 people", "1 person", "1 person", "0 people", "1 person", "1 person"]);
+    expect(w.conduit.calls.map((c) => c.url)).toEqual(["/v1/admin/roles", "/v1/me/rights", "/v1/me/rights", "/v1/handling-scheme"]);
   });
 });

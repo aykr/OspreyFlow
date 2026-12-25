@@ -11,6 +11,7 @@
  */
 import type { NextFunction, Request, Response } from "express";
 
+import { requestContext } from "./door.js";
 import type { PageModule } from "./pages.js";
 import { COOKIES_ANCHOR, STATEMENTS_PATH } from "./frame.js";
 import { STATEMENTS_WORDS } from "./views/statementsWords.js";
@@ -21,7 +22,7 @@ function statementsGet(_req: Request, res: Response): void {
 
 /** Signed out, the statement in the signed-out frame (nothing of anyone's is read); signed in, on to the page module. */
 export function statementsBeforeSignIn(req: Request, res: Response, next: NextFunction): void {
-  if (req.session?.auth !== undefined) {
+  if (requestContext(req).signedIn) {
     next();
     return;
   }

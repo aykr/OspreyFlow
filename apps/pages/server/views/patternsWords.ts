@@ -29,6 +29,7 @@ import {
   removeElement,
   toPatternQuery,
   unpinnedSecondaryRoots,
+  withParts,
 } from "@ospreyflow/glass-shared";
 import type { PatternBuilderState, PatternNodeState } from "@ospreyflow/glass-shared";
 
@@ -325,10 +326,11 @@ export const plain = (value: unknown): value is string => typeof value === "stri
 export const builderHref = (caseId: string): string => `/cases/patterns?case=${encodeURIComponent(caseId)}`;
 export const loadHref = (caseId: string, patternId: string): string => `${builderHref(caseId)}&pattern=${encodeURIComponent(patternId)}`;
 
-/** Whether `GET /v1/me/rights` holds `investigate`, the routes' own right; `undefined` when the body is not the route's. */
-export function investigates(body: unknown): boolean | undefined {
+/** Whether `GET /v1/me/rights` holds `watch_in_case`, the pattern routes' own part (S1-P: `GET …/patterns`, `…/preview`, `…/run`,
+ * `…/save`); a holder of the whole, read as its parts (`withParts`), holds it. `undefined` when the body is not the route's. */
+export function watchesInCase(body: unknown): boolean | undefined {
   if (!isObject(body) || !isTexts(body["rights"])) return undefined;
-  return body["rights"].includes("investigate");
+  return withParts(body["rights"]).includes("watch_in_case");
 }
 
 /** Whether the case is among the reader's cases at Editor or Author (`GET /v1/investigations`); `undefined` when the body is not one. */

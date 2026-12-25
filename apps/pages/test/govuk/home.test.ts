@@ -30,13 +30,14 @@ import type * as Real from "@ospreyflow/glass-shared";
 import { createApp } from "../../server/app.js";
 import { HOME_WORDS } from "../../server/home.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { loadConfig } from "../../server/config.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 type Conforms<R, S> = R extends S ? true : never;
 export const HM1_STUB_CONFORMS: [Conforms<typeof Real.HOME_CARD_WORDS, typeof Stub.HOME_CARD_WORDS>, Conforms<typeof Real.whenLabel, typeof Stub.whenLabel>] = [true, true];
@@ -77,7 +78,6 @@ async function homeConduit(token: string, rights: string[], options: { refuse?: 
     if (/^\/v1\/datasets\/[^/]+\/ingest\/recipes$/.test(path)) return send(200, []);
     if (tail === "/explore/counts") return send(200, { nodes: { Person: 3, Vessel: 2 } });
     if (path === "/v1/admin/system") return send(200, { components: [{ name: "Graph store", ok: true }] });
-    if (path === "/v1/admin/dashboards") return send(200, []);
     send(404, { detail: "Not Found" });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -133,7 +133,7 @@ const cardsOf = (html: string): { name: string; href: string | undefined; facts:
 
 describe("the GOV.UK Home", () => {
   it("HO1: a holder of investigate and manage_people sees the Glass's and Admin's cards with their figures, and no other", async () => {
-    const w = await world(["investigate", "manage_people"]);
+    const w = await world([...INVESTIGATE_PARTS, "manage_people"]);
     const res = await home(w);
     expect(res.status).toBe(200);
     const cards = cardsOf(res.text);
@@ -147,7 +147,7 @@ describe("the GOV.UK Home", () => {
   });
 
   it("HO2: access control: a 403 on a figure's read leaves that figure out, and the rest is drawn", async () => {
-    const w = await world(["investigate", "read_alert_queue", "triage_alerts"], { refuse: ["/alert-queue", "/alert-queue/counts"] });
+    const w = await world([...INVESTIGATE_PARTS, "read_alert_queue", "triage_alerts"], { refuse: ["/alert-queue", "/alert-queue/counts"] });
     const res = await home(w);
     expect(res.status).toBe(200);
     const rules = cardsOf(res.text).find((c) => c.name === "Rules and alerts");
@@ -167,7 +167,7 @@ describe("the GOV.UK Home", () => {
   });
 
   it("HO4: access control: unsigned, / sends the request to sign-in and asks nothing", async () => {
-    const w = await world(["investigate"]);
+    const w = await world([...INVESTIGATE_PARTS]);
     const res = await request(w.app).get("/");
     expect(res.status).toBe(302);
     expect(res.headers["location"]).toBe("/session/sign-in");
@@ -176,7 +176,7 @@ describe("the GOV.UK Home", () => {
 
   it("HO5: a figure's read that fails says could not be read on its card alone; the page is drawn", async () => {
     // Since ruling R18 Load data summarises its held rows alone, so the held rows' read is the one that fails.
-    const w = await world(["investigate", "edit_pipelines", "read_held_rows"], { fail: ["/held-rows"] });
+    const w = await world([...INVESTIGATE_PARTS, "edit_pipelines", "read_held_rows"], { fail: ["/held-rows"] });
     const res = await home(w);
     expect(res.status).toBe(200);
     const cards = cardsOf(res.text);
@@ -186,7 +186,7 @@ describe("the GOV.UK Home", () => {
   });
 
   it("HO6: the recent cases, v9's one Recent line, are links to each case's graph (R54), newest first as the shared summary orders them, with no id in the visible text", async () => {
-    const w = await world(["investigate"]);
+    const w = await world([...INVESTIGATE_PARTS]);
     const main = mainOf((await home(w)).text);
     const line = /<p[^>]*data-part="recent"[^>]*>([\s\S]*?)<\/p>/.exec(main)?.[1] ?? "";
     expect(main).not.toMatch(/<table/);
@@ -199,7 +199,7 @@ describe("the GOV.UK Home", () => {
   });
 
   it("HO7: one render reads each route once overall, once per case, and a case's pipelines once through its dataset, as the person", async () => {
-    const w = await world(["investigate", "read_alert_queue", "triage_alerts", "edit_pipelines"]);
+    const w = await world([...INVESTIGATE_PARTS, "read_alert_queue", "triage_alerts", "edit_pipelines"]);
     await home(w);
     const counts = new Map<string, number>();
     for (const call of w.conduit.calls) counts.set(call, (counts.get(call) ?? 0) + 1);
@@ -217,10 +217,11 @@ describe("the GOV.UK Home", () => {
   });
 
   it("HO9: every card's way in is a plain link; the page needs no script, and its one form is the frame's search, a GET", async () => {
-    const w = await world(["investigate", "manage_people"]);
+    const w = await world([...INVESTIGATE_PARTS, "manage_people"]);
     const main = mainOf((await home(w)).text);
     expect(main).not.toMatch(/<script|\son[a-z]+=/i);
-    expect([...main.matchAll(/<form\b[^>]*>/g)].map((m) => m[0])).toEqual([expect.stringMatching(/method="get" action="\/cases" role="search"/)]);
+    // W15 (hand-off 024): Home's search is the everything search's GET (`/cases/search` with the `everything` scope), no longer the case list's.
+    expect([...main.matchAll(/<form\b[^>]*>/g)].map((m) => m[0])).toEqual([expect.stringMatching(/method="get" action="\/cases\/search" role="search"/)]);
     expect([...main.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => textOf(m[1] as string))).toEqual(["Search"]);
     const cards = cardsOf(`<main>${main}</main>`);
     expect(cards.length).toBe(2);
@@ -231,11 +232,11 @@ describe("the GOV.UK Home", () => {
 /** Home's `<main>` and its frame's row (the context bar), as a person's browser reads them. */
 const domOf = (html: string): Document => new JSDOM(html).window.document;
 const words = (el: Element | null | undefined): string => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
-const ALL_PLACES = ["investigate", "read_alert_queue", "triage_alerts", "edit_pipelines", "read_held_rows", "administer_system"];
+const ALL_PLACES = [...INVESTIGATE_PARTS, "read_alert_queue", "triage_alerts", "edit_pipelines", "read_held_rows", "administer_system"];
 
 describe("Home as the frozen v9 prototype draws it (adviser 045 item 3, search first)", () => {
-  it("HV1: the heading and its lead, then one search box with Search, in the page: a GET to the case list with the words, the frame's own search", async () => {
-    const d = domOf((await home(await world(["investigate"]))).text);
+  it("HV1: the heading and its lead, then one search box with Search, in the page: a GET to the everything search with the words (W15)", async () => {
+    const d = domOf((await home(await world([...INVESTIGATE_PARTS]))).text);
     const main = d.querySelector("main") as Element;
     expect(words(main.querySelector("h1"))).toBe(HOME_WORDS.heading);
     expect(words(main.querySelector("h1 + p"))).toBe(HOME_WORDS.leadSearch + " " + HOME_WORDS.leadRest);
@@ -244,7 +245,10 @@ describe("Home as the frozen v9 prototype draws it (adviser 045 item 3, search f
     const form = searches[0] as HTMLFormElement;
     expect(main.contains(form)).toBe(true);
     expect(form.hasAttribute("data-frame-search")).toBe(true);
-    expect([form.getAttribute("method"), form.getAttribute("action"), form.getAttribute("aria-label")]).toEqual(["get", "/cases", HOME_WORDS.searchLandmark]);
+    // W15 (hand-off 024, 23 December 2026): was a GET to the case list (`/cases`, R93's search of case names); now the everything search,
+    // `POST /v1/search` behind Search results' `everything` scope (`search-everything.test.ts` SP24).
+    expect([form.getAttribute("method"), form.getAttribute("action"), form.getAttribute("aria-label")]).toEqual(["get", "/cases/search", HOME_WORDS.searchLandmark]);
+    expect(Array.from(form.querySelectorAll<HTMLInputElement>("input[type=hidden]")).map((i) => [i.name, i.value])).toEqual([["scope", "everything"]]);
     const box = form.querySelector("input[name=q]:not([type=hidden])") as HTMLInputElement;
     expect(words(d.querySelector("label[for='" + box.id + "']"))).toBe(HOME_WORDS.searchLabel);
     expect(box.getAttribute("placeholder")).toBe(HOME_WORDS.searchPlaceholder);
@@ -256,13 +260,13 @@ describe("Home as the frozen v9 prototype draws it (adviser 045 item 3, search f
   });
 
   it("HV2: on Home the row under the navigation holds no Search (v9 draws the page's own instead), and no Ask AI is offered (Ask needs a case)", async () => {
-    const d = domOf((await home(await world(["investigate"]))).text);
+    const d = domOf((await home(await world([...INVESTIGATE_PARTS]))).text);
     const row = d.querySelector(".app-context-bar") as Element;
     expect(row).not.toBeNull();
     expect(row.querySelector("form, input:not([type=hidden])")).toBeNull();
     expect(Array.from(d.querySelectorAll("a, button")).filter((a) => /Ask AI/.test(words(a)))).toEqual([]);
     // Every other page keeps the row's Search: the cases list, here, as the person.
-    const w = await world(["investigate"]);
+    const w = await world([...INVESTIGATE_PARTS]);
     const cases = domOf((await request(w.app).get("/cases").set("Cookie", w.cookie)).text);
     expect(cases.querySelector(".app-context-bar [role=search]")).not.toBeNull();
   });
@@ -296,7 +300,7 @@ describe("Home as the frozen v9 prototype draws it (adviser 045 item 3, search f
   });
 
   it("HV5: none of what v9 leaves out of Home: no purpose paragraph, no identity line, no Welcome line, no Recent cases table", async () => {
-    const main = words(domOf((await home(await world(["investigate"]))).text).querySelector("main"));
+    const main = words(domOf((await home(await world([...INVESTIGATE_PARTS]))).text).querySelector("main"));
     expect(main).not.toMatch(/stitch intelligence|Signed in as|New here\?|Recent cases/);
   });
 });

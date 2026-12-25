@@ -1,5 +1,12 @@
 # UX foundations: change log
 
+**From 0.7.7 (ADR-160 decision 8, amended) the library is released per area.** This file keeps the whole library's version (the first
+heading below) and its history to 3.8.2; from this change, each part's changes are written in its area's log,
+`CHANGELOG.<area>.md` (`case-workspace`, `load-data`, `rules-and-alerts`, `reports`, `admin`, `shell` and `shared`), under that area's own
+version, and the place of every part is `parts.json`. The rules below are the same in each log. Changing the log scheme changed no
+contract and no drawing, so it has no version entry here (no part changed: rule 'major, minor, patch' below has nothing to record).
+A new heading is added here only when the library as a whole needs one.
+
 The library's version is the first heading below (ADR-160 decision 8; 0.7.6 item 9.4). From 1.0.0, every change to a contract file
 (`components/<name>.json`, `patterns/<name>.json`: its `params` or its `shows`) or to what a part does is written here, under a new
 version, in the same change:
@@ -9,7 +16,7 @@ version, in the same change:
 - **patch** (1.0.1): a drawing or behaviour fixed with its contract unchanged.
 
 Each part is named in backticks the first time it appears. `apps/pages/test/kit/library-version.test.ts` (LV1 to LV3) holds that every
-contract file is named here and that the versions only rise.
+contract file is named here and that the versions only rise; LV4 to LV6 hold the same per area.
 
 ## 3.8.2 — 21 December 2026
 

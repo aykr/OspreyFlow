@@ -4,7 +4,7 @@
 // them to the browser's WebSocket, a session check and the drawing.
 //
 // A socket's end: the proxy closes every refusal before accept as 1008 and a Conduit it cannot reach as 1013, and a browser cannot read a
-// refused handshake at all (`apps/pages/server/stream.ts`). So the close itself never says whether the session has ended. On any end the
+// refused handshake at all (`apps/pages/areas/shell/server/stream.ts`). So the close itself never says whether the session has ended. On any end the
 // module asks the page service once (`sessionStands`): only a session that has ended is told to sign in again; otherwise the live graph
 // could not be reached, and it tries once more, never in a loop.
 import { capSentence, connectDeltaClient, createWorkingSet } from "@ospreyflow/glass-shared";

@@ -28,7 +28,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { NOT_FOUND } from "../../server/views/notFoundWords.js";
 import { testClock } from "../support/clock.js";
 import { FRAME_PATHS } from "../support/frameRead.js";
@@ -37,6 +37,7 @@ import type { Beside, GoldenConduit } from "../support/goldenConduit.js";
 import { request, signIn } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CORE = join(PAGES_DIR, "..", "..");
@@ -78,7 +79,7 @@ afterEach(async () => {
 
 /** RR1-F4: the person's rights and their level on the case, as the shell's reads answer them (no golden records them): what the page
  * offers by (presentation only; the routes' goldens still decide every write). An Analyst's rights, at the golden's own level, by default. */
-const ANALYST_RIGHTS = ["investigate", "keep_watches", "read_alert_queue", "triage_alerts", "deploy_rules"];
+const ANALYST_RIGHTS = [...INVESTIGATE_PARTS, "keep_watches", "read_alert_queue", "triage_alerts", "deploy_rules"];
 interface Offered {
   rights?: string[];
   level?: "viewer" | "editor" | "author";

@@ -1,16 +1,24 @@
 {
-  "about": "Trends for an analyst who may run analyses and record assessments (the trend routes' goldens): case-estuary's saved trends, one past its bound; case-bare holds a trend and no pack; case-quiet no trend; case-locked is refused for run_analysis; case-gone is not there. Synthetic. Its case list (an Editor of each case it opens) is what the trends page reads to offer Delete and Cite (the F2/C4 review's S3).",
+  "about": "Trends for an analyst who may run analyses and record assessments (the trend routes' goldens): case-estuary's saved trends, one past its bound; case-bare holds a trend and no pack; case-quiet no trend; case-locked is refused for run_analysis; case-gone is not there. The list reads each saved trend's figures for its card (0.7.7 p43). Synthetic. Its case list (an Editor of each case it opens) is what the trends page reads to offer Delete and Cite (the F2/C4 review's S3).",
   "answers": [
     {
       "request": "GET /v1/me/rights",
       "status": 200,
       "body": {
         "rights": [
-          "investigate",
-          "run_analysis",
-          "record_assessment",
+          "read_data_feeds",
+          "read_documents",
           "read_reports",
-          "read_data_feeds"
+          "record_assessment",
+          "run_analysis",
+          "search_records",
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
         ]
       }
     },
@@ -251,6 +259,54 @@
           "fewer_series"
         ],
         "would_be": 13
+      }
+    },
+    {
+      "request": "GET /v1/investigations/case-estuary/trends/trend-tolls/figures",
+      "status": 200,
+      "body": {
+        "as_of": "2026-11-23T09:00:00Z",
+        "definition": {
+          "event_types": [
+            "PAID_TOLL"
+          ],
+          "filters": [],
+          "group_by": null,
+          "interval": "week",
+          "measure": "count",
+          "measure_field": null,
+          "source": "events",
+          "title": "Toll payments",
+          "weeks": 8
+        },
+        "marking": "OFFICIAL",
+        "result": {
+          "classifications": [
+            "OFFICIAL"
+          ],
+          "events": 1,
+          "handlings": [
+            {
+              "classification": "OFFICIAL",
+              "handling_code": "P",
+              "originator": "unit-1",
+              "owning_unit": "unit-1"
+            }
+          ],
+          "interval": "week",
+          "measure": "count",
+          "points": [
+            {
+              "period_start": "2026-10-26T00:00:00Z",
+              "series": null,
+              "value": 1.0
+            }
+          ],
+          "series": [],
+          "total": 1.0,
+          "unvalued": 0
+        },
+        "window_start": "2026-09-28T09:00:00Z"
       }
     },
     {

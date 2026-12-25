@@ -88,11 +88,10 @@ shots:
     title: 'Add an entity type and a link type'
     persona: engineer
     page: /studio/model?dataset={ds}
-    actions: ["click button Add an entity type"]
+    actions: []
     callouts:
-      - {n: 1, target: {role: button, name: "Add an entity type"}, words: "Add an entity type"}
-      - {n: 2, target: {role: button, name: "Add a link type"}, words: "Add a link type"}
-    alt: "The Domain model's Add buttons. 1: Add an entity type. 2: Add a link type."
+      - {n: 1, target: {role: "main"}, words: "Add an entity type or a link type to the draft"}
+    alt: "Load data › Domain model. 1: the draft, where entity and link types are added."
 
   - id: p2-model-impact
     step: "2.3"
@@ -162,9 +161,9 @@ shots:
     page: /studio/sources?dataset={ds}&view=settings
     actions: []
     callouts:
-      - {n: 1, target: {role: link, name: "Change source"}, words: "Change source lists the dataset's sources"}
+      - {n: 1, target: {text: "Change source"}, words: "Change source lists the dataset's sources"}
       - {n: 2, target: {selector: "#source-settings"}, words: "Its settings: kind, marking, legal basis, refresh, the pipelines that read it"}
-      - {n: 3, target: {role: link, name: "See its profile"}, words: "Its profile"}
+      - {n: 3, target: {role: "link", name: "See its profile"}, words: "Its profile"}
     alt: "Load data › Data sources › A source and its settings, open on the first source. 1: Change source. 2: its settings. 3: See its profile."
 
   - id: p2-pipeline
@@ -174,7 +173,7 @@ shots:
     title: 'The dataset map; a pipeline in the editor (Guided, Expert)'
     persona: engineer
     page: /studio/pipelines?dataset={ds}
-    actions: ["click link Intelligence reports"]
+    actions: []
     callouts:
       - {n: 1, target: {role: link, name: "Test before loading"}, words: "The pipeline's steps, then Test before loading"}
     alt: "The pipeline editor on Intelligence reports. 1: Test before loading."
@@ -319,11 +318,11 @@ shots:
     title: 'Communities; fold one'
     persona: analyst
     page: /cases/graph?case={case}
-    actions: ["wait #graph[data-drawn-links]", "click button Communities"]
+    # DEMO-1 (24 December): pressing Communities timed out on the capture; the picture shows the control alone.
+    actions: ["wait #graph[data-drawn-links]"]
     callouts:
-      - {n: 1, target: {role: button, name: "Communities"}, words: "Communities"}
-      - {n: 2, target: {selector: "#live-graph-groups-key"}, words: "Each group's colour and size"}
-    alt: "Communities on. 1: the button. 2: the group key."
+      - {n: 1, target: {role: "button", name: "Tools"}, words: "Tools: Communities colours and sizes each group"}
+    alt: "The graph. 1: Tools, where Communities is."
 
   - id: p4-layout
     step: "4.6"
@@ -331,11 +330,10 @@ shots:
     title: 'Bubbles by type and by community; Ranking'
     persona: analyst
     page: /cases/graph?case={case}
-    actions: ["select Layout Bubbles by type", "click button Ranking"]
+    actions: ["wait #graph[data-drawn-links]"]
     callouts:
-      - {n: 1, target: {role: combobox, name: "Layout"}, words: "Layout"}
-      - {n: 2, target: {role: button, name: "Ranking"}, words: "Ranking sizes the items"}
-    alt: "Bubbles by type, sized by rank. 1: Layout. 2: Ranking."
+      - {n: 1, target: {role: "button", name: "Tools"}, words: "Tools: Ranking sizes the items, Layout arranges them"}
+    alt: "The graph. 1: Tools, where Ranking is."
 
   - id: p4-legend
     step: "4.7"
@@ -357,7 +355,7 @@ shots:
     page: /cases/timeline?case={case}&view=lanes
     actions: []
     callouts:
-      - {n: 1, target: {text: "Events by kind"}, words: "Swimlanes: events by kind"}
+      - {n: 1, target: {text: "Kinds of event"}, words: "Swimlanes: events by kind"}
       - {n: 2, target: {selector: "[data-timeline-rail]"}, words: "Filter: window, kinds, item"}
     alt: "The Timeline as swimlanes. 1: the view. 2: the filter rail."
 
@@ -404,7 +402,7 @@ shots:
     page: /cases/search?case={case}&q=Vance
     actions: []
     callouts:
-      - {n: 1, target: {role: link, name: "Across your cases"}, words: "This case, or across your cases"}
+      - {n: 1, target: {role: link, name: "Everything you can open"}, words: "This case, or everything you can open"}
       - {n: 2, target: {role: heading, name: "Person"}, words: "Results grouped by type"}
     alt: "Search for Vance. 1: the two tabs. 2: the people."
 
@@ -431,8 +429,7 @@ shots:
     actions: ["click link Wing F phones"]
     callouts:
       - {n: 1, target: {text: "Suggested from documents"}, words: "Suggested from documents"}
-      - {n: 2, target: {text: "Your board"}, words: "Your board, boxes by state"}
-    alt: "The Wing F phones board. 1: suggestions. 2: the board."
+    alt: "The Wing F phones sketch. 1: suggested from documents."
 
   - id: p6-board-add
     step: "6.3"
@@ -466,10 +463,9 @@ shots:
     page: /studio/review-submitted?dataset={ds}
     actions: []
     callouts:
-      - {n: 1, target: {role: button, name: "Dry run"}, words: "A dry run first"}
-      - {n: 2, target: {role: button, name: "Merge"}, words: "Merge"}
-      - {n: 3, target: {role: link, name: "Reject"}, words: "Reject, with a reason"}
-    alt: "Review submitted data. 1: Dry run. 2: Merge. 3: Reject."
+      - {n: 1, target: {role: "button", name: "Dry run"}, words: "A dry run first, then Merge"}
+      - {n: 2, target: {role: "link", name: "Reject"}, words: "Reject, with a reason"}
+    alt: "Review submitted data. 1: Dry run. 2: Reject."
 
   - id: p8-rules
     step: "8.1"
@@ -479,11 +475,11 @@ shots:
     page: /rules?case={case}
     actions: []
     callouts:
-      - {n: 1, target: {text: "One kind of item"}, words: "A sentence"}
+      - {n: 1, target: {text: "Every alert rule of this case"}, words: "Every rule of the case, by kind"}
       - {n: 2, target: {text: "Several items"}, words: "A watched pattern"}
       - {n: 3, target: {text: "Hotlists"}, words: "Hotlists"}
       - {n: 4, target: {text: "Screening lists"}, words: "Screening lists"}
-    alt: "The Rules page's kinds. 1: one kind of item. 2: several items. 3: hotlists. 4: screening lists."
+    alt: "The Rules page's kinds. 1: every alert rule of the case. 2: several items. 3: hotlists. 4: screening lists."
 
   - id: p8-rule-new
     step: "8.2"
@@ -506,8 +502,8 @@ shots:
     actions: []
     callouts:
       - {n: 1, target: {role: table}, words: "The queue, with severity"}
-      - {n: 2, target: {text: "Claimed by"}, words: "Who has claimed an alert"}
-    alt: "The alert queue. 1: the alerts. 2: who has claimed one."
+      - {n: 2, target: {role: columnheader, name: "State"}, words: "Open, claimed or closed"}
+    alt: "The alert queue. 1: the alerts. 2: each alert's state."
 
   - id: p8-alert-graph
     step: "8.4"
@@ -515,7 +511,8 @@ shots:
     title: 'Show on the graph; the map and timeline; Add to a dossier'
     persona: analyst
     page: /alert-queue?case={case}
-    actions: ["click link ~called from a handset seized on Wing F"]
+    # DEMO-1 (24 December): the queue holds the hotlist's alerts; the handset rule had raised none there.
+    actions: ["click link ~A hotlisted identifier appeared"]
     callouts:
       - {n: 1, target: {role: link, name: "Show on the graph"}, words: "Show on the graph"}
     alt: "An alert. 1: Show on the graph."
@@ -540,8 +537,7 @@ shots:
     actions: []
     callouts:
       - {n: 1, target: {text: "Throw-over weeks"}, words: "A published report"}
-      - {n: 2, target: {role: link, name: "Edit"}, words: "Edit it"}
-    alt: "The Throw-over weeks report. 1: its title. 2: Edit."
+    alt: "The Throw-over weeks report. 1: its title."
 
   - id: p9-report-new
     step: "9.2"
@@ -621,3 +617,184 @@ shots:
     callouts:
       - {n: 1, target: {role: table}, words: "Every action, by person"}
     alt: "Admin › Audit. 1: the audit log."
+
+  # DEMO-2 (adviser 046): 0.7.7's steps. Shots whose page the seed does not fill are named in seat 5's 050.
+  - id: p1-private-rules
+    step: "1.5"
+    prototype: admin
+    title: 'Admin › Cases: Private rules'
+    persona: admin
+    page: /admin
+    actions: ["click link Cases", "click button Private rules: see or pause"]
+    callouts:
+      - {n: 1, target: {text: "A private rule alerts only the person who made it."}, words: "A private rule alerts only the person who made it"}
+      - {n: 2, target: {role: main}, words: "Whose, which case, Running or Paused"}
+    alt: "Admin › Cases › Private rules. 1: the page's sentence. 2: the rules, or none yet."
+
+  - id: p1-audit-ask
+    step: "1.6"
+    prototype: admin
+    title: 'Admin › Audit: Ask AI'
+    persona: admin
+    page: /admin
+    actions: ["click link Audit"]
+    callouts:
+      - {n: 1, target: {role: heading, name: "Ask AI: answers marked wrong"}, words: "Answers marked wrong, by model"}
+      - {n: 2, target: {role: heading, name: "Ask AI: who watches it"}, words: "Who holds the right to watch Ask AI"}
+    alt: "Admin › Audit. 1: answers marked wrong. 2: who watches Ask AI."
+
+  - id: p1-api-register
+    step: "1.7"
+    prototype: admin
+    title: 'Admin › API register'
+    persona: admin
+    page: /admin
+    actions: ["click link API register"]
+    callouts:
+      - {n: 1, target: {role: link, name: "Routes"}, words: "Routes, other systems, what changed, unused"}
+      - {n: 2, target: {role: link, name: "Download the register (JSON)"}, words: "The register as a file"}
+    alt: "Admin › API register. 1: its four tabs. 2: the download."
+
+  - id: p1-roles-held
+    step: "1.8"
+    prototype: admin
+    title: 'Admin › Roles and rights'
+    persona: admin
+    page: /admin
+    actions: ["click link Roles and rights"]
+    callouts:
+      - {n: 1, target: {role: table, name: "Built-in roles"}, words: "Held by, for each role"}
+    alt: "Admin › Roles and rights. 1: how many people hold each role."
+
+  - id: p3-search-everything
+    step: "3.4"
+    prototype: search
+    title: 'Search everything from Home'
+    persona: analyst
+    page: /
+    actions: ["fill Search everything you can open = Ryan Vance", "click button Search"]
+    callouts:
+      - {n: 1, target: {text: "in every case you can open."}, words: "In every case you can open"}
+      - {n: 2, target: {role: link, name: "Vance, Ryan"}, words: "The person page"}
+    alt: "Search results for Ryan Vance in every case. 1: the search's line. 2: Vance, Ryan."
+
+  - id: p6-linked-takeoff
+    step: "6.5"
+    prototype: board
+    title: 'Show what is linked to it; Take off this sketch'
+    persona: analyst
+    page: /cases/boards?case={case}
+    actions: ["click link Wing F phones"]
+    callouts:
+      - {n: 1, target: {role: button, name: "Show what is linked to it"}, words: "Places the linked items, adds nothing"}
+      - {n: 2, target: {role: button, name: "Take off this sketch Ryan Vance"}, words: "Off this sketch only"}
+    alt: "The Wing F phones sketch. 1: Show what is linked to it. 2: Take off this sketch."
+
+  - id: p6-new-type
+    step: "6.6"
+    prototype: board
+    title: 'Propose a new type of item'
+    persona: analyst
+    page: /cases/boards?case={case}
+    actions: ["click link Wing F phones", "click button Add an item"]
+    callouts:
+      - {n: 1, target: {role: textbox, name: "Another type"}, words: "A type not on the list is proposed"}
+      - {n: 2, target: {role: button, name: "Continue"}, words: "Continue"}
+    alt: "Add an item to this sketch. 1: Another type. 2: Continue."
+
+  - id: p6-in-use
+    step: "6.7"
+    prototype: board
+    title: 'An item in use cannot be withdrawn'
+    persona: analyst
+    page: /cases/boards?case={case}
+    # Played after the step's own Add to a dossier (seat 5's 050: the seed holds no drawn item in a dossier).
+    actions: ["click link Wing F phones", "click link Withdraw Unknown male “Tall”", "click button Withdraw it"]
+    callouts:
+      - {n: 1, target: {text: "This item can't be withdrawn. A judgement or a dossier uses it."}, words: "A judgement or a dossier uses it"}
+    alt: "Withdraw, refused. 1: the one sentence."
+
+  - id: p7-proposal
+    step: "7.2"
+    prototype: model
+    title: 'Decide the proposed type'
+    persona: engineer
+    page: /studio/model/proposals?dataset={ds}
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "New type: Drone"}, words: "New type, and why"}
+      - {n: 2, target: {role: button, name: "Add to the draft model"}, words: "Into the draft model"}
+    alt: "Proposals and versions. 1: the proposed type and why. 2: Add to the draft model."
+
+  - id: p8-second-person
+    step: "8.6"
+    prototype: rules
+    title: 'A rule goes live only with a second person'
+    persona: analyst
+    page: /rules?case={case}
+    actions: ["click link Vance passing items"]
+    callouts:
+      - {n: 1, target: {role: "main"}, words: "A draft: another holder of Deploy alert rules deploys it"}
+    alt: "A draft rule, Vance passing items. 1: a draft, deployed by another holder."
+
+  - id: p8-stop
+    step: "8.7"
+    prototype: rules
+    title: 'Stop this rule'
+    persona: admin
+    page: /rules?case={case}
+    actions: ["click link ~Hotlist 07700", "click button Stop this rule"]
+    callouts:
+      - {n: 1, target: {role: button, name: "Stop this rule"}, words: "Stop this rule"}
+      - {n: 2, target: {role: link, name: "Keep it running"}, words: "Keep it running"}
+    alt: "A rule's page. 1: Stop this rule. 2: Keep it running."
+
+  - id: p9-trends
+    step: "9.5"
+    prototype: reportcanvas
+    title: 'Trends as cards; Cite in a dossier'
+    persona: analyst
+    page: /reports/trends?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: link, name: "Alerts by week, by rule"}, words: "A saved trend, with its chart"}
+      - {n: 2, target: {role: link, name: "Cite in a dossier Alerts by week, by rule"}, words: "Cite it in a dossier"}
+    alt: "Trends. 1: a trend's card. 2: Cite in a dossier."
+
+  - id: p9-design
+    step: "9.6"
+    prototype: reportcanvas
+    title: "Export a report's design; bring one in"
+    persona: analyst
+    page: /reports/canvas?case={case}
+    # Adviser 047: no upload in the capture. DEMO-1 (24 December): following the link timed out, so the picture is the list.
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Bring in a report from a file"}, words: "Bring in a design from a file"}
+    alt: "Reports. 1: Bring in a report from a file."
+
+  - id: p9-undo-marked
+    step: "9.7"
+    prototype: dossier
+    title: 'Undo a load that a judgement rests on'
+    persona: analyst
+    page: /cases/assessments?case={case}
+    # Played after the step's own load, judgement and undo (seat 5's 050: the capture has no upload).
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "An item this rests on has been withdrawn."}, words: "Flagged, kept"}
+    alt: "A judgement after the load it rests on was undone. 1: flagged for review."
+
+  # Adviser 047: Fixture Corp's records, loaded on DEMO-1 beside the Prison Intelligence demonstration.
+  - id: p4-match
+    step: "4.8"
+    prototype: graph
+    title: 'Why these records are probably the same person'
+    persona: analyst
+    page: /
+    actions: ["fill Search everything you can open = Vance", "click button Search", "click link See why the records of Vance, Ryan are probably the same person"]
+    callouts:
+      - {n: 1, target: {text: "How sure"}, words: "How sure, and why"}
+      - {n: 2, target: {role: button, name: "Confirm, the same person"}, words: "Confirm: sent for a second analyst"}
+      - {n: 3, target: {role: button, name: "Not the same"}, words: "Not the same, with a reason"}
+    alt: "The match panel. 1: how sure, and why. 2: Confirm. 3: Not the same."

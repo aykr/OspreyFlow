@@ -28,9 +28,9 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
 import { ask, notFound, plain, refused } from "./cases.js";
-import { conduitFor, v1 } from "./conduit.js";
+import { v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import { caseLabel } from "@ospreyflow/glass-shared";
@@ -95,13 +95,13 @@ const notAuthor = (res: Response, caseId: string): void => void res.status(403).
 
 async function conduitAs(req: Request, unable: (status?: number) => void): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     unable(503);
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: brief: the person's access could not be prepared (502)");
@@ -154,11 +154,11 @@ async function drawBrief(req: Request, res: Response, conduit: Conduit, caseId: 
       mode = { kind: "page" };
     }
   }
-  const done = req.session.briefDone;
+  const done = requestContext(req).pageState.get("briefDone");
   let said: string | undefined;
   if (done !== undefined && done.caseId === caseId && over === undefined) {
     said = BRIEF_WORDS.done[done.done];
-    delete req.session.briefDone;
+    requestContext(req).pageState.clear("briefDone");
   }
   // The attach page: at ten (counting what this reader may read, as the route counts) nothing is offered; with a kind chosen, that kind's
   // own list is read, as the person, and no other.
@@ -288,7 +288,7 @@ export async function briefPost(req: Request, res: Response): Promise<void> {
   if (reply === undefined || reply.status >= 500) return writeFailed(res, caseId);
   if (reply.status === 401) return ended(res, caseId);
   if (reply.status >= 200 && reply.status < 300) {
-    req.session.briefDone = { caseId, done: call.done };
+    requestContext(req).pageState.set("briefDone", { caseId, done: call.done });
     res.redirect(303, caseBriefHref(caseId));
     return;
   }

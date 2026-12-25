@@ -20,6 +20,8 @@ export const PROVED_IN_BOARD_MODULE_SPEC = [
   "add-a-picture-to-a-drawn-item-by-keyboard",
   "undo-the-last-arrange-or-add-by-ctrl-z",
   "withdraw-an-own-item-by-the-delete-key",
+  "show-what-is-linked-to-an-item-by-keyboard",
+  "take-an-item-off-the-sketch-by-keyboard",
 ] as const;
 
 /** Each offered id's spec, and every fault in the split: an offered id in neither list or in both, a listed id the page does not offer,

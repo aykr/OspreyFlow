@@ -255,6 +255,364 @@
     "split": 0,
     "affected": 4
    }
+  },
+  "m1_nts_scored": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/not-the-same",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dara",
+     "reason": "Different dates of birth (synthetic)"
+    }
+   },
+   "status": 201,
+   "body": {
+    "node_a": "p-dana-1",
+    "node_b": "p-dara",
+    "decision": "not_same",
+    "reason": "Different dates of birth (synthetic)",
+    "score_at": 0.85,
+    "decided_by": "acct-analyst",
+    "decided_at": "2026-12-22T00:00:00Z",
+    "decided_by_name": "acct-analyst",
+    "yours": true,
+    "current_score": 0.85,
+    "score_changed": false,
+    "kept": true
+   }
+  },
+  "m1_nts_unscored": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/not-the-same",
+    "body": {
+     "node_a": "p-dara",
+     "node_b": "p-dana-3",
+     "reason": "Different dates of birth (synthetic)"
+    }
+   },
+   "status": 201,
+   "body": {
+    "node_a": "p-dara",
+    "node_b": "p-dana-3",
+    "decision": "not_same",
+    "reason": "Different dates of birth (synthetic)",
+    "score_at": null,
+    "decided_by": "acct-analyst",
+    "decided_at": "2026-12-22T00:00:00Z",
+    "decided_by_name": "acct-analyst",
+    "yours": true,
+    "current_score": null,
+    "score_changed": false,
+    "kept": false
+   }
+  },
+  "m1_nts_viewer": {
+   "asked": {
+    "reader": "viewer",
+    "route": "matches/not-the-same",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dara",
+     "reason": "Different dates of birth (synthetic)"
+    }
+   },
+   "status": 403,
+   "body": {
+    "detail": "editor needed"
+   }
+  },
+  "m1_nts_no_right": {
+   "asked": {
+    "reader": "no-right",
+    "route": "matches/not-the-same",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dara",
+     "reason": "Different dates of birth (synthetic)"
+    }
+   },
+   "status": 403,
+   "body": {
+    "detail": {
+     "error": "right_required",
+     "right": "resolve_entities"
+    }
+   }
+  },
+  "m1_nts_other_case": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/not-the-same",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dara",
+     "reason": "Different dates of birth (synthetic)"
+    },
+    "case": "c-other"
+   },
+   "status": 404,
+   "body": {
+    "error": "investigation_not_found"
+   }
+  },
+  "m1_nts_not_in_case": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/not-the-same",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "no-such-item",
+     "reason": "Different dates of birth (synthetic)"
+    }
+   },
+   "status": 404,
+   "body": {
+    "error": "node_not_in_working_set"
+   }
+  },
+  "m1_nts_hidden_end": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/not-the-same",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dana-s",
+     "reason": "Different dates of birth (synthetic)"
+    }
+   },
+   "status": 404,
+   "body": {
+    "error": "node_not_in_working_set"
+   }
+  },
+  "m1_nts_same_node": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/not-the-same",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dana-1",
+     "reason": "Different dates of birth (synthetic)"
+    }
+   },
+   "status": 422,
+   "body": {
+    "error": "same_node_assertion"
+   }
+  },
+  "m1_nts_no_reason": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/not-the-same",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dana-2"
+    }
+   },
+   "status": 422,
+   "body": {
+    "detail": [
+     {
+      "type": "missing",
+      "loc": [
+       "body",
+       "reason"
+      ],
+      "msg": "Field required",
+      "input": {
+       "node_a": "p-dana-1",
+       "node_b": "p-dana-2"
+      }
+     }
+    ]
+   }
+  },
+  "m1_nts_blank": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/not-the-same",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dana-2",
+     "reason": "   "
+    }
+   },
+   "status": 422,
+   "body": {
+    "detail": {
+     "error": "reason_required",
+     "message": "Say why they are not the same person."
+    }
+   }
+  },
+  "m1_nts_too_long": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/not-the-same",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dana-2",
+     "reason_length": 1001
+    }
+   },
+   "status": 422,
+   "body": {
+    "detail": [
+     {
+      "type": "string_too_long",
+      "loc": [
+       "body",
+       "reason"
+      ],
+      "msg": "String should have at most 1000 characters",
+      "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "ctx": {
+       "max_length": 1000
+      }
+     }
+    ]
+   }
+  },
+  "m1_confirm": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/confirm",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dara"
+    }
+   },
+   "status": 201,
+   "body": {
+    "edge_id": "edge-confirmed"
+   }
+  },
+  "m1_confirm_viewer": {
+   "asked": {
+    "reader": "viewer",
+    "route": "matches/confirm",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dara"
+    }
+   },
+   "status": 403,
+   "body": {
+    "detail": "editor needed"
+   }
+  },
+  "m1_confirm_no_right": {
+   "asked": {
+    "reader": "no-right",
+    "route": "matches/confirm",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dara"
+    }
+   },
+   "status": 403,
+   "body": {
+    "detail": {
+     "error": "right_required",
+     "right": "submit_data"
+    }
+   }
+  },
+  "m1_confirm_other_case": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/confirm",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dara"
+    },
+    "case": "c-other"
+   },
+   "status": 404,
+   "body": {
+    "error": "investigation_not_found"
+   }
+  },
+  "m1_confirm_no_link": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/confirm",
+    "body": {
+     "node_a": "p-dara",
+     "node_b": "p-dana-3"
+    }
+   },
+   "status": 422,
+   "body": {
+    "detail": {
+     "error": "no_match_to_decide",
+     "message": "There is no probable match between these two to decide on. Two items with no suggested link between them are already apart."
+    }
+   }
+  },
+  "m1_confirm_hidden_end": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/confirm",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dana-s"
+    }
+   },
+   "status": 422,
+   "body": {
+    "detail": {
+     "error": "no_match_to_decide",
+     "message": "There is no probable match between these two to decide on. Two items with no suggested link between them are already apart."
+    }
+   }
+  },
+  "m1_confirm_same_node": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/confirm",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dana-1"
+    }
+   },
+   "status": 422,
+   "body": {
+    "detail": {
+     "error": "no_match_to_decide",
+     "message": "There is no probable match between these two to decide on. Two items with no suggested link between them are already apart."
+    }
+   }
+  },
+  "m1_confirm_too_long": {
+   "asked": {
+    "reader": "analyst",
+    "route": "matches/confirm",
+    "body": {
+     "node_a": "p-dana-1",
+     "node_b": "p-dara",
+     "reason_length": 1001
+    }
+   },
+   "status": 422,
+   "body": {
+    "detail": [
+     {
+      "type": "string_too_long",
+      "loc": [
+       "body",
+       "reason"
+      ],
+      "msg": "String should have at most 1000 characters",
+      "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "ctx": {
+       "max_length": 1000
+      }
+     }
+    ]
+   }
   }
  }
 }

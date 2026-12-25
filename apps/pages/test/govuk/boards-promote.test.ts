@@ -27,7 +27,7 @@ import type * as Stub from "../../server/types/glassShared.js";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { PROMOTION_CENSUS } from "../../server/views/boardsWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
@@ -193,7 +193,7 @@ describe("Promotions from this sketch, GOV.UK tree (scenario BD, slice GG4f3; FC
     expect(await pageOf({ promotions_answer: { status: 200, body: { promotions: [{ status: "committed" }] } } })).toContain("The promotions from this sketch could not be read just now.");
   }, 30_000);
 
-  it("BD100: the fixture refuses as the routes do: the sheet's path is the router's 404 and a post the router's 405; the list asks investigate and lists only what the reader is cleared for", async () => {
+  it("BD100: the fixture refuses as the routes do: the sheet's path is the router's 404 and a post the router's 405; the list asks work_boards and lists only what the reader is cleared for", async () => {
     const w = await world();
     const t = w.reader.token;
     const ask = async (token: string, method: string, path: string): Promise<{ status: number; body: unknown }> => {
@@ -205,7 +205,8 @@ describe("Promotions from this sketch, GOV.UK tree (scenario BD, slice GG4f3; FC
     expect(await ask(t, "POST", listPath)).toEqual({ status: 405, body: { detail: "Method Not Allowed" } });
     const unrighted = await world({ rights: ["submit_data"] });
     const refused = await fetch(`${unrighted.conduit.url}${listPath}`, { headers: { Authorization: `Bearer ${unrighted.reader.token}` } });
-    expect([refused.status, await refused.json()]).toEqual([403, rightRefusal("investigate")]);
+    // S1-P: the promotions list asks the sketches' part (`_as_part(_READS_BOARDS, Right.WORK_BOARDS)`), and refuses in its name.
+    expect([refused.status, await refused.json()]).toEqual([403, rightRefusal("work_boards")]);
     const listed = (await ask(t, "GET", listPath)).body as { promotions: { id: string }[] };
     expect(listed.promotions.map((p) => p.id)).toEqual(["p-old", "p-rejected"]);
     expect(w.conduit.audits).toEqual([]);

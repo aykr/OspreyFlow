@@ -299,7 +299,8 @@ test("GS1 at 1440: an asserted link is painted solid, an inferred one dashed 8 p
 test("GS4 at 1440: a link whose state the stream does not send is painted solid, as an asserted one", async ({ page }) => {
   await open(page, world({ a: "none", i: "inferred" }), async () => {
     const at = await positions(page);
-    const none = await runsAlong(page, at["hub"] as { x: number; y: number }, at["a"] as { x: number; y: number });
+    // UX08 (43f8b530f): a link's name is drawn along its middle on a backing that cuts the line, so the stretch it covers is left out, as in GS1.
+    const none = await runsAlong(page, at["hub"] as { x: number; y: number }, at["a"] as { x: number; y: number }, true);
     expect(none.gap, `no state: ${describe(none)}`).toEqual([]);
     expect(none.text).toMatch(/^1+$/);
   });
@@ -307,18 +308,22 @@ test("GS4 at 1440: a link whose state the stream does not send is painted solid,
 
 test("GS2 at 1440: the dash and the gap stay 8 and 4 screen pixels after the graph is zoomed in and out", async ({ page }) => {
   await open(page, SNAPSHOT, async () => {
+    let measured = 0;
     for (const zoom of ["zoom-in", "zoom-in", "zoom-out", "zoom-out", "zoom-out"]) {
       await page.locator(`button[data-action="${zoom}"]`).click();
       await page.waitForTimeout(700);
       const at = await positions(page);
       const hub = at["hub"] as { x: number; y: number };
-      const inferred = await runsAlong(page, hub, at["i"] as { x: number; y: number });
-      // A link shorter than 160 pixels has its middle stretch (a fifth of the line) crossed by item names and the antialiasing of the items' own edges, so too few whole dashes read cleanly.
-      if (Math.hypot((at["i"] as { x: number }).x - hub.x, (at["i"] as { y: number }).y - hub.y) < 160) continue;
+      // UX08 (43f8b530f): a link's name is drawn along its middle on a backing that cuts the line, so the stretch it covers is left out and the two
+      // either side are read (as GS1 does). Each is a fifth of the line less the name's 28px, so a link needs about 300 pixels to leave enough whole dashes (at this window the zoomed-in link is 329; the shorter ones, 220 and below, are no longer read).
+      const inferred = await runsAlong(page, hub, at["i"] as { x: number; y: number }, true);
+      if (Math.hypot((at["i"] as { x: number }).x - hub.x, (at["i"] as { y: number }).y - hub.y) < 300) continue;
+      measured += 1;
       expect(median(inferred.ink), `after ${zoom}: ${describe(inferred)}`).toBeGreaterThanOrEqual(7);
       expect(median(inferred.ink), `after ${zoom}: ${describe(inferred)}`).toBeLessThanOrEqual(10);
       expect(median(inferred.gap), `after ${zoom}: ${describe(inferred)}`).toBeGreaterThanOrEqual(3);
       expect(median(inferred.gap), `after ${zoom}: ${describe(inferred)}`).toBeLessThanOrEqual(5);
     }
+    expect(measured, "the dash was measured at some zoom").toBeGreaterThan(0);
   });
 });

@@ -10,8 +10,8 @@
           "read_data_feeds",
           "read_report_feed",
           "read_reports",
-          "run_analysis",
-          "record_assessment"
+          "record_assessment",
+          "run_analysis"
         ]
       }
     },

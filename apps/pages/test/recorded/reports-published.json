@@ -6,12 +6,12 @@
       "status": 200,
       "body": {
         "rights": [
-          "read_reports",
           "export",
           "export_override",
+          "read_data_feeds",
+          "read_reports",
           "record_assessment",
-          "run_analysis",
-          "read_data_feeds"
+          "run_analysis"
         ]
       }
     },

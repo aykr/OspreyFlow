@@ -566,7 +566,7 @@ export const datasets: AdminSection = {
   label: "Datasets",
   group: "Data",
   order: 0,
-  right: "administer_system",
+  right: "manage_datasets",  // S1 (0.7.7): administer_system's part for this section
   get: datasetsGet,
   post: datasetsPost,
 };

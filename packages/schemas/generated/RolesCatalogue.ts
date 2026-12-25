@@ -52,17 +52,32 @@ export type Right =
   | "administer_system"
   | "manage_people"
   | "manage_organisation"
-  | "manage_dashboards"
   | "operate_schedules"
-  | "manage_ontology"
   | "manage_geospatial"
   | "read_audit"
   | "read_export_ledger"
   | "manage_models"
   | "watch_ask"
-  | "add_site_plans";
+  | "add_site_plans"
+  | "work_graph"
+  | "search_records"
+  | "work_boards"
+  | "work_dossiers"
+  | "write_case_reports"
+  | "read_documents"
+  | "work_brief"
+  | "watch_in_case"
+  | "work_matches"
+  | "manage_markings"
+  | "manage_datasets"
+  | "manage_cases"
+  | "manage_connections"
+  | "manage_appearance"
+  | "manage_private_rules"
+  | "manage_system";
 export type Rights = Right[];
 export type Gives = string[];
+export type Holders = number;
 export type BuiltIn = BuiltInRole[];
 export type Id1 = string;
 export type Name = string;
@@ -70,7 +85,7 @@ export type Version = number;
 export type Rights1 = Right[];
 export type ChangedBy = string;
 export type ChangedAt = string;
-export type Holders = number;
+export type Holders1 = number;
 export type RoleId = string;
 export type DisplayName = string;
 export type Mailbox = string;
@@ -100,6 +115,7 @@ export interface BuiltInRole {
   label: Label;
   rights: Rights;
   gives?: Gives;
+  holders?: Holders;
   [k: string]: unknown;
 }
 /**
@@ -112,7 +128,7 @@ export interface CustomRole {
   rights: Rights1;
   changed_by: ChangedBy;
   changed_at: ChangedAt;
-  holders?: Holders;
+  holders?: Holders1;
   team?: Team | null;
   [k: string]: unknown;
 }

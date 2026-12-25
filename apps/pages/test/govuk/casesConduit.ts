@@ -7,7 +7,7 @@
  *    `{"detail": "Method Not Allowed"}`. The methods are the real routes': `/v1/investigations` GET and POST (a new case);
  *    `/v1/investigations/{id}` GET, PATCH (a rename) and DELETE (a removal); `/v1/investigations/{id}/brief` GET;
  *    `/v1/investigations/{id}/history` GET and `/v1/investigations/{id}/history/{step_id}` POST (a restore). Every other path under
- *    a case but the saved views' and the settings page's two reads (below) (`/tab`, `/access/history` and the rest the real Conduit serves) is NOT modelled: 500,
+ *    a case but the saved views' and the settings page's two reads (below) (`/monitors`, `/access/history` and the rest the real Conduit serves) is NOT modelled: 500,
  *    recorded, never a 404 the real router would not give;
  *  - then who the bearer is: none is 401 `{"detail": "Not authenticated"}` (FastAPI's `HTTPBearer`; a token in the query is ignored, so
  *    refused as none); one it does not know is 401 with the resolver's own reason as the detail (`get_principal`: `detail=str(exc)`,
@@ -73,8 +73,8 @@
  *    (409 `home_case_kept`); then exactly one id of a dataset of the Author's unit that is a source or a composite, else the one 422
  *    `{"error": "dataset_refused"}`; then the case reads it, and the answer is the datasets it now reads;
  *  - `/v1/investigations/{id}/access` GET (R90: **no right, the case's level alone**, Viewer): `AccessView`, `{your_level, unit,
- *    authors, names, dashboards}`, the Authors by account id in the store's order, a name for each that has one, and the dashboards
- *    granted the case to an Author holding `work_cases` alone (`null` to anyone else); any other method 405;
+ *    authors, names}`, the Authors by account id in the store's order and a name for each that has one (the dashboards granted a
+ *    case went with dashboard accounts, 0.7.7 item 8.3); any other method 405;
  *  - `/v1/investigations/{id}/access/history` GET (R90: the case's level alone): the entries, `AccessHistoryEntry`, in the store's order;
  *  - `PATCH /v1/investigations/{id}` (a rename): `work_cases`, then the case's gate (Author), then `CaseChangeInput` (a name blank once
  *    trimmed is FastAPI's 422); 200 with the case renamed, kept;
@@ -87,6 +87,7 @@
 import { createServer } from "node:http";
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { withParts } from "@ospreyflow/glass-shared";
 
 export type Level = "viewer" | "editor" | "author";
 export type Kind = "trend" | "pattern" | "assessment" | "view";
@@ -191,10 +192,10 @@ export interface Case {
   /** Answers in place of the purpose, dossiers and results reads (a failure or a refusal). */
   /** The dataset this case is the home case of (ADR-145 Amendment 4 decision 2; slice GR1f3): it keeps reading it. */
   home_of?: string;
-  /** The case's Authors by account id, the display names the Conduit has for some accounts, the dashboards granted it and its
+  /** The case's Authors by account id, the display names the Conduit has for some accounts, and its
    * history (R90; `investigations.py`'s `authors`, `list_grants`, `access_history`). Left out: no Author, no name, no history. */
   /** `directory`: the names the history's own read may give for accounts the access answer does not carry (the real route asks the identity directory for the accounts its entries name). */
-  access?: { authors: string[]; names?: Record<string, string>; directory?: Record<string, string>; dashboards?: string[]; history?: HistoryEntry[] };
+  access?: { authors: string[]; names?: Record<string, string>; directory?: Record<string, string>; history?: HistoryEntry[] };
   /** The case's steps, in the store's order (`seq`); absent, none. */
   history?: Step[];
 }
@@ -426,15 +427,14 @@ export const datasetOf = (d: UnitDataset): Record<string, unknown> => ({
 });
 
 /** What `GET .../access` sends a reader at this level (`AccessView`, R90): their level, the case's unit and Authors with the names the
- * Conduit has for them, and the dashboards granted the case to its Author holding `work_cases` alone. */
+ * Conduit has for them. */
 export const accessOf = (c: Case, level: Level, reader: Reader): Record<string, unknown> => {
   const held = c.access ?? { authors: [] };
   // The recheck's S4 (rule 15): an Author holds an Author grant, which the real Conduit lists, so the asking Author is among them.
   const authors = level === "author" && !held.authors.includes(accountOf(reader)) ? [...held.authors, accountOf(reader)] : [...held.authors];
-  const dashboards = level === "author" && reader.rights.includes("work_cases") ? [...(held.dashboards ?? [])] : null;
   const names: Record<string, string> = {};
-  for (const id of [...authors, ...(dashboards ?? [])]) if (held.names?.[id] !== undefined) names[id] = held.names[id] as string;
-  return { your_level: level, unit: c.owning_unit, authors, names, dashboards };
+  for (const id of authors) if (held.names?.[id] !== undefined) names[id] = held.names[id] as string;
+  return { your_level: level, unit: c.owning_unit, authors, names };
 };
 
 export const DATASET_REFUSED = { error: "dataset_refused" };
@@ -674,7 +674,7 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
       if (method !== "GET") return send(405, { detail: "Method Not Allowed" });
       const reader = bearerOf();
       if (!reader) return;
-      return canned(options.rights_answer, options.rights_no_answer, () => send(200, { rights: [...reader.rights].sort() }));
+      return canned(options.rights_answer, options.rights_no_answer, () => send(200, { rights: withParts(reader.rights) }));
     }
     if (path === "/v1/datasets") {
       // The real route serves GET and POST (a new dataset); no page posts it, so a POST is not modelled.
@@ -713,7 +713,7 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
       if (method !== "GET") return send(405, { detail: "Method Not Allowed" });
       const reader = bearerOf();
       if (reader === undefined) return;
-      if (!reader.rights.includes("investigate")) return send(403, rightRefusal("investigate"));
+      if (!withParts(reader.rights).includes("work_graph")) return send(403, rightRefusal("work_graph"));
       const caseId = provenanceRoute[1] as string;
       const found = cases.find((c) => c.id === caseId);
       if (!found || found.owning_unit !== reader.unit || levelOf(reader, found) === undefined) return send(404, NOT_FOUND_CASE);
@@ -728,7 +728,7 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
       if (method !== "POST") return send(405, { detail: "Method Not Allowed" });
       const reader = bearerOf();
       if (reader === undefined) return;
-      if (!reader.rights.includes("investigate")) return send(403, rightRefusal("investigate"));
+      if (!withParts(reader.rights).includes("work_graph")) return send(403, rightRefusal("work_graph"));
       const caseId = expandRoute[1] as string;
       const found = cases.find((c) => c.id === caseId);
       const level = found && found.owning_unit === reader.unit ? levelOf(reader, found) : undefined;
@@ -765,7 +765,7 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
       if (method !== "POST") return send(405, { detail: "Method Not Allowed" });
       const reader = bearerOf();
       if (reader === undefined) return;
-      if (!reader.rights.includes("investigate")) return send(403, rightRefusal("investigate"));
+      if (!withParts(reader.rights).includes("work_graph")) return send(403, rightRefusal("work_graph"));
       const caseId = addRoute[1] as string;
       const found = cases.find((c) => c.id === caseId);
       const level = found && found.owning_unit === reader.unit ? levelOf(reader, found) : undefined;
@@ -824,7 +824,8 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
       if (route === "explore/most-connected" && method !== "GET") return send(405, { detail: "Method Not Allowed" });
       const reader = bearerOf();
       if (reader === undefined) return;
-      if (!reader.rights.includes("investigate")) return send(403, rightRefusal("investigate"));
+      const part = route === "questions" ? "work_brief" : "work_graph";
+      if (!withParts(reader.rights).includes(part)) return send(403, rightRefusal(part));
       const found = cases.find((c) => c.id === caseId);
       if (!found || found.owning_unit !== reader.unit || levelOf(reader, found) === undefined) return send(404, NOT_FOUND_CASE);
       if (route === "working-set/members") return canned(options.members_answer, false, () => send(200, options.members?.[caseId] ?? { nodes: [], edges: [] }));
@@ -866,7 +867,7 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
       const reader = bearerOf();
       if (reader === undefined) return;
       const writes = method !== "GET";
-      if (writes && !reader.rights.includes("investigate")) return send(403, rightRefusal("investigate"));
+      if (writes && !withParts(reader.rights).includes("work_graph")) return send(403, rightRefusal("work_graph"));
       const found = cases.find((c) => c.id === caseId);
       if (!found || found.owning_unit !== reader.unit || levelOf(reader, found) === undefined) return send(404, NOT_FOUND_CASE);
       if (route === "views" && method === "GET") {
@@ -924,13 +925,23 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
     const candidatesRoute = /^\/v1\/investigations\/([^/]+)\/author-candidates$/.exec(path);
     if (candidatesRoute) {
       if (method !== "GET") return send(405, { detail: "Method Not Allowed" });
+      // P1 (0.7.7): the request says as whom (ADR-145 Amendment 30 point 4); without it FastAPI refuses the query, 422.
+      const acting = new URL(url, "http://fake").searchParams.get("as");
+      if (acting !== "author" && acting !== "administrator") return send(422, { detail: [{ type: "missing", loc: ["query", "as"] }] });
       const reader = bearerOf();
       if (reader === undefined) return;
-      if (!reader.rights.includes("work_cases")) return send(403, rightRefusal("work_cases"));
-      const found = cases.find((c) => c.id === candidatesRoute[1]);
-      const level = found ? reader.levels[found.id] : undefined;
-      if (!found || found.owning_unit !== reader.unit || level === undefined) return send(404, NOT_FOUND_CASE);
-      if (level !== "author") return send(403, { detail: "author access is needed on this case" });
+      let found = cases.find((c) => c.id === candidatesRoute[1]);
+      if (acting === "administrator") {
+        // `administer_system`, then the case by its unit alone (the safety net's reach), else 404 `case_not_found`.
+        if (!reader.rights.includes("administer_system")) return send(403, rightRefusal("administer_system"));
+        if (!found || found.owning_unit !== reader.unit) return send(404, { detail: { error: "case_not_found" } });
+      } else {
+        if (!reader.rights.includes("work_cases")) return send(403, rightRefusal("work_cases"));
+        const level = found ? reader.levels[found.id] : undefined;
+        if (!found || found.owning_unit !== reader.unit || level === undefined) return send(404, NOT_FOUND_CASE);
+        if (level !== "author") return send(403, { detail: "author access is needed on this case" });
+      }
+      found = found as NonNullable<typeof found>;
       const authors = new Set(found.access?.authors ?? []);
       const offered = (options.people ?? [])
         .filter((p) => p.enabled && p.unit === found.owning_unit && p.works_cases && !authors.has(p.id))
@@ -943,25 +954,42 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
     const handRoute = /^\/v1\/investigations\/([^/]+)\/author\/([^/]+)$/.exec(path);
     if (handRoute) {
       if (method !== "PUT") return send(405, { detail: "Method Not Allowed" });
+      // P1 (0.7.7): the request says as whom (ADR-145 Amendment 30 point 4); without it FastAPI refuses the query, 422.
+      const acting = new URL(url, "http://fake").searchParams.get("as");
+      if (acting !== "author" && acting !== "administrator") return send(422, { detail: [{ type: "missing", loc: ["query", "as"] }] });
       const reader = bearerOf();
       if (reader === undefined) return;
-      if (!reader.rights.includes("work_cases")) return send(403, rightRefusal("work_cases"));
-      const found = cases.find((c) => c.id === handRoute[1]);
-      const level = found ? levelOf(reader, found) : undefined;
-      if (!found || found.owning_unit !== reader.unit || level === undefined) return send(404, NOT_FOUND_CASE);
-      if (level !== "author") return send(403, { detail: "author access is needed on this case" });
+      let found = cases.find((c) => c.id === handRoute[1]);
+      if (acting === "administrator") {
+        // Change Author: `administer_system`, then the case by its unit alone, else 404 `case_not_found`; reads nothing of it.
+        if (!reader.rights.includes("administer_system")) return send(403, rightRefusal("administer_system"));
+        if (!found || found.owning_unit !== reader.unit) return send(404, { detail: { error: "case_not_found" } });
+      } else {
+        if (!reader.rights.includes("work_cases")) return send(403, rightRefusal("work_cases"));
+        const level = found ? levelOf(reader, found) : undefined;
+        if (!found || found.owning_unit !== reader.unit || level === undefined) return send(404, NOT_FOUND_CASE);
+        if (level !== "author") return send(403, { detail: "author access is needed on this case" });
+      }
+      found = found as NonNullable<typeof found>;
       if (found.home_of !== undefined) return send(409, { detail: { error: "home_case_kept", message: "this is the case for its dataset, whose Authors are the dataset's owners: they change in Admin › Datasets" } });
       const account = decodeURIComponent(handRoute[2] as string);
       const person = (options.people ?? []).find((p) => p.id === account);
       if (person === undefined || !person.enabled || person.unit !== found.owning_unit || !person.works_cases) {
         return send(409, { detail: { error: "cannot_be_the_author", message: `${account} can't be this case's Author: its Author is an Analyst in ${found.owning_unit} who can sign in` } });
       }
+      const settled = found;
+      if (acting === "administrator") {
+        const history = settled.access?.history ?? [];
+        settled.access = { ...(settled.access ?? { authors: [] }), authors: [account], history: [...history, { changed_at: "2026-12-05T12:00:00Z", changed_by: accountOf(reader), action: "change_author", subject: account, level: "author" }] };
+        res.statusCode = 204;
+        return void res.end();
+      }
       return canned(options.hand_answer, undefined, () => {
-        const before = [...(found.access?.authors ?? [])].sort();
-        const history = found.access?.history ?? [];
-        found.access = { ...(found.access ?? { authors: [] }), authors: [account], history: [...history, { changed_at: "2026-12-05T12:00:00Z", changed_by: accountOf(reader), action: "hand_over", subject: account, level: "author" }] };
+        const before = [...(settled.access?.authors ?? [])].sort();
+        const history = settled.access?.history ?? [];
+        settled.access = { ...(settled.access ?? { authors: [] }), authors: [account], history: [...history, { changed_at: "2026-12-05T12:00:00Z", changed_by: accountOf(reader), action: "hand_over", subject: account, level: "author" }] };
         // The one handing over keeps working it through their role (`levelOf`): their `author` entry for this case ends with the grant.
-        const { [found.id]: _ended, ...kept } = reader.levels;
+        const { [settled.id]: _ended, ...kept } = reader.levels;
         reader.levels = kept;
         send(200, { author: account, before });
       });
@@ -1047,13 +1075,13 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
       return canned(options.access_answer, options.access_no_answer, () => send(200, accessOf(found, level, reader)));
     }
     // A drawing's board (0.7.5 group 7; `make_board`, `POST /v1/investigations/{id}/boards`): the one write of the boards the cases page makes, as the
-    // route refuses it: both rights (submit_data and investigate) before the case's gate, then the Editor level, then the body (the name 1 to
+    // route refuses it: both rights (submit_data and `work_boards`, S1's part) before the case's gate, then the Editor level, then the body (the name 1 to
     // 200 characters, no other field but the start, and a board "from a view" names its view). The board is recorded for the test to read.
     const boardMade = /^\/v1\/investigations\/([^/]+)\/boards$/.exec(path);
     if (boardMade && method === "POST") {
       const reader = bearerOf();
       if (reader === undefined) return;
-      for (const right of ["submit_data", "investigate"]) if (!reader.rights.includes(right)) return send(403, rightRefusal(right));
+      for (const right of ["submit_data", "work_boards"]) if (!withParts(reader.rights).includes(right)) return send(403, rightRefusal(right));
       const found = cases.find((c) => c.id === boardMade[1]);
       const level = found ? levelOf(reader, found) : undefined;
       if (!found || found.owning_unit !== reader.unit || level === undefined) return send(404, NOT_FOUND_CASE);
@@ -1085,7 +1113,8 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
       const reader = bearerOf();
       if (reader === undefined) return;
       const writes = method !== "GET";
-      for (const right of writes ? ["work_cases", "investigate"] : ["investigate"]) if (!reader.rights.includes(right)) return send(403, rightRefusal(right));
+      const part = route === "dossiers" ? "work_dossiers" : route === "results" ? "work_graph" : "work_brief";
+      for (const right of writes ? ["work_cases", part] : [part]) if (!withParts(reader.rights).includes(right)) return send(403, rightRefusal(right));
       const found = cases.find((c) => c.id === purposeRoute[1]);
       const level = found ? levelOf(reader, found) : undefined;
       if (!found || found.owning_unit !== reader.unit || level === undefined) return send(404, NOT_FOUND_CASE);
@@ -1149,8 +1178,8 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
     const reader = bearerOf();
     if (!reader) return;
     // A route-level right, before the case's gate.
-    const right = route === "brief" || route === "history" || route === "restore" ? "investigate" : route === "list" && method === "POST" ? "create_case" : method === "PATCH" ? "work_cases" : method === "DELETE" ? "remove_case" : undefined;
-    if (right !== undefined && !reader.rights.includes(right)) return send(403, rightRefusal(right));
+    const right = route === "brief" ? "work_brief" : route === "history" || route === "restore" ? "work_graph" : route === "list" && method === "POST" ? "create_case" : method === "PATCH" ? "work_cases" : method === "DELETE" ? "remove_case" : undefined;
+    if (right !== undefined && !withParts(reader.rights).includes(right)) return send(403, rightRefusal(right));
     if (route === "list") {
       if (method === "POST") {
         return canned(options.create_answer, options.create_no_answer, () => {

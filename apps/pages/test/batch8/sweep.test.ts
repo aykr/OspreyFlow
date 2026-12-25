@@ -27,7 +27,7 @@ import { createApp } from "../../server/app.js";
 import { ALL_PAGES } from "../../server/allPages.js";
 import { holderOnly } from "../../server/caseBar.js";
 import { ONE_THING_PAGES, OTHER_PLACES } from "../../server/views/casePartsWords.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { closeAll, openPage, recording } from "../kit/page.js";
 import type { Answer } from "../kit/page.js";
 import { testClock } from "../support/clock.js";
@@ -43,23 +43,31 @@ const APP_PY = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "
 /** Every route the Conduit gates on the right to investigate, as its method and a pattern of its path, read from `app.py`: the
  * decorator's own `dependencies`, inline or by a module-level list's name, with or without a leading underscore or a type
  * annotation (`CASE_GRAPH_READS`, the owner's R103: the case's saved views, working set and batch expansions). */
-export function investigateGates(source: string): { method: string; path: RegExp; route: string }[] {
-  const lists = new Set<string>();
-  const refuses = (deps: string): boolean => deps.includes("Right.INVESTIGATE");
-  for (const m of source.matchAll(/^(_?[A-Z][A-Z_]*)(?:\s*:[^=\n]+)?\s*=\s*\[([\s\S]*?)\]\n/gm)) if (refuses(m[2] ?? "")) lists.add(m[1] ?? "");
-  const gates: { method: string; path: RegExp; route: string }[] = [];
+/** S1 (0.7.7; ADR-112 Amendment 19): `investigate` is asked as one of its nine parts. A gate is a route asking the whole or a
+ * part (inline, by a list, or as `_as_part(LIST, Right.PART)`), and carries the right it asks, which the fake refuses in. */
+const INVESTIGATE_PARTS = ["work_graph", "search_records", "work_boards", "work_dossiers", "write_case_reports", "read_documents", "work_brief", "watch_in_case", "work_matches"];
+const WHOLE_OR_PART = new RegExp(`Right\\.(INVESTIGATE|${INVESTIGATE_PARTS.map((p) => p.toUpperCase()).join("|")})\\b`);
+
+export function investigateGates(source: string): { method: string; path: RegExp; route: string; right: string }[] {
+  const lists = new Map<string, string>();
+  const asked = (deps: string): string | undefined => WHOLE_OR_PART.exec(deps)?.[1]?.toLowerCase();
+  for (const m of source.matchAll(/^(_?[A-Z][A-Z_]*)(?:\s*:[^=\n]+)?\s*=\s*\[([\s\S]*?)\]\n/gm)) {
+    const right = asked(m[2] ?? "");
+    if (right !== undefined) lists.set(m[1] ?? "", right);
+  }
+  const gates: { method: string; path: RegExp; route: string; right: string }[] = [];
   for (const m of source.matchAll(/@app\.(get|post|put|patch|delete)\(\s*"([^"]+)"([\s\S]*?)\)\n(?:@|async def|def)/g)) {
     const deps = m[3] ?? "";
-    const gated = refuses(deps) || [...lists].some((name) => new RegExp(`dependencies=${name}\\b`).test(deps));
-    if (!gated) continue;
+    const right = asked(deps) ?? [...lists].find(([name]) => new RegExp(`dependencies=${name}\\b`).test(deps))?.[1];
+    if (right === undefined) continue;
     const route = m[2] ?? "";
     const pattern = route.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{[^}:]+:path\}/g, ".+").replace(/\{[^}]+\}/g, "[^/]+");
-    gates.push({ method: (m[1] ?? "").toUpperCase(), path: new RegExp(`^${pattern}$`), route });
+    gates.push({ method: (m[1] ?? "").toUpperCase(), path: new RegExp(`^${pattern}$`), route, right });
   }
   return gates;
 }
 
-const RIGHT_REQUIRED = { detail: { error: "right_required", right: "investigate" } };
+const RIGHT_REQUIRED = (right: string) => ({ detail: { error: "right_required", right } });
 /** Every right a built-in role gives, but the right to investigate. */
 const NO_INVESTIGATE: Answer = {
   request: "GET /v1/me/rights",
@@ -157,10 +165,11 @@ async function world(empty = false, first: Answer[] = [], rights: Answer = NO_IN
     req.resume();
     if (req.headers.authorization !== `Bearer ${token}`) return send(401, { detail: "Not authenticated" });
     if (`${req.method} ${url.pathname}` === "POST /v1/session-events") return send(202);
-    if (gates.some((g) => g.method === req.method && g.path.test(url.pathname))) {
+    const gate = gates.find((g) => g.method === req.method && g.path.test(url.pathname));
+    if (gate) {
       refused.add(`${req.method} ${url.pathname}`);
       refusedNow.push(`${req.method} ${url.pathname}`);
-      return send(403, RIGHT_REQUIRED);
+      return send(403, RIGHT_REQUIRED(gate.right));
     }
     const answer = known.find((a) => a.request === `${req.method} ${url.pathname}${url.search}`) ?? known.find((a) => a.request === `${req.method} ${url.pathname}`);
     if (!answer) {
@@ -241,7 +250,8 @@ function waysOn(html: string, at: string): { how: string; to: string }[] {
  * the exception holds only while the reader's rights lack investigate, and only for an answer that is the 404 page. What the
  * nineteen pages' "Back to the case" offer this reader is C4's, with FE12 and R151's case-page half, and this exception is removed
  * there. */
-const READER_INVESTIGATES = (NO_INVESTIGATE.body as { rights: string[] }).rights.includes("investigate");
+// S1: the graph asks `work_graph`, the part of the retired whole it needs, so that part is what "lacks investigate" means here.
+const READER_INVESTIGATES = (NO_INVESTIGATE.body as { rights: string[] }).rights.includes("work_graph");
 function ruledNotFound(to: string): boolean {
   const url = new URL(to, "https://pages.test");
   return !READER_INVESTIGATES && url.pathname === "/cases/graph" && url.search === `?case=${CASE}`;
@@ -433,7 +443,7 @@ describe("the sweep: nothing a reader without the right to investigate is offere
   });
 
   it("B8S10: a reader who holds investigate is still offered Back to the case, to the graph, on at least two of the pages that drew it", async () => {
-    w = await world(false, [], { request: "GET /v1/me/rights", status: 200, body: { rights: [...(NO_INVESTIGATE.body as { rights: string[] }).rights, "investigate", "read_reports"] } });
+    w = await world(false, [], { request: "GET /v1/me/rights", status: 200, body: { rights: [...(NO_INVESTIGATE.body as { rights: string[] }).rights, ...INVESTIGATE_PARTS, "read_reports"] } });
     const keeping: string[] = [];
     for (const path of [`/cases/search?case=${CASE}`, `/cases/ownership?case=${CASE}`, `/cases/sites?case=${CASE}`, `/cases/paths?case=${CASE}`, `/cases/connections?case=${CASE}`]) {
       const page = await w.get(path);
@@ -470,7 +480,8 @@ describe("the sweep: nothing a reader without the right to investigate is offere
     ] as const) {
       const page = await w.get(path);
       expect(page.status, path).toBe(403);
-      expect(text(page.html), path).toContain(`You need the right “Investigate” to ${doing}.`);
+      // S1 (0.7.7; ADR-112 Amendment 19): these reads ask `work_graph`, the part of `investigate` they need, and the page names it.
+      expect(text(page.html), path).toContain(`You need the right “Work graph” to ${doing}.`);
       expect(text(page.html), path).toContain("Ask an administrator to give you the right, then try again.");
       expect(hrefs(page.html), path).toContain("/");
       expect(hrefs(page.html).filter((href) => href.startsWith("/cases")), path).toEqual([]);
@@ -509,11 +520,12 @@ describe("the sweep: nothing a reader without the right to investigate is offere
   it("B8S4: what the sweep found is said as the right, a 403, on each page whose own action needs it", async () => {
     w = await world();
     const words = (html: string): string => (new JSDOM(html).window.document.querySelector("main")?.textContent ?? "").replace(/\s+/g, " ").trim();
-    const RIGHT = "the right to investigate, which your account does not hold. Ask an administrator to give it to you.";
+    // S1-P: each names the part(s) its routes ask, as Admin names them: a find suggests (`search_records`), Find connections reads the
+    // graph too (`work_graph`).
     const said: [string, string][] = [
-      [`/cases/connections?case=${CASE}&from_name=harbour&to_name=quay&step=match`, `Finding connections needs ${RIGHT}`],
-      [`/cases/risk?case=${CASE}&q=harbour`, `Finding an item needs ${RIGHT}`],
-      [`/cases/sites?case=${CASE}&site=site-north`, "You need the right “Investigate” to open this site plan."],
+      [`/cases/connections?case=${CASE}&from_name=harbour&to_name=quay&step=match`, "Finding connections needs the rights “Search records” and “Work graph”, which your account does not hold together. Ask an administrator to give them to you."],
+      [`/cases/risk?case=${CASE}&q=harbour`, "Finding an item needs the right “Search records”, which your account does not hold. Ask an administrator to give it to you."],
+      [`/cases/sites?case=${CASE}&site=site-north`, "You need the right “Work graph” to open this site plan."], // S1: the site plan's read asks work_graph
     ];
     for (const [path, sentence] of said) {
       const page = await w.get(path);

@@ -23,10 +23,10 @@ import { request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 
-import { SessionEnded, accessTokenFor } from "./accessToken.js";
+import { SessionEnded, accessTokenFor } from "../areas/shell/server/accessToken.js";
 import type { ForwardSettings } from "./config.js";
 import { noteRead } from "./requestReads.js";
-import type { SessionRecord } from "./sessionPolicy.js";
+import type { SessionRecord } from "../areas/shell/server/sessionPolicy.js";
 
 export interface Reply {
   status: number;
@@ -36,6 +36,8 @@ export interface Reply {
   text: string;
   /** The answer's media type alone (`image/png`), when it said one (slice AD4b: the logo's kind). */
   type?: string;
+  /** The answer's `Content-Disposition`, as the route sent it (a report's design is sent as a file). */
+  disposition?: string;
 }
 
 export interface Call {
@@ -180,7 +182,8 @@ export async function conduitFor(
     }
     if (response.status >= 500) log(`pages: studio: the Conduit answered ${response.status}`);
     const type = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-    const reply: Reply = { status: response.status, json, text, ...(type ? { type } : {}) };
+    const disposition = response.headers.get("content-disposition") ?? undefined;
+    const reply: Reply = { status: response.status, json, text, ...(type ? { type } : {}), ...(disposition ? { disposition } : {}) };
     // The person's own case list, kept for this request alone, so the frame does not read it again (`requestReads.ts`).
     noteRead(call.method ?? "GET", url, reply);
     return reply;
@@ -231,7 +234,8 @@ function waiting(url: URL, method: string, headers: Record<string, string>, body
         const text = Buffer.concat(chunks).toString("utf8");
         if (status >= 500) log(`pages: studio: the Conduit answered ${status}`);
         const type = String(answer.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase();
-        resolve({ status, json: parsed(text), text, ...(type ? { type } : {}) });
+        const disposition = typeof answer.headers["content-disposition"] === "string" ? answer.headers["content-disposition"] : undefined;
+        resolve({ status, json: parsed(text), text, ...(type ? { type } : {}), ...(disposition ? { disposition } : {}) });
       });
     });
     function onAbort(): void {

@@ -23,6 +23,8 @@ import { mapMotion } from "../reducedMotion.js";
 interface AreaData {
   page: "rule-area";
   basemap: string | null;
+  /** `false` where the Conduit says the basemap is not built (the adviser's 066). Absent: `true`. */
+  basemapBuilt?: boolean;
   worker: string;
   words: Record<string, string>;
   draw: { words: Record<string, string> };
@@ -86,7 +88,8 @@ async function start(): Promise<void> {
     say(status, (webgl2Available() ? data.words["noBasemap"] : data.words["noWebgl"]) ?? "", true);
     return;
   }
-  const got = await header(data.basemap);
+  // The adviser's 066: not built, as the Conduit says, is said without asking for the basemap.
+  const got = data.basemapBuilt === false ? "not-built" : await header(data.basemap);
   if (typeof got === "string") {
     noMap();
     container.setAttribute(READY_ATTRIBUTE, got === "not-built" ? "not-built" : ERROR_VALUE);

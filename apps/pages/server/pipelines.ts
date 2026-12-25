@@ -34,8 +34,8 @@
 import { ROW_OUTCOME_WORDS } from "./views/verifyWords.js";
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
 import type { Conduit } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import { MAX_FORM_BYTES } from "./pages.js";
@@ -253,8 +253,8 @@ function draw(res: Response, status: number, view: GovukView, datasetId: string 
 
 async function govukPipelinesGet(req: Request, res: Response): Promise<void> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     res.status(503).render("error", { ...PIPELINES_WORDS.unavailable });
     return;
   }
@@ -268,7 +268,13 @@ async function govukPipelinesGet(req: Request, res: Response): Promise<void> {
   if (datasetId === undefined || (datasetId === null && asked !== null) || (posted && asked === null)) return notFound(res);
   let conduit: Conduit;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    const made = await door.conduit({ log: settings.log });
+    // Unreachable after the check above (nothing is awaited between them); if it were reached, the page's own answer, not a crash.
+    if (made === undefined) {
+      res.status(503).render("error", { ...PIPELINES_WORDS.unavailable });
+      return;
+    }
+    conduit = made;
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: pipelines: the person's access could not be prepared (502)");

@@ -36,7 +36,8 @@ from principal_auth import (
 SERVICE_ACCOUNT_PREFIX = "service-account-"
 
 #: The deployment's own clients are named `osprey-*` (the Conduit, the Glass, the Admin console, a
-#: report dashboard `osprey-dashboard-*`, the verify probes: `harness/realm.py`, `identity.py`).
+#: report dashboard's `osprey-dashboard-*` until 0.7.7, the verify probes: `harness/realm.py`,
+#: `identity.py`).
 #: Several have service accounts; none is an orchestrator, so none may trigger a pipeline (rule 3,
 #: the independent review of L1.7).
 DEPLOYMENT_CLIENT_PREFIX = "osprey-"
@@ -54,7 +55,8 @@ class ServiceIdentityRefused(Exception):
     `status`: 401 for a sign-in that could not be verified, 403 for a verified one that is not a
     service identity's (a person's). `client`: the application a verified app-only token names,
     where the refusal is of that application (ADR-148 Amendment 20's role), so the run API can
-    still tell a dashboard identity registered in Admin › Dashboards that it is one."""
+    still tell an application granted the dashboards' role (a dashboard account, removed in 0.7.7)
+    that it is one."""
 
     def __init__(self, words: str, *, status: int, client: str | None = None) -> None:
         super().__init__(words)
@@ -68,10 +70,11 @@ NOT_A_SERVICE_IDENTITY = (
 )
 
 
-#: ADR-148 Amendment 10: a dashboard identity reads the report feed and never submits runs.
+#: ADR-148 Amendment 10: a dashboard identity read the report feed and never submitted runs;
+#: dashboard accounts were removed in 0.7.7 (item 8.3), and one is still refused here.
 DASHBOARD_IS_NO_SERVICE_IDENTITY = (
-    "the sign-in is a dashboard identity's: a dashboard reads the report feed and never "
-    "submits runs"
+    "the sign-in is a dashboard identity's: dashboard accounts were removed in 0.7.7, and one "
+    "never submits runs"
 )
 
 

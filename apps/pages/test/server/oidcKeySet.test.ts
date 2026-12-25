@@ -17,10 +17,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Secret } from "../../server/config.js";
-import { createOidcFlow } from "../../server/oidc.js";
-import { COOKIE_NAME } from "../../server/sessionPolicy.js";
-import { LOGIN_COOKIE_NAME } from "../../server/loginState.js";
-import { SESSION_KEY_PREFIX } from "../../server/sessionStore.js";
+import { createOidcFlow } from "../../areas/shell/server/oidc.js";
+import { COOKIE_NAME } from "../../areas/shell/server/sessionPolicy.js";
+import { LOGIN_COOKIE_NAME } from "../../areas/shell/server/loginState.js";
+import { SESSION_KEY_PREFIX } from "../../areas/shell/server/sessionStore.js";
 import { build } from "../support/build.js";
 import { testClock } from "../support/clock.js";
 import { startFakeKeycloak } from "../support/fakeKeycloak.js";

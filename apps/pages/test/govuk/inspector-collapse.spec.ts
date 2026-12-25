@@ -54,7 +54,8 @@ test(`IC2 (P5): at ${width.toString()}, the Arrange control and its opened moves
   await page.setViewportSize({ width, height });
   await withCases(assets, async (base) => {
     await openCases(page, base, "/cases/graph?case=k-harbour");
-    if (width < 1200) await page.locator('[data-action="show-side-panel"]:visible').first().click();
+    // 079 steps 3 and 4 (7a1c13d51; spec 02, 8bf136dd7): the side column docks open from 1024px, so only a narrower window shows it by its button.
+    if (width < 1024) await page.locator('[data-action="show-side-panel"]:visible').first().click();
     const arrange = page.locator("summary[aria-label='Arrange the column']");
     await expect(arrange).toBeVisible();
     await arrange.click();

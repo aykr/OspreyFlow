@@ -20,10 +20,11 @@
  * may read, in the case the address names: an alert of another case, or one they may not see, is that same 404 and nothing is written. What
  * a write's route refuses is said in the page's own words, matched (`views/alertWorkWords.ts`), never the Conduit's passed through.
  */
+import { heldOf } from "./mayDo.js";
 import type { NextFunction, Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import { answerRefusal } from "./rulesRefused.js";
 import { showRulesAndAlerts } from "./rulesAndAlerts.js";
 import { personRefusal } from "./views/rulesRefusedWords.js";
@@ -145,13 +146,13 @@ async function readAlert(conduit: Conduit, alertId: string): Promise<{ caseId: s
 }
 
 async function conduitOf(req: Request, res: Response, settings: Settings): Promise<Conduit | undefined> {
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     res.status(503).render("error", ALERT_WORDS.unavailable);
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: alert: the person's access could not be prepared (502)");
@@ -163,7 +164,7 @@ async function conduitOf(req: Request, res: Response, settings: Settings): Promi
 async function alertGet(req: Request, res: Response): Promise<void> {
   const settings = req.app.locals["studio"] as Settings;
   const alertId = identifier(req.query["alert"]);
-  if (!req.session.auth || !settings.forward) {
+  if (!requestContext(req).signedIn || !settings.forward) {
     res.status(503).render("error", ALERT_WORDS.unavailable);
     return;
   }
@@ -182,9 +183,10 @@ async function alertGet(req: Request, res: Response): Promise<void> {
     return answerRefusal(res, found.status, found.json, { text: "Back to Home", href: "/" });
   }
   const forms = await formsFor(conduit, found.view, found.caseId, found.rights);
-  // Batch 9 (R52): *Show on the graph*, offered where the alert matched any item and the person may investigate (presentation only:
+  // Batch 9 (R52): *Show on the graph*, offered where the alert matched any item and the person holds the graph's part, the add's
+  // (`POST …/working-set/add-by-ids`, `work_graph`; presentation only:
   // the add's route judges the level and each item); `show=graph` is the page that says what it would change, with its button.
-  const showable = found.view.concerns.length > 0 && holds(found.rights, "investigate");
+  const showable = found.view.concerns.length > 0 && holds(found.rights, "work_graph");
   const matched = {
     show: showable ? `${ALERT_PATH}?alert=${encodeURIComponent(alertId)}&show=graph#what-matched` : undefined,
     confirm: showable && req.query["show"] === "graph",
@@ -223,7 +225,7 @@ async function alertGet(req: Request, res: Response): Promise<void> {
     matched,
     banner,
     problem: problem === undefined ? undefined : WORK_WORDS.problems[problem],
-    csrfToken: req.session.auth.csrfToken,
+    csrfToken: requestContext(req).csrfToken,
   });
 }
 
@@ -253,7 +255,7 @@ async function alertPost(req: Request, res: Response): Promise<void> {
   const alertId = identifier(field(req.body, "alert"));
   const action = field(req.body, "action");
   const assignee = action === "assign" ? identifier(field(req.body, "assignee")) : undefined;
-  if (!req.session.auth || !settings.forward) {
+  if (!requestContext(req).signedIn || !settings.forward) {
     res.status(503).render("error", ALERT_WORDS.unavailable);
     return;
   }
@@ -328,7 +330,8 @@ async function alertPost(req: Request, res: Response): Promise<void> {
 /** Whether the person's rights (`/v1/me/rights`, as read) hold `right`: what to offer, never a gate. */
 function holds(rights: unknown, right: string): boolean {
   const list = typeof rights === "object" && rights !== null ? (rights as Record<string, unknown>)["rights"] : undefined;
-  return Array.isArray(list) && list.includes(right);
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it.
+  return heldOf({ rights: list })?.has(right) === true;
 }
 
 /**
@@ -341,7 +344,7 @@ function holds(rights: unknown, right: string): boolean {
  */
 async function showPost(req: Request, res: Response, alertId: string): Promise<void> {
   const settings = req.app.locals["studio"] as Settings;
-  if (!req.session.auth || !settings.forward) {
+  if (!requestContext(req).signedIn || !settings.forward) {
     res.status(503).render("error", ALERT_WORDS.unavailable);
     return;
   }
@@ -359,11 +362,11 @@ async function showPost(req: Request, res: Response, alertId: string): Promise<v
   const notShown = sent.status === 200 ? notShownOf(sent.json) : undefined;
   if (notShown !== undefined) {
     const put = ALERT_WORDS.put(ids.length - notShown);
-    req.session.answerShown = { caseId: found.caseId, says: notShown === 0 ? put : `${put} ${ALERT_WORDS.notShown(notShown)}` };
+    requestContext(req).pageState.set("answerShown", { caseId: found.caseId, says: notShown === 0 ? put : `${put} ${ALERT_WORDS.notShown(notShown)}` });
     // The graph opens with the alert's context and the timeline dock on its window (the dock's own address: `from` and `to`).
     const journey = journeyOf(found.explained, found.caseId, alertId, undefined);
     if (journey === undefined) return void res.redirect(303, `/cases/graph?case=${encodeURIComponent(found.caseId)}`);
-    req.session.fromAlert = journey;
+    requestContext(req).pageState.set("fromAlert", journey);
     return void res.redirect(303, `/cases/graph?case=${encodeURIComponent(found.caseId)}&from=${journey.from}&to=${journey.to}`);
   }
   const cap = sent.status === 409 ? capOf(sent.json) : undefined;

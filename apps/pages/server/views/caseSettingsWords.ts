@@ -144,7 +144,7 @@ export function authorCandidatesOf(body: unknown): AuthorCandidate[] | undefined
 
 /** Each model the settings page reads: the fields it draws and the fields it leaves out (Scenario CS names the same). */
 export const SETTINGS_CENSUS = {
-  AccessView: { drawn: ["unit", "authors", "names"], left: ["your_level", "dashboards"] },
+  AccessView: { drawn: ["unit", "authors", "names"], left: ["your_level"] },
   AccessHistoryEntry: { drawn: ["changed_at", "changed_by", "changed_by_name", "action", "subject", "subject_name"], left: ["level"] },
   Dataset: { drawn: ["id", "name", "kind", "members"], left: ["owning_unit", "created_at", "created_by", "egress", "layer_of", "highest_marking", "promotion_policy"] },
 } as const;
@@ -268,9 +268,9 @@ export function refusalCode(body: unknown): string | undefined {
 /** `AccessView`, read strictly: the case's unit and its Authors by name; `undefined` when the body is not the route's. */
 function accessOf(body: unknown): { unit: string; authors: string[]; names: Record<string, string> } | undefined {
   if (!isObject(body)) return undefined;
-  const { your_level, unit, authors, names, dashboards } = body;
+  const { your_level, unit, authors, names } = body;
   if (!isLevel(your_level) || !isText(unit) || !isTexts(authors) || !isObject(names)) return undefined;
-  if (!Object.values(names).every(isText) || !(dashboards === null || isTexts(dashboards))) return undefined;
+  if (!Object.values(names).every(isText)) return undefined;
   const named = names as Record<string, string>;
   return { unit, names: named, authors: authors.map((id) => named[id] ?? SETTINGS_WORDS.noName) };
 }

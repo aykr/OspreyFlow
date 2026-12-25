@@ -23,9 +23,17 @@
         "rights": [
           "author_rules",
           "deploy_rules",
-          "triage_alerts",
           "read_alert_queue",
-          "investigate"
+          "read_documents",
+          "search_records",
+          "triage_alerts",
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
         ]
       }
     },
@@ -297,6 +305,8 @@
         "proposed_by": "sub-writer",
         "proposed_at": "2026-12-06T09:00:00Z",
         "status": "draft",
+        "may_deploy": false,
+        "deploy_refusal": "rule_writer_cannot_deploy",
         "tested_at": null,
         "tested_by": null,
         "tested_days": null,

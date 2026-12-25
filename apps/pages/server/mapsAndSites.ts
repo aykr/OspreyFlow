@@ -22,6 +22,7 @@ import type { MarkingChoice } from "./views/markingChoiceWords.js";
 import type { Request, Response } from "express";
 
 import { v1 } from "./conduit.js";
+import { requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import { basemapFor, rememberBasemap } from "./basemapChoice.js";
 import { fitOf } from "./siteFit.js";
@@ -70,6 +71,8 @@ function render(res: Response, status: number, caseId: string, tab: "map" | "sit
 /** Where a step's map reads its basemap and its worker (the site page's own, `sitePlans.ts`); none, and no map is drawn. */
 export interface MapRefs {
   basemap: string | null;
+  /** Whether the Conduit says the basemap is built (the adviser's 066): `false`, and the map asks nothing of it. */
+  basemapBuilt: boolean;
   worker: string;
 }
 
@@ -80,9 +83,9 @@ function mapData(data: Record<string, unknown>): string {
 
 /** What was said for this case, once. */
 function saidOnce(req: Request, caseId: string): string | undefined {
-  const flash = req.session.caseMapsSaid;
+  const flash = requestContext(req).pageState.get("caseMapsSaid");
   if (flash === undefined || flash.caseId !== caseId) return undefined;
-  delete req.session.caseMapsSaid;
+  requestContext(req).pageState.clear("caseMapsSaid");
   return flash.said;
 }
 
@@ -97,7 +100,7 @@ export function drawChoose(req: Request, res: Response, caseId: string, over: { 
 export function chooseMap(req: Request, res: Response, caseId: string, choice: string | undefined): void {
   if (!isBasemap(choice)) return drawChoose(req, res, caseId, { status: 422, problem: MAPS_WORDS.noChoice });
   rememberBasemap(req, res, choice as Basemap);
-  req.session.caseMapsSaid = { caseId, said: MAPS_WORDS.chosen(MAPS_WORDS.cards[choice].name) };
+  requestContext(req).pageState.set("caseMapsSaid", { caseId, said: MAPS_WORDS.chosen(MAPS_WORDS.cards[choice].name) });
   res.redirect(303, chooseHref(caseId));
 }
 
@@ -291,6 +294,7 @@ export function drawPin(res: Response, caseId: string, pin: PinView, status = 20
   }, `${ADD_WORDS.title}: ${ADD_WORDS.steps[2]}`, pin.map && mapData({
     page: "site-pin",
     basemap: pin.map.basemap,
+    basemapBuilt: pin.map.basemapBuilt,
     worker: pin.map.worker,
     // Each point's place on the map as typed, where it reads as one, so the map can show it and centre on them.
     placed: points.flatMap((p, i) => {
@@ -324,6 +328,7 @@ export function drawCheck(res: Response, caseId: string, site: SiteRead, image: 
     // The site page's own drawing, at the four corners the fit worked out: not yet saved, so no grid and no turn.
     page: "site-check",
     basemap: map.basemap,
+    basemapBuilt: map.basemapBuilt,
     worker: map.worker,
     image,
     points: fit.corners,

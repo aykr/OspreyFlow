@@ -4,7 +4,7 @@
 // through the routes that one answer sent, with no second read; and what is said of a route, and of its items the graph does not hold,
 // which are said, never drawn or added. The page module wires these to the canvas; the pages' Vitest suite runs them as they are
 // (`test/govuk/live-paths.test.ts`).
-import { linkTypeName, namedLabel } from "@ospreyflow/glass-shared";
+import { linkTypeName, namedLabel, rightName } from "@ospreyflow/glass-shared";
 
 /** The route's `max_hops` and `k` the live page asks: the paths page's default reach, and three routes to move through. */
 export const PATH_HOPS = 6;
@@ -27,7 +27,8 @@ export const PATH_WORDS = {
   none: (links: number): string => `No route of at most ${links} links between them.`,
   noOther: "There is no other item on the graph to find a route to.",
   failed: "The routes could not be found just now. Nothing is lit.",
-  refused: "Finding routes needs the right to investigate in this case. Nothing is lit.",
+  // S1-P: the paths route asks the graph's part (`work_graph`).
+  refused: `Finding routes needs the right “${rightName("work_graph")}” in this case. Nothing is lit.`,
   errorTitle: "The routes could not be found",
   unnamed: (type: string): string => `${/^[AEIOU]/i.test(type) ? "An" : "A"} ${type} with no name`,
 } as const;

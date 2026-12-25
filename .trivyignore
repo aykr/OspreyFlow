@@ -35,4 +35,3 @@ CVE-2026-97053 exp:2027-01-15
 # nothing in the product passes a person's input to it as a pattern. Excepted on the owner's word until the date of the
 # entries above. Revisit trigger: a patched picomatch release, or either of those two facts changing (for example, a
 # runtime service that depends on it).
-CVE-2026-112366 exp:2026-12-14

@@ -5,7 +5,7 @@
  * port, with the real assets built to a scratch folder and the in-memory store. Everything else (the front proxy's word that the request
  * came over TLS, the tab order read off the page) is `helpServer.ts`'s.
  */
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { noSessionEvents } from "../support/noSessionEvents.js";

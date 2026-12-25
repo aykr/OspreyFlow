@@ -62,6 +62,8 @@ disclosure already accepted for a different feature, disclosed here for this one
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -191,6 +193,12 @@ def _row_to_assumption(row: asyncpg.Record) -> Assumption:
     )
 
 
+#: Item 0.28 (adviser 033): the one Postgres advisory lock a judgement's save and a drawn item's
+#: withdrawal both take, so the two are never at the same moment (`JudgementStore.save`,
+#: `JudgementStore.withdrawal_guard`). Any fixed number; this one is "0.28".
+CITATION_LOCK = 2_8_0_0_2_8
+
+
 class JudgementStore:
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
@@ -220,10 +228,14 @@ class JudgementStore:
         future read."""
         if not judgement.supporting:
             raise NoSupportingReferenceError(judgement.id)
-        unverifiable = await _unverifiable_citations(graph, principal, judgement.supporting)
-        if unverifiable:
-            raise UnverifiableCitationError(judgement.id, unverifiable)
-        async with self._pool.acquire() as conn:
+        # Item 0.28 (adviser 033): the check and the write under the lock a withdrawal takes, on one
+        # connection, so a save and a withdrawal are one after the other. A save that waited for a
+        # withdrawal finds its item gone from the graph and is refused here; a save that went first
+        # is found by the withdrawal, which is refused.
+        async with self._pool.acquire() as conn, _citation_lock(conn):
+            unverifiable = await _unverifiable_citations(graph, principal, judgement.supporting)
+            if unverifiable:
+                raise UnverifiableCitationError(judgement.id, unverifiable)
             await conn.execute(
                 "INSERT INTO judgements (id, investigation_id, owning_unit, statement, "
                 "probability_band, supporting, contradicting, author, created_at, "
@@ -300,6 +312,36 @@ class JudgementStore:
             )
         return [_row_to_judgement(row) for row in rows]
 
+    @asynccontextmanager
+    async def citation_lock(self) -> AsyncIterator[None]:
+        """Item 0.28 (adviser 035 (i)): `CITATION_LOCK` alone, for a write that makes a dossier
+        hold an item (`DossierService.add_item`, `cite_answer`, `restore`), which checks the item
+        again inside it."""
+        async with self._pool.acquire() as conn, _citation_lock(conn):
+            yield
+
+    @asynccontextmanager
+    async def withdrawal_guard(self) -> AsyncIterator[Callable[[Sequence[str]], Awaitable[bool]]]:
+        """Item 0.28 (adviser 033): for a drawn item's withdrawal, held from its check until its
+        write is done. Inside the lock `save` also takes, it gives `cites_any(ids)`: whether any
+        judgement, of any unit and any case, cites any of `ids` in `supporting` or
+        `contradicting`. A bare yes or no, read without any reader's access (a judgement the
+        withdrawer cannot read locks the item too), and never which one, how many or whose."""
+        async with self._pool.acquire() as conn, _citation_lock(conn):
+
+            async def cites_any(ids: Sequence[str]) -> bool:
+                if not ids:
+                    return False
+                return bool(
+                    await conn.fetchval(
+                        "SELECT EXISTS (SELECT 1 FROM judgements "
+                        "WHERE supporting && $1::text[] OR contradicting && $1::text[])",
+                        list(ids),
+                    )
+                )
+
+            yield cites_any
+
     async def flag_for_review(self, judgement_id: str, *, reason: str) -> None:
         """Idempotent — flagging an already-flagged judgement a second time (a different citation
         superseded, or a second unreadable `contradicting` discovered) leaves the original
@@ -312,6 +354,16 @@ class JudgementStore:
                 judgement_id,
                 reason,
             )
+
+
+@asynccontextmanager
+async def _citation_lock(conn: asyncpg.Connection) -> AsyncIterator[None]:
+    """`CITATION_LOCK`, held on `conn` for the block and given back after it, whatever happens."""
+    await conn.execute("SELECT pg_advisory_lock($1)", CITATION_LOCK)
+    try:
+        yield
+    finally:
+        await conn.execute("SELECT pg_advisory_unlock($1)", CITATION_LOCK)
 
 
 class IntelligenceGapStore:
@@ -491,6 +543,35 @@ async def citation_display_map(
     return resolved
 
 
+#: ADR-046 Amendment 1 (item 0.28, adviser 034): the one reason a judgement is marked when an item
+#: it rests on was taken back by an undone load or a promotion taken back. It names nothing.
+WITHDRAWN_WORDS = "An item this rests on has been withdrawn."
+
+
+async def citation_taken_back(graph: GraphPort, principal: Principal, ref_id: str) -> bool:
+    """ADR-046 Amendment 1: the citation was taken back (reverted: an undone load, a promotion
+    taken back) and this reader could have read it live: SE9's `count_deleted_visible`, on the
+    reader's own handling and dataset axes, which answers 0 for a reader the element was always
+    hidden from. Ask only of a citation that reads neither live nor forward."""
+    return await graph.count_deleted_visible([ref_id], principal) == 1
+
+
+async def rests_on_superseded_or_withdrawn(
+    refs: list[str], principal: Principal, graph: GraphPort
+) -> bool:
+    """ADR-047's mark, `rests_on_retracted_evidence`: any of `refs` superseded since (it resolves to
+    a successor) or taken back (`citation_taken_back`), as this reader may know it. Never true for
+    what the reader could not have read."""
+    for ref in refs:
+        if await graph.get_node(ref, principal) is not None:
+            continue
+        if await resolve_superseded_citation(graph, principal, ref) is not None:
+            return True
+        if await citation_taken_back(graph, principal, ref):
+            return True
+    return False
+
+
 async def judgement_visible_to(
     judgement: Judgement, principal: Principal, graph: GraphPort
 ) -> bool:
@@ -511,13 +592,26 @@ async def judgement_visible_to(
     `list_visible_judgements` supplies the successor for display. A citation the principal is not
     *permitted* to verify still hides the judgement in full, unchanged, which is the case ADR-046
     actually analysed and decided."""
+    return await _supporting_state(judgement, principal, graph) is not None
+
+
+async def _supporting_state(
+    judgement: Judgement, principal: Principal, graph: GraphPort
+) -> bool | None:
+    """`None`: hidden in full. Otherwise whether any `supporting` citation was taken back
+    (`citation_taken_back`): ADR-046 Amendment 1 keeps such a judgement for a reader who could have
+    read the item, marked. A reader it was always hidden from gets `None`, as before."""
+    taken_back = False
     for ref_id in judgement.supporting:
         if await graph.get_node(ref_id, principal) is not None:
             continue
         if await resolve_superseded_citation(graph, principal, ref_id) is not None:
             continue
-        return False
-    return True
+        if await citation_taken_back(graph, principal, ref_id):
+            taken_back = True
+            continue
+        return None
+    return taken_back
 
 
 async def _flag_unreadable_contradicting_lazily(
@@ -544,9 +638,17 @@ async def list_visible_judgements(
     candidates = await store.list_for_investigation(investigation_id, principal)
     visible: list[Judgement] = []
     for judgement in candidates:
-        if not await judgement_visible_to(judgement, principal, graph):
+        state = await _supporting_state(judgement, principal, graph)
+        if state is None:
             continue
         await _flag_unreadable_contradicting_lazily(judgement, principal, graph, store)
+        if state and not judgement.flagged_for_review:
+            # ADR-046 Amendment 1: marked at read, so a judgement hidden by an earlier undo comes
+            # back marked too. The store keeps the first reason, as it always does.
+            await store.flag_for_review(judgement.id, reason=WITHDRAWN_WORDS)
+            judgement = judgement.model_copy(
+                update={"flagged_for_review": True, "flag_reason": WITHDRAWN_WORDS}
+            )
         # R7 (tentative): the citation itself is never rewritten — `supporting` keeps naming the
         # revision the analyst actually cited, because the judgement asserted something about the
         # evidence *as it stood*. What the tab renders instead is this map, computed at read time

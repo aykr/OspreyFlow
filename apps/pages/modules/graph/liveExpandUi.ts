@@ -13,9 +13,9 @@ import { SELECT_WORDS } from "./liveSelection.js";
 export interface ExpansionContext {
   caseId: string;
   csrf: string;
-  /** Whether the reader holds the right to investigate, which the expansion's routes need, as the page read it: `null` when the page could
+  /** Whether the reader holds the graph's part (`work_graph`), which the expansion's routes ask, as the page read it: `null` when the page could
    * not read it (the routes then answer for themselves). The R54 fixes' review, N2. */
-  investigates: boolean | null;
+  graphs: boolean | null;
   canvas: HTMLElement;
   region: HTMLElement;
   graph(): WorkingSetGraph | undefined;
@@ -202,7 +202,7 @@ export function attachExpansion(ctx: ExpansionContext): ExpansionHandle {
   /** Every expansion previews first (`spec/02` §3.1): past the cap the refusal, above 500 or uncounted the question, else sent. */
   const expandFrom = async (nodeId: string, type: string | null): Promise<void> => {
     // A reader the page knows lacks the right is told so, and nothing is sent (N2).
-    if (ctx.investigates === false) return error(EXPAND_WORDS.rightNeeded);
+    if (ctx.graphs === false) return error(EXPAND_WORDS.rightNeeded);
     if (!canChange(level)) return say(EXPAND_WORDS.editorNeeded);
     const g = ctx.graph();
     if (!g?.hasNode(nodeId)) return;
@@ -246,9 +246,9 @@ export function attachExpansion(ctx: ExpansionContext): ExpansionHandle {
     if (!node || !menuBox || !menuHeading || !menuList) return;
     ctx.selectFirst(nodeId);
     // A drawn item is offered no expansion (ADR-143 C15, GG2g4): its types are not listed.
-    // A reader the page knows lacks the right to investigate is offered no expansion and sent no preview: the menu says which right
+    // A reader the page knows lacks the graph's part (`work_graph`) is offered no expansion and sent no preview: the menu says which right
     // instead (the N1 to N3 review's F3; REQ-044).
-    const noRight = ctx.investigates === false && !ctx.isDrawn(nodeId);
+    const noRight = ctx.graphs === false && !ctx.isDrawn(nodeId);
     const offered = types && !ctx.isDrawn(nodeId) && !noRight ? offeredOn(types, node.type) : [];
     const previews = await Promise.all(offered.map((t) => calls.preview(nodeId, t.name, g?.order ?? 0)));
     if (!ctx.graph()?.hasNode(nodeId)) return;
@@ -290,7 +290,7 @@ export function attachExpansion(ctx: ExpansionContext): ExpansionHandle {
 
   // ------------------------------------------------------------------------------------------ the links among the view
   const linksAmongOf = (nodeIds: string[] | null): void => {
-    if (ctx.investigates === false) return error(EXPAND_WORDS.rightNeeded);
+    if (ctx.graphs === false) return error(EXPAND_WORDS.rightNeeded);
     const g = ctx.graph();
     const before = { nodes: new Set(g?.nodes() ?? []), edges: new Set(g?.edges() ?? []) };
     void calls.linksAmong(nodeIds).then((written) => answered(null, null, written, before));

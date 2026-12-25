@@ -8,8 +8,8 @@ import { vi } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { ValkeySessionStore } from "../../server/sessionStore.js";
-import type { ValkeyClient } from "../../server/sessionStore.js";
+import { ValkeySessionStore } from "../../areas/shell/server/sessionStore.js";
+import type { ValkeyClient } from "../../areas/shell/server/sessionStore.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor } from "../support/studioWorld.js";

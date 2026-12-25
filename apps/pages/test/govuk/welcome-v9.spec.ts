@@ -20,7 +20,7 @@ import { buildPackedAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
 import { byRole, casesConduit } from "./casesConduit.js";
 import { KEYBOARD_CASES, KEYBOARD_DATASETS, KEYBOARD_VIEWS } from "./casesServer.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer } from "../support/studioWorld.js";

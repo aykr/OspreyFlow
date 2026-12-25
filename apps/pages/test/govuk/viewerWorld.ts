@@ -17,12 +17,16 @@ import { fileURLToPath } from "node:url";
 
 import { recording } from "../kit/page.js";
 import type { Answer } from "../kit/page.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer } from "../support/studioWorld.js";
 import type { Assets } from "./helpServer.js";
+import split from "../../../../packages/glass-shared/src/admin/splitRights.json" with { type: "json" };
+
+/** Each split whole's parts (S1), the table the Python test writes from `schemas.rights`. */
+const SPLIT_PARTS: Readonly<Record<string, readonly string[]>> = split.parts;
 
 export const CASE = "c-viewer";
 export const APP_PY = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "services", "api", "app.py");
@@ -47,10 +51,17 @@ export function rightGates(source: string): { method: string; path: RegExp; rout
     const values = parts.map((part) => (/^"[^"]*"$/.test(part) ? part.slice(1, -1) : constants.get(part)));
     return values.every((v) => v !== undefined) ? values.join("") : undefined;
   };
+  // S1 (0.7.7): `_as_part(LIST, Right.PART)` is the list's rights with the split whole PART comes from asked as PART,
+  // as `app.py`'s `_as_part` does; inline (`*_as_part(...)`) or as the whole of `dependencies`.
+  const asParts = (deps: string): string[] =>
+    [...deps.matchAll(/_as_part\(\s*(_?[A-Z][A-Z0-9_]*)\s*,\s*Right\.([A-Z_]+)\s*\)/g)].flatMap((p) => {
+      const part = (p[2] ?? "").toLowerCase();
+      return (lists.get(p[1] ?? "") ?? []).map((r) => (SPLIT_PARTS[r]?.includes(part) ? part : r));
+    });
   const gates: { method: string; path: RegExp; route: string; rights: string[] }[] = [];
   for (const m of source.matchAll(/@app\.(get|post|put|patch|delete)\(\s*((?:"[^"\n]*"|_?[A-Z][A-Z0-9_]*)(?:\s*\+\s*(?:"[^"\n]*"|_?[A-Z][A-Z0-9_]*))*)([\s\S]*?)\)\n(?:@|async def|def)/g)) {
     const deps = m[3] ?? "";
-    const rights = [...rightsIn(deps), ...[...lists].filter(([name]) => new RegExp(`dependencies=${name}\\b`).test(deps)).flatMap(([, r]) => r)];
+    const rights = [...rightsIn(deps), ...[...lists].filter(([name]) => new RegExp(`dependencies=${name}\\b`).test(deps)).flatMap(([, r]) => r), ...asParts(deps)];
     if (rights.length === 0) continue;
     const route = pathOf(m[2] ?? "");
     if (route === undefined) continue;
@@ -77,8 +88,9 @@ function answers(): Answer[] {
     for (const from of names) text = text.replaceAll(from, CASE);
     return (JSON.parse(text) as { answers: Answer[] }).answers;
   });
-  // The figures' feed, which a holder of read_report_feed downloads (the recording answers only its refusal).
-  const feed: Answer = { request: `GET /v1/investigations/${CASE}/reports/feed`, status: 200, body: "week,raised\n2026-11-30,3\n" };
+  // The figures' CSV download (`format=csv` on the figures route since 0.7.7 item 8.3), which a holder of read_report_feed downloads
+  // (the recording answers only its refusal).
+  const feed: Answer = { request: `GET /v1/investigations/${CASE}/reports?weeks=12&format=csv`, status: 200, body: "week,raised\n2026-11-30,3\n" };
   return [...recorded, feed];
 }
 

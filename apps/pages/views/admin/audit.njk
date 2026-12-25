@@ -14,7 +14,9 @@
 {% from "ui/listTable.njk" import listTableFrame %}
 {% block section %}
 {% if view.kind == "audit" %}
-{% set f = view.form %}{% if view.kindError %}{{ errorSummary({ title: words.errorTitle, errors: [{ text: view.kindError, href: "#kind" }] }) }}
+{% set f = view.form %}{% set parts = view.parts %}{% set hasParts = parts and (parts.wrong or parts.watch) %}
+{% if hasParts %}<nav aria-label="{{ words.onThisPage }}"><p><b>{{ words.onThisPage }}</b></p><ul><li><a href="#audit-log">{{ words.logHeading }}</a></li>{% if parts.wrong %}<li><a href="#audit-wrong">{{ words.wrongHeading }}</a></li>{% endif %}{% if parts.watch %}<li><a href="#audit-watch">{{ words.watchHeading }}</a></li>{% endif %}</ul></nav>
+<h2 id="audit-log">{{ words.logHeading }}</h2>{% endif %}{% if view.kindError %}{{ errorSummary({ title: words.errorTitle, errors: [{ text: view.kindError, href: "#kind" }] }) }}
 {% elif view.error %}{{ errorSummary({ title: words.errorTitle, errors: [{ text: view.error }] }) }}
 {% endif %}<p>{{ words.lede }}</p>
 <form method="get" action="/admin">
@@ -44,6 +46,18 @@
 {% else %}
 <p role="alert">{{ words.unreadable }}</p>
 {% endif %}
+{% if view.parts and view.parts.wrong %}<h2 id="audit-wrong">{{ words.wrongHeading }}</h2>
+{% if view.parts.wrong.rows | length %}<p>{{ words.wrongSaid }}</p>
+{% set head = [] %}{% for column in words.wrongColumns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
+{% set rows = [] %}{% for r in view.parts.wrong.rows %}{% set rows = (rows.push([{ text: r.model }, { text: r.answers }, { text: r.wrong }]), rows) %}{% endfor %}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.wrongCaption, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% elif view.parts.wrong.rows is none %}<p role="alert">{{ words.wrongUnreadable }}</p>
+{% else %}<p>{{ words.wrongNone }}</p>
+{% endif %}<p><a href="{{ view.parts.modelsHref }}">{{ words.modelsLink }}</a></p>
+{% endif %}{% if view.parts and view.parts.watch %}<h2 id="audit-watch">{{ words.watchHeading }}</h2>
+{% if view.parts.watch.held is none %}<p role="alert">{{ words.watchUnreadable }}</p>
+{% else %}<p>{% if not view.parts.watch.held %}{{ words.watchNobody }}{% elif view.parts.watch.holders is none %}{{ words.watchHeld }}{% else %}{{ words.watchHolders(view.parts.watch.holders) }}{% endif %}{% if view.parts.watch.peopleHref %} <a href="{{ view.parts.watch.peopleHref }}">{{ words.peopleLink }}</a>{% endif %}</p>
+{% endif %}{% endif %}
 {% if view.askHref and mayDo("watch_ask") %}<p><a href="{{ view.askHref }}">{{ words.askLink }}</a></p>
 {% endif %}<p><a href="/">{{ adminWords.back }}</a></p>
 {% endblock %}

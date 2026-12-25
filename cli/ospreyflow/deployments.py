@@ -44,6 +44,31 @@ RESERVED_PORTS = frozenset({80, 443, 2480, 5432, 8000, 8080, 8081})
 STARTER_COMMENT = re.compile(r"^#\s*Starter:\s*(?P<name>[a-z]+-[a-z]+)\b")
 
 
+
+class HoldsWhatAnInstallDidNotMake(CommandRefused):
+    """A folder with a file an install did not make is left exactly as it is. Its words are the
+    command's own (`ospreyflow uninstall`); the install's failure screen says it in its own shorter
+    ones (`install_words`) and keeps the path for install.log."""
+
+    def __init__(self, folder: Path, files: list[str]) -> None:
+        self.folder, self.files = folder, files
+        super().__init__(
+            f"{folder} was left: it holds what an install did not make ({', '.join(files)}). "
+            "Nothing in it was removed. Move or delete those yourself, then remove the folder."
+        )
+
+    def install_words(self) -> str:
+        """The install's failure screen's words (D-389: the owner's, 23 December 2026)."""
+        if len(self.files) == 1:
+            return (
+                f"This folder has a file the installer did not make ({self.files[0]}), so nothing "
+                "was removed."
+            )
+        return (
+            f"This folder has files the installer did not make ({', '.join(self.files)}), so "
+            "nothing was removed."
+        )
+
 @dataclass(frozen=True)
 class Target:
     """One deployment: its name (`default` for the checkout's), where its `osprey.yaml` is and where
@@ -356,10 +381,7 @@ def remove_deployment(
         return Removal(folder, False)
     elsewhere = _what_else_is_in(folder)
     if elsewhere:
-        raise CommandRefused(
-            f"{folder} was left: it holds what an install did not make ({', '.join(elsewhere)}). "
-            "Nothing in it was removed. Move or delete those yourself, then remove the folder."
-        )
+        raise HoldsWhatAnInstallDidNotMake(folder, list(elsewhere))
     try:
         shutil.rmtree(folder)
     except OSError as failed:

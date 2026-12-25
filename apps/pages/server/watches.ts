@@ -22,8 +22,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -69,13 +69,13 @@ async function ask(conduit: Conduit, call: Call): Promise<Reply | undefined> {
 }
 
 async function open(req: Request, res: Response, settings: Settings): Promise<Conduit | undefined> {
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     draw(res, 503, { kind: "unreadable" });
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     draw(res, 502, { kind: "unreadable" });
@@ -113,7 +113,8 @@ async function drawPage(req: Request, res: Response, caseId: string, conduit: Co
   const common = { kind: "page", action: pageHref(caseId, "", part), problem, back: `/rules?case=${encodeURIComponent(caseId)}` };
   // RR1-F4 (D-225): what the reader is offered, by their rights and their level on the case, read once after the part's own reads (so a
   // refused read is answered before anything of the person is asked). Unread offers nothing. The routes decide all the same: a rule over
-  // several items and a hotlist are the case's Editor's (`keep_watches`), a check is `investigate`'s at any level, and a rule from a
+  // several items and a hotlist are the case's Editor's (`keep_watches`), a check is `keep_watches` and `watch_in_case` at any level
+  // (`POST …/hotlists/check`), and a rule from a
   // pattern is the rule editor's (`author_rules`, the case's Author).
   const offers = async (): Promise<{ keeps: boolean; checks: boolean; authors: boolean } | undefined> => {
     const rights = await rightsOfPerson(conduit);
@@ -121,7 +122,7 @@ async function drawPage(req: Request, res: Response, caseId: string, conduit: Co
     if (rights === "ended" || level === "ended") return void draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") }, part);
     return {
       keeps: mayDo(rights, "keep_watches") && atLeast(level, "editor"),
-      checks: mayDo(rights, "keep_watches", "investigate"),
+      checks: mayDo(rights, "keep_watches", "watch_in_case"),
       authors: mayDo(rights, "author_rules") && atLeast(level, "author"),
     };
   };

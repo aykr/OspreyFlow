@@ -19,7 +19,7 @@ import { isManualPath, manualFixture } from "./manualResolutionConduit.js";
 import type { ManualWrite } from "./manualResolutionConduit.js";
 import { savedViewConduit } from "./savedViewConduit.js";
 import type { Item, Link, SavedViewConduitOptions, View } from "./savedViewConduit.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
@@ -28,6 +28,7 @@ import { bearer } from "../support/studioWorld.js";
 // A saved view is answered on the case's level alone: its bar offers no About this case (R54 review M1).
 import { CASE_BAR_STOPS, NAV_SEARCH_STOPS, caseNavStops } from "../support/caseBar.js";
 import { GLASS_PLACE_STOPS } from "../support/frameRead.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const UNIT = "keyboard-unit";
 const ME = "acct-k";
@@ -107,7 +108,7 @@ export async function withSavedView(
   const conduit = await savedViewConduit({
     // The one reader the real route admits: `open_case_view` takes `investigate` (CASE_GRAPH_READS, R103), so a reader without it is
     // never shown a saved view, and R121 (a reader known to lack it is offered no graph link) would hide the case row from one here.
-    readers: [{ token, id: ME, unit: UNIT, cases: [CASE], clearance: "OFFICIAL", rights: ["investigate"] }],
+    readers: [{ token, id: ME, unit: UNIT, cases: [CASE], clearance: "OFFICIAL", rights: [...INVESTIGATE_PARTS] }],
     cases: [{ id: CASE, owning_unit: UNIT }],
     views: VIEWS,
     items: [...LINE, ...FORTY, ...BIG],

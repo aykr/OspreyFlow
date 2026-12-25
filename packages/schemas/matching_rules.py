@@ -132,16 +132,10 @@ class TrainingPublished(BaseModel):
     words: str
 
 
-class MatchesUpdated(BaseModel):
-    """A case's one line (the owner's Q2): when probable matches in a dataset it reads were last
-    scored with newly published weights; `None` when never."""
-
-    updated_at: datetime | None = None
-    words: str | None = None
-
-
 MatchedWhere = Literal["pipeline_step", "resolution_engine", "analyst"]
-FieldAgreement = Literal["exactly", "partly", "not", "no value"]
+#: 019 (a′): "not recorded" for a link written before its provenance was kept, whose level says
+#: no more than that it was compared.
+FieldAgreement = Literal["exactly", "partly", "not", "no value", "not recorded"]
 
 
 class MatchedField(BaseModel):
@@ -190,5 +184,4 @@ ALL_MODELS: list[type[BaseModel]] = [
     TrainingView,
     TrainingImpact,
     TrainingPublished,
-    MatchesUpdated,
 ]

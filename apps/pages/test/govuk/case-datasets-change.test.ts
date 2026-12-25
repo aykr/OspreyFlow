@@ -27,9 +27,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FROM_THE_DATASET } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
-import type { IdentityProvider } from "../../server/identity.js";
+import type { IdentityProvider } from "../../areas/shell/server/identity.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { DATASETS_CHANGE_FIELDS, SETTINGS_WORDS, changeBody } from "../../server/views/caseSettingsWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import { testClock } from "../support/clock.js";
@@ -40,6 +40,7 @@ import { bearer, textOf } from "../support/studioWorld.js";
 import { DATASET_REFUSED, NOT_FOUND_CASE, byRole, casesConduit, datasetOf, rightRefusal } from "./casesConduit.js";
 import type { Case, CasesConduit, CasesConduitOptions, Reader, UnitDataset } from "./casesConduit.js";
 import { withoutCaseBar } from "../support/caseBar.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const PATH = "/cases";
 const NOWHERE = "/nothing-is-served-here";
@@ -78,9 +79,9 @@ const CASES: Case[] = [
 
 type Who = "author" | "editor" | "authorNoShare";
 const READERS: Record<Who, Omit<Reader, "token">> = {
-  author: { unit: UNIT, rights: ["investigate", "work_cases"], levels: { "c-harbour": "author", "c-home": "author" }, account: "acct-author" },
-  editor: { unit: UNIT, rights: ["investigate", "work_cases"], levels: { "c-harbour": "editor" }, account: "acct-zed" },
-  authorNoShare: { unit: UNIT, rights: ["investigate"], levels: { "c-harbour": "author" }, account: "acct-anon" },
+  author: { unit: UNIT, rights: [...INVESTIGATE_PARTS, "work_cases"], levels: { "c-harbour": "author", "c-home": "author" }, account: "acct-author" },
+  editor: { unit: UNIT, rights: [...INVESTIGATE_PARTS, "work_cases"], levels: { "c-harbour": "editor" }, account: "acct-zed" },
+  authorNoShare: { unit: UNIT, rights: [...INVESTIGATE_PARTS], levels: { "c-harbour": "author" }, account: "acct-anon" },
 };
 
 /** The radios' labels the author is offered, in the order `GET /v1/datasets` sends them (the unit's sources and composites, by name). */

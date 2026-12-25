@@ -139,6 +139,12 @@ class CaseViewStore(Protocol):
         self, case_id: str, name: str, creator: str, *, node_ids: Sequence[NodeId]
     ) -> StoredCaseView: ...
     async def boards_in(self, case_id: str, reader: str) -> list[StoredCaseView]: ...
+    #: The creator's own board of this name in the case, or one made for them, in one step: two
+    #: calls at once make one board, never two (M1's *Confirmed matches* sketch, 0.7.7 seat 4 008).
+    #: `True` with the board when it was made by this call.
+    async def own_board_named(
+        self, case_id: str, name: str, creator: str
+    ) -> tuple[StoredCaseView, bool]: ...
     async def update_board(
         self,
         case_id: str,
@@ -147,6 +153,7 @@ class CaseViewStore(Protocol):
         *,
         add_node_ids: Sequence[NodeId] = (),
         layout: dict[NodeId, NodePosition] | None = None,
+        remove_node_ids: Sequence[NodeId] = (),
     ) -> StoredCaseView: ...
     #: A drawing merged (L3.9): each board of the case becomes a view (drawing off), its drawn
     #: nodes added to its selection, its layout kept and its sharing too; undone by the revert.
@@ -207,13 +214,19 @@ def _updated(
     board: StoredCaseView,
     add_node_ids: Sequence[NodeId],
     layout: dict[NodeId, NodePosition] | None,
+    remove_node_ids: Sequence[NodeId] = (),
 ) -> StoredCaseView:
-    held = list(board.node_ids or [])
-    added = [n for n in dict.fromkeys(add_node_ids) if n not in held]
+    """The board's references and layout changed: `add_node_ids` placed (each once),
+    `remove_node_ids` taken off with their places (0.7.7 W7, *Take off this sketch*: this board's
+    own list alone; nothing else holds it)."""
+    gone = set(remove_node_ids)
+    held = [n for n in board.node_ids or [] if n not in gone]
+    added = [n for n in dict.fromkeys(add_node_ids) if n not in held and n not in gone]
+    placed = {**board.layout, **(layout or {})}
     return board.model_copy(
         update={
             "node_ids": held + added,
-            "layout": {**board.layout, **(layout or {})},
+            "layout": {k: v for k, v in placed.items() if k not in gone},
         }
     )
 
@@ -266,6 +279,17 @@ class InMemoryCaseViewStore:
             key=lambda v: (v.created_at, v.id),
         )
 
+    async def own_board_named(
+        self, case_id: str, name: str, creator: str
+    ) -> tuple[StoredCaseView, bool]:
+        # No await between the look and the write: one step on the event loop.
+        for v in sorted(self.views.values(), key=lambda v: (v.created_at, v.id)):
+            if (v.case_id, v.created_by, v.name, v.drawing) == (case_id, creator, name, True):
+                return v, False
+        board = _board(case_id, name, creator, [])
+        self.views[board.id] = board
+        return board, True
+
     async def update_board(
         self,
         case_id: str,
@@ -274,11 +298,12 @@ class InMemoryCaseViewStore:
         *,
         add_node_ids: Sequence[NodeId] = (),
         layout: dict[NodeId, NodePosition] | None = None,
+        remove_node_ids: Sequence[NodeId] = (),
     ) -> StoredCaseView:
         board = await self._own(case_id, view_id, reader)
         if not board.drawing:
             raise ViewNotFound(view_id)
-        changed = _updated(board, add_node_ids, layout)
+        changed = _updated(board, add_node_ids, layout, remove_node_ids)
         self.views[view_id] = changed
         return changed
 
@@ -421,6 +446,28 @@ class PostgresCaseViewStore:
     async def boards_in(self, case_id: str, reader: str) -> list[StoredCaseView]:
         return await self._listed(case_id, reader, drawing=True)
 
+    async def own_board_named(
+        self, case_id: str, name: str, creator: str
+    ) -> tuple[StoredCaseView, bool]:
+        """Looked for and made under one lock on (case, creator, name), held to the transaction's
+        end: a second call waits, then finds the first's board."""
+        async with self._pool.acquire() as conn, conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext('case_views:own_board:' || $1 || ':' || $2"
+                " || ':' || $3))",
+                case_id, creator, name,
+            )  # fmt: skip
+            row = await conn.fetchrow(
+                f"SELECT {_COLUMNS} FROM case_views WHERE case_id = $1 AND created_by = $2 "
+                "AND name = $3 AND drawing ORDER BY created_at, id LIMIT 1",
+                case_id, creator, name,
+            )  # fmt: skip
+            if row is not None:
+                return _row(row), False
+            board = _board(case_id, name, creator, [])
+            await insert_view(conn, board)
+        return board, True
+
     async def save_board(
         self, case_id: str, name: str, creator: str, *, node_ids: Sequence[NodeId]
     ) -> StoredCaseView:
@@ -437,12 +484,15 @@ class PostgresCaseViewStore:
         *,
         add_node_ids: Sequence[NodeId] = (),
         layout: dict[NodeId, NodePosition] | None = None,
+        remove_node_ids: Sequence[NodeId] = (),
     ) -> StoredCaseView:
+        # The row is read for update: two changes of one board's references at once each see the
+        # other's (0.7.7 W7: a reference taken off never comes back from a place made meanwhile).
         async with self._pool.acquire() as conn, conn.transaction():
-            board = await self._own(conn, case_id, view_id, reader)
+            board = await self._own(conn, case_id, view_id, reader, lock=True)
             if not board.drawing:
                 raise ViewNotFound(view_id)
-            changed = _updated(board, add_node_ids, layout)
+            changed = _updated(board, add_node_ids, layout, remove_node_ids)
             await conn.execute(
                 "UPDATE case_views SET lens = $3 WHERE id = $1 AND created_by = $2 AND drawing",
                 view_id,
@@ -451,9 +501,12 @@ class PostgresCaseViewStore:
             )
         return changed
 
-    async def _fetch(self, conn: Any, case_id: str, view_id: str, reader: str) -> StoredCaseView:
+    async def _fetch(
+        self, conn: Any, case_id: str, view_id: str, reader: str, *, lock: bool = False
+    ) -> StoredCaseView:
         row = await conn.fetchrow(
-            f"SELECT {_COLUMNS} FROM case_views WHERE case_id = $1 AND {_VISIBLE} AND id = $3",
+            f"SELECT {_COLUMNS} FROM case_views WHERE case_id = $1 AND {_VISIBLE} AND id = $3"
+            + (" FOR UPDATE" if lock else ""),
             case_id,
             reader,
             view_id,
@@ -466,8 +519,10 @@ class PostgresCaseViewStore:
         async with self._pool.acquire() as conn:
             return await self._fetch(conn, case_id, view_id, reader)
 
-    async def _own(self, conn: Any, case_id: str, view_id: str, reader: str) -> StoredCaseView:
-        view = await self._fetch(conn, case_id, view_id, reader)
+    async def _own(
+        self, conn: Any, case_id: str, view_id: str, reader: str, *, lock: bool = False
+    ) -> StoredCaseView:
+        view = await self._fetch(conn, case_id, view_id, reader, lock=lock)
         if view.created_by != reader:
             raise NotTheViewsCreator(view_id)
         return view

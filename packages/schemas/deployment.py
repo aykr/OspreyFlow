@@ -91,6 +91,13 @@ DEFAULT_PUBLIC_ORIGIN = "https://ospreyflow.localhost"
 #: D-191a seed). A later `demo add` seeds into the unit the demo analyst holds
 #: (`scripts.seed_internal`), never the constant alone.
 DEMO_UNIT = "verify"
+#: 046 (the owner's ruling of 24 December 2026): Public money's own unit, shown "Public money
+#: (demo)". Its case, datasets and records are in it, and it is the demo senior analyst's only
+#: unit, so that account's clearance reaches no other demonstration. The demo analyst, engineer and
+#: administrator hold it beside `DEMO_UNIT`, given by the pack's load
+#: (`harness.register_sign_in.make_senior_analyst`) and never by an install's realm.
+PUBLIC_MONEY_UNIT = "public-money"
+PUBLIC_MONEY_UNIT_SHOWN = "Public money (demo)"
 
 
 class Profile(StrEnum):
@@ -1923,7 +1930,7 @@ class NetworkConfig(BaseModel):
         default=DEFAULT_PUBLIC_ORIGIN,
         description=(
             "Default: https://ospreyflow.localhost. The origin a browser uses to reach the Glass; "
-            "the identity provider is `id.` and the dashboards `bi.` in front of the same host, "
+            "the identity provider is `id.` in front of the same host, "
             "with the same scheme and port, and the front proxy publishes that port "
             "(ADR-114 Amendment 4). "
             "`06_DECISIONS.md` ADR-050 objection 2's resolution: the identity-provider realm is "
@@ -1988,38 +1995,31 @@ class NetworkConfig(BaseModel):
         return self
 
 
-class ReportingConfig(BaseModel):
-    """The reporting mart's feed (`06_DECISIONS.md` ADR-111 Amendment 2): the report sync service, a
-    component of its own with its own memory, off by default. Superset, its companion, left the
-    product in 0.7.6 (ADR-156): OspreyFlow is not a business-intelligence tool."""
+#: 0.7.7 item 8.3 (the owner's ruling, D-372 and D-380): what `apply` and `refresh` say when
+#: `osprey.yaml` still names `reporting:` (the installer wrote it, the sync on by default). The
+#: block is read and set aside; nothing is refused.
+REPORT_SYNC_RETIRED_NOTICE = (
+    "reporting: the report sync was removed from OspreyFlow in 0.7.7, with the reporting tables it "
+    "filled and their database login, so an outside tool (Power BI, for example) that read the "
+    "figures from them stops working. A new reporting API is planned for a later release; your "
+    "reports in OspreyFlow are unchanged. The reporting: block in osprey.yaml is no longer read: "
+    "remove it to stop this notice."
+)
 
-    model_config = ConfigDict(extra="forbid")
 
-    @model_validator(mode="before")
-    @classmethod
-    def _superset_retired(cls, data: Any) -> Any:
-        """ADR-156: a file written before 0.7.6 says `superset: false` (the installer wrote it) and
-        may name `superset_memory`; both are read and set aside. One that turns Superset on is
-        refused in words, before anything is rendered or started."""
-        if not isinstance(data, dict):
-            return data
-        if data.get("superset") not in (None, False):
-            raise ValueError(
-                "reporting.superset: Superset was removed from OspreyFlow in 0.7.6 (ADR-156: it "
-                "is not a business-intelligence tool). Remove reporting.superset and "
-                "reporting.superset_memory from osprey.yaml"
-            )
-        return {k: v for k, v in data.items() if k not in ("superset", "superset_memory")}
-
-    sync: bool = Field(default=False, description="Default: false — run report-sync")
-    sync_interval_seconds: int = Field(
-        default=900,
-        ge=60,
-        description="Default: 900. How often each case is pulled into the mart, in seconds.",
-    )
-    sync_memory: str = Field(
-        default="256m", description="Default: 256m. Report sync's memory limit."
-    )
+def _reporting_set_aside(block: Any) -> bool:
+    """`reporting:` in an `osprey.yaml` written before 0.7.7, read and set aside. Superset's guard
+    stays (ADR-156): a block that turns Superset on is refused in words, as since 0.7.6, before
+    anything is rendered or started. Anything else in it (the report sync's `sync`,
+    `sync_interval_seconds`, `sync_memory`; Superset off) is not read. Returns whether the file
+    named it, for `REPORT_SYNC_RETIRED_NOTICE`."""
+    if isinstance(block, dict) and block.get("superset") not in (None, False):
+        raise ValueError(
+            "reporting.superset: Superset was removed from OspreyFlow in 0.7.6 (ADR-156: it "
+            "is not a business-intelligence tool). Remove reporting.superset and "
+            "reporting.superset_memory from osprey.yaml"
+        )
+    return True
 
 
 class MonitoringConfig(BaseModel):
@@ -2551,7 +2551,7 @@ class ResourcesConfig(BaseModel):
                 f"({profiles.CONDUIT_POOL_CEILING} pool connections at their ceiling and "
                 f"{profiles.RUNNING_LOADS_ALLOWED} for running loads, {conduit}), Keycloak's pool "
                 f"({profiles.KEYCLOAK_POOL_MAX}), the gateway's ({profiles.GATEWAY_POOL_MAX}), "
-                f"the reporting clients ({profiles.REPORTING_CLIENTS_MAX}) and the "
+                f"{profiles.HEADROOM} of headroom and the "
                 f"operator reserve ({profiles.OPERATOR_RESERVE}) may hold at once. The computed "
                 f"number, used when this is not set, is {profiles.POSTGRES_MAX_CONNECTIONS} (two "
                 f"Conduits). Set it to {floor} or more, or remove it to take "
@@ -2637,7 +2637,6 @@ class OspreyConfig(BaseModel):
     map_approved_servers: list[MapProvider] = Field(
         default_factory=list, description="Default: none (the map is the deployment's tile pack)"
     )
-    reporting: ReportingConfig = Field(default_factory=ReportingConfig)
     monitoring: MonitoringConfig = Field(default_factory=MonitoringConfig)
     connectors: ConnectorsConfig = Field(default_factory=ConnectorsConfig)
     mail: MailConfig | None = Field(default=None, description="Default: none — one-time codes")
@@ -2654,6 +2653,33 @@ class OspreyConfig(BaseModel):
     sign_in: SignInConfig | None = Field(
         default=None, description="Default: none (the deployment's own sign-in)"
     )
+
+    #: 0.7.7 item 8.3: whether the file named `reporting:`, set aside (`_reporting_retired`).
+    _reporting_named: bool = PrivateAttr(default=False)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _reporting_retired(cls, data: Any, handler: Any) -> Any:
+        """0.7.7 item 8.3 (the owner's ruling, D-372 and D-380): the report sync was removed. The
+        installer turned it on by default, so most files name `reporting:`; it is read and set
+        aside, never refused (but for Superset, `_reporting_set_aside`), and the file's
+        `retired_notices` say so."""
+        named = False
+        if isinstance(data, dict) and "reporting" in data:
+            data = dict(data)
+            named = _reporting_set_aside(data.pop("reporting"))
+        model = handler(data)
+        model._reporting_named = named
+        return model
+
+    @property
+    def retired_notices(self) -> list[str]:
+        """One line for each retired setting this file names, which `apply` and `refresh` print:
+        each retired model (ADR-095 Amendment 4), and `reporting:` (0.7.7 item 8.3)."""
+        return [
+            *self.models.retired_notices,
+            *([REPORT_SYNC_RETIRED_NOTICE] if self._reporting_named else []),
+        ]
 
     @model_validator(mode="after")
     def _access_token_sign_in_alone(self) -> OspreyConfig:

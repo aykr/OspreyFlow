@@ -9,14 +9,6 @@
       "keywords": "report reports trend figures pack publish canvas chart",
       "summary": "Drag kinds of item onto the report canvas, save a version, then publish.",
       "link": "/help"
-    },
-    {
-      "slug": "choose-what-a-dashboard-shows",
-      "title": "Choose what a dashboard shows",
-      "audience": "Administrators",
-      "keywords": "dashboard dashboards figures unit cases admin reports",
-      "summary": "Pick the cases a unit's dashboard reads; nobody sees identifiers there.",
-      "link": "/help"
     }
   ]
 }

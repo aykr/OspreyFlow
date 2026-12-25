@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: 10 joins by email warning</title>
+<desc id="d">Step 5 where sign-in joins accounts by email address: the warning that anyone who can make the provider give someone else&#x27;s address can take over that account, and how to turn it off. The screen, line by line:
+OspreyFlow install
+
+  [ Your answers ]   &gt;   Install   &gt;   Ready
+  ██████████████████████████  Step 5 of 5: Check and install
+  ────────────────────────────────────────────────────────────
+
+  Ready to install
+    Runs on          this server
+    Address          https://osprey.example.internal
+    Used for         crime and intelligence
+    Demonstration    none
+    Files            /srv/ospreyflow
+    Administrator    one, made at the end
+    Sign-in          also Org
+  WARNING: accounts will be joined by email address. Anyone who can make your
+  sign-in provider give someone else&#x27;s address can take over that person&#x27;s
+  account. Go on only if your security officer has confirmed in writing that
+  the provider checks every address and people can&#x27;t change their own. To turn
+  this off, set trust_email: false in the settings file.
+  &gt; Install
+    Change an answer
+    Show the settings file
+  ────────────────────────────────────────────────────────────
+  Up and Down choose   Enter next   Esc back   ? help</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  [ Your answers ]   &gt;   Install   &gt;   Ready</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  ██████████████████████████  Step 5 of 5: Check and install</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  Ready to install</text>
+<text x="18" y="157" xml:space="preserve" style="white-space:pre">    Runs on          this server</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">    Address          https://osprey.example.internal</text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">    Used for         crime and intelligence</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">    Demonstration    none</text>
+<text x="18" y="229" xml:space="preserve" style="white-space:pre">    Files            /srv/ospreyflow</text>
+<text x="18" y="247" xml:space="preserve" style="white-space:pre">    Administrator    one, made at the end</text>
+<text x="18" y="265" xml:space="preserve" style="white-space:pre">    Sign-in          also Org</text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">  WARNING: accounts will be joined by email address. Anyone who can make your</text>
+<text x="18" y="301" xml:space="preserve" style="white-space:pre">  sign-in provider give someone else&#x27;s address can take over that person&#x27;s</text>
+<text x="18" y="319" xml:space="preserve" style="white-space:pre">  account. Go on only if your security officer has confirmed in writing that</text>
+<text x="18" y="337" xml:space="preserve" style="white-space:pre">  the provider checks every address and people can&#x27;t change their own. To turn</text>
+<text x="18" y="355" xml:space="preserve" style="white-space:pre">  this off, set trust_email: false in the settings file.</text>
+<text x="18" y="373" xml:space="preserve" style="white-space:pre">  &gt; Install</text>
+<text x="18" y="391" xml:space="preserve" style="white-space:pre">    Change an answer</text>
+<text x="18" y="409" xml:space="preserve" style="white-space:pre">    Show the settings file</text>
+<text x="18" y="427" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="445" xml:space="preserve" style="white-space:pre">  Up and Down choose   Enter next   Esc back   ? help</text>
+</g>
+</svg>

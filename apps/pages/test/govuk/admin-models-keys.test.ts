@@ -27,8 +27,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { ValkeySessionStore } from "../../server/sessionStore.js";
-import type { ValkeyClient } from "../../server/sessionStore.js";
+import { ValkeySessionStore } from "../../areas/shell/server/sessionStore.js";
+import type { ValkeyClient } from "../../areas/shell/server/sessionStore.js";
 import { ADMIN_MODELS_WORDS } from "../../server/views/adminModelsWords.js";
 import { FRAME_READS } from "../support/frameRead.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";

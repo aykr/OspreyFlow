@@ -104,7 +104,7 @@ describe("the map's \"the graph now\" mode (R68)", () => {
     expect(page.status).toBe(403);
     await checkPage(page);
     const d = doc(page.html);
-    expect(mainText(page.html)).toContain("You need the right “Investigate” to open the case's map.");
+    expect(mainText(page.html)).toContain("You need the right “Work graph” to open the case's map.");
     expect(mainText(page.html)).toMatch(/ask an administrator/i);
     expect(d.querySelector("#case-map-items")).toBeNull();
     expect(d.querySelector("#case-map-places")).toBeNull();

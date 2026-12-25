@@ -1,11 +1,12 @@
-// C-3360 item 5 (the 11 December re-capture): the Map page logged one "Failed to load resource: the server responded with a status of 404"
-// on each load, and the capture's line did not name the request. This names it: in the world of a basemap not built (MP26's), the one
-// failed request is the module's own preflight, the range read of the basemap's first bytes at `/v1/map/local-source/<provider>`, whose
-// 404 the page reads as "not built" (`modules/map/case-map.page.ts` `preflight`; the Conduit's route says the same, `app.py`
-// `get_map_local_source_route`). It is the one request the page makes that fails, and the browser logs any failed fetch in its console
-// whatever the page does with the answer. Built, the same read is answered 206 and nothing is logged.
+// C-3360 item 5 (the 11 December re-capture) named the Map page's one failed request with the basemap not built: the module's own
+// preflight, the range read of `/v1/map/local-source/<provider>`, answered 404, which the browser logs as a console error whatever the
+// page does with it (DEMO-1's seven map reds). The adviser's 066 (24 December): **the page does not ask for what it already knows is not
+// there.** `/v1/map/providers` says whether a local source is built (`public_view`'s `built`), the page's server hands that on, and the
+// module says "not built" in the same words without the read. A basemap built still loads; one that goes missing after the page was
+// drawn still meets the preflight's 404 and says so (MN4).
 import { expect, test } from "@playwright/test";
 
+import { CASE_MAP_WORDS } from "../../server/views/caseMapWords.js";
 import { buildPackedAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
 import { openMap, withCaseMap } from "./caseMapServer.js";
@@ -18,9 +19,11 @@ test.beforeEach(async ({ context }) => {
   await viaProxy(context);
 });
 
-test("MN3 (C-3360): with the basemap not built, the Map page's one failed request is the preflight's range read of the local source", async ({ page }) => {
+test("MN3 (066): with the basemap not built, the Map page asks for nothing at the local source and logs nothing, and says it is not built", async ({ page }) => {
   const failed: string[] = [];
   const logged: string[] = [];
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(new URL(request.url()).pathname));
   page.on("response", (response) => {
     if (response.status() >= 400) failed.push(`${response.status()} ${new URL(response.url()).pathname} range=${response.request().headers()["range"] ?? "none"}`);
   });
@@ -32,9 +35,25 @@ test("MN3 (C-3360): with the basemap not built, the Map page's one failed reques
     async ({ base }) => {
       await openMap(page, base);
       await page.locator("#map[data-map-state='not-built']").waitFor({ state: "attached" });
+      // What a person reads does not change (066): the same words, said as before.
+      await expect(page.locator("#case-map-status")).toHaveText(CASE_MAP_WORDS.basemapNotBuilt);
+      await expect(page.locator("#case-map-status")).toHaveAttribute("role", "alert");
     },
     { providers: [{ id: "synthetic-local", archive: undefined }] },
   );
-  expect(failed).toEqual(["404 /v1/map/local-source/synthetic-local range=bytes=0-126"]);
-  expect(logged).toEqual(["Failed to load resource: the server responded with a status of 404 (Not Found)"]);
+  expect(failed).toEqual([]);
+  expect(logged).toEqual([]);
+  expect(asked.filter((path) => path.startsWith("/v1/map/local-source/"))).toEqual([]);
+});
+
+test("MN4 (066): a basemap the providers' answer called built, gone by the time the page reads it, is still said not built in words", async ({ page }) => {
+  await withCaseMap(
+    assets,
+    async ({ base }) => {
+      await openMap(page, base);
+      await page.locator("#map[data-map-state='not-built']").waitFor({ state: "attached" });
+      await expect(page.locator("#case-map-status")).toHaveText(CASE_MAP_WORDS.basemapNotBuilt);
+    },
+    { providers: [{ id: "synthetic-local", archive: undefined, saysBuilt: true }] },
+  );
 });

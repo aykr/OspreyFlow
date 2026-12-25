@@ -49,7 +49,7 @@ import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import { partGroups, partHrefs, partTexts } from "../support/caseParts.js";
 import type * as Stub from "../../server/types/glassShared.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { CASES_WORDS, CENSUS, NOT_SENT, REQUIRED, caseView, listView } from "../../server/views/casesWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import { testClock } from "../support/clock.js";
@@ -61,6 +61,7 @@ import type { Case, CasesConduit, CasesConduitOptions, Reader } from "./casesCon
 import { sharedPackageEntries } from "../../scripts/sharedEntries.mjs";
 import { closedAddress } from "./pageChecks.js";
 import { withoutCaseBar } from "../support/caseBar.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 // The compiled service is checked against `server/types/glassShared.d.ts`; this holds each declaration the cases page added to the
 // package's own type, so that a shape the package changes and the stub still has as it was fails `npm run typecheck`.
@@ -188,7 +189,7 @@ interface WorldOptions extends Partial<Omit<CasesConduitOptions, "readers">> {
 
 async function world(options: WorldOptions = {}): Promise<World> {
   const token = bearer();
-  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? ["investigate"], levels: options.levels ?? LEVELS, hidden: options.hidden ?? ["c-ferry"] };
+  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? [...INVESTIGATE_PARTS], levels: options.levels ?? LEVELS, hidden: options.hidden ?? ["c-ferry"] };
   const { rights: _r, levels: _l, hidden: _h, tree: _t, conduitUrl: _c, unknownBearer: _u, ...answers } = options;
   const conduit = await casesConduit(byRole({ readers: options.unknownBearer === true ? [] : [reader], cases: options.cases ?? CASES, ...answers }));
   conduits.push(conduit);
@@ -335,6 +336,7 @@ const refusalProblems = (refused: { status: number; text: string }, unknown: { s
   refused.status === unknown.status && withoutNonce(refused.text) === withoutNonce(unknown.text) ? [] : ["the refusal is not the page of a path nothing serves"];
 
 /** Words and identifiers the page must never show: the Conduit's refusals, a right's name, an attachment's title or id, an account id. */
+// S1: the retired right's code is kept on purpose: a word the page must never show (`no-retired-right-in-fixtures.test.ts` allows it).
 const NEVER = ["investigation_not_found", "right_required", "investigate", "Withheld assessment", "Berths after dark", "Quay view", "Signatures", "t-berths", "v-quay", "p-sign", "a-hidden", "acct-", "ds-quay", "r-berth", UNIT, "not have access", "h-seed", "h-brief", "Removed 3 nodes", "history_step"];
 const neverProblems = (html: string): string[] => NEVER.filter((word) => strip(html).includes(word)).map((word) => `the page shows ${JSON.stringify(word)}`);
 
@@ -458,7 +460,7 @@ const SHARED_SENTENCES = [POLE_LABEL, ...DOMAIN_PACKS.map((p) => p.label), ...Ob
 // ------------------------------------------------------------------------------------------------ the bodies, for the census and the reader
 
 const harbour = CASES[1] as Case;
-const sampleReader: Reader = { token: "t", unit: UNIT, rights: ["investigate", "work_cases"], levels: LEVELS, hidden: [] };
+const sampleReader: Reader = { token: "t", unit: UNIT, rights: [...INVESTIGATE_PARTS, "work_cases"], levels: LEVELS, hidden: [] };
 const listBody = (): Record<string, unknown>[] => MINE.map((id) => listingOf(CASES.find((c) => c.id === id) as Case, sampleReader));
 const caseBody = (): Record<string, unknown> => investigationOf(harbour);
 const briefBody = (): { priority: string; requirements: Record<string, unknown>[] } => briefOf(harbour, sampleReader) as never;
@@ -647,7 +649,7 @@ describe("the cases page on the GOV.UK tree (scenario CS)", () => {
     expect(refusalProblems(res, unknown)).toEqual([]);
     expect(calls(w.conduit)).toEqual(caseCalls("c-harbour").slice(0, 2));
     for (const status of [403, 404, 409, 422]) {
-      const w2 = await world({ brief_answer: { status, body: rightRefusal("investigate") } });
+      const w2 = await world({ brief_answer: { status, body: rightRefusal("work_brief") } });
       const res2 = await getAs(w2, pageOf("c-harbour"));
       expect(refusalProblems(res2, await getAs(w2, NOWHERE)), String(status)).toEqual([]);
     }
@@ -966,14 +968,14 @@ describe("the cases page on the GOV.UK tree (scenario CS)", () => {
       expect(await ask("/v1/investigations/c-harbour/brief", { method: "PUT" })).toEqual({ status: 405, body: { detail: "Method Not Allowed" } });
       // A route the real Conduit serves under a case and the fixture does not model: never a 404 the real router would not give.
       // (`/datasets` and `/access` are modelled since slice GR1f1: `case-settings.test.ts` CS73 holds them to the real routes.)
-      expect((await ask("/v1/investigations/c-harbour/tab", as)).status).toBe(500);
+      expect((await ask("/v1/investigations/c-harbour/monitors", as)).status).toBe(500);
       expect(await ask("/v1/investigation", as)).toEqual({ status: 404, body: { detail: "Not Found" } });
       for (const id of ["c-unshared", "c-elsewhere", "c-no-such-case"]) expect(await ask(`/v1/investigations/${id}`, as), id).toEqual({ status: 404, body: NOT_FOUND_CASE });
-      // The brief's right is checked before the case's gate, as the route-level dependency runs first.
-      expect(await ask("/v1/investigations/c-no-such-case/brief", as)).toEqual({ status: 403, body: rightRefusal("investigate") });
-      expect(await ask("/v1/investigations/c-harbour/brief", as)).toEqual({ status: 403, body: rightRefusal("investigate") });
+      // The brief's right (S1: `work_brief`) is checked before the case's gate, as the route-level dependency runs first.
+      expect(await ask("/v1/investigations/c-no-such-case/brief", as)).toEqual({ status: 403, body: rightRefusal("work_brief") });
+      expect(await ask("/v1/investigations/c-harbour/brief", as)).toEqual({ status: 403, body: rightRefusal("work_brief") });
       expect(await ask("/v1/investigations", { method: "POST", ...as })).toEqual({ status: 403, body: rightRefusal("create_case") });
-      const w2 = await world({ rights: ["investigate", "work_cases"] });
+      const w2 = await world({ rights: [...INVESTIGATE_PARTS, "work_cases"] });
       const as2 = { headers: { Authorization: `Bearer ${w2.reader.token}` } };
       const ask2 = async (path: string, init: RequestInit = {}): Promise<number> => (await fetch(`${w2.conduit.url}${path}`, init)).status;
       expect(await ask2("/v1/investigations/c-ferry", { method: "PATCH", ...as2 })).toBe(403); // an Editor, and a rename needs Author
@@ -1164,7 +1166,7 @@ describe("the history part of a case's page (scenario CS, slice GR1e)", () => {
   });
 
   it("CS21: a refusal of the history's read (any 4xx but a 401) is the very page of a path nothing serves, and the list is not asked", async () => {
-    for (const [status, body] of [[404, NOT_FOUND_CASE], [403, rightRefusal("investigate")], [409, { detail: "x" }], [422, { detail: "x" }]] as const) {
+    for (const [status, body] of [[404, NOT_FOUND_CASE], [403, rightRefusal("work_graph")], [409, { detail: "x" }], [422, { detail: "x" }]] as const) {
       const w = await world({ history_answer: { status, body } });
       const unknown = await getAs(w, NOWHERE);
       w.conduit.calls.splice(0);
@@ -1295,7 +1297,7 @@ describe("the history part of a case's page (scenario CS, slice GR1e)", () => {
     });
 
     it("CS26: the refusal, the calls, the reader and the failure checks fail for a 403 passed through, a second read, a default, an empty history", async () => {
-      const w = await world({ history_answer: { status: 403, body: rightRefusal("investigate") } });
+      const w = await world({ history_answer: { status: 403, body: rightRefusal("work_graph") } });
       const unknown = await getAs(w, NOWHERE);
       const refused = await getAs(w, pageOf("c-harbour"));
       expect(refusalProblems(refused, unknown)).toEqual([]);
@@ -1333,9 +1335,9 @@ describe("the history part of a case's page (scenario CS, slice GR1e)", () => {
       expect(await ask(w.conduit.url, H)).toEqual({ status: 401, body: { detail: "Not authenticated" } });
       expect(await ask(w.conduit.url, H, { method: "POST", ...as })).toEqual({ status: 405, body: { detail: "Method Not Allowed" } });
       expect(await ask(w.conduit.url, `${H}/h-seed`, as)).toEqual({ status: 405, body: { detail: "Method Not Allowed" } });
-      // The right to investigate is the route's, before the case's gate, for the read and the restore.
-      expect(await ask(w.conduit.url, "/v1/investigations/c-no-such-case/history", as)).toEqual({ status: 403, body: rightRefusal("investigate") });
-      expect(await ask(w.conduit.url, `${H}/h-seed`, { method: "POST", ...as })).toEqual({ status: 403, body: rightRefusal("investigate") });
+      // The right (S1: `work_graph`, the part of the retired whole the history asks) is the route's, before the case's gate, for the read and the restore.
+      expect(await ask(w.conduit.url, "/v1/investigations/c-no-such-case/history", as)).toEqual({ status: 403, body: rightRefusal("work_graph") });
+      expect(await ask(w.conduit.url, `${H}/h-seed`, { method: "POST", ...as })).toEqual({ status: 403, body: rightRefusal("work_graph") });
       const w2 = await world();
       const as2 = { headers: { Authorization: `Bearer ${w2.reader.token}` } };
       for (const id of ["c-unshared", "c-elsewhere", "c-no-such-case"]) expect(await ask(w2.conduit.url, `/v1/investigations/${id}/history`, as2), id).toEqual({ status: 404, body: NOT_FOUND_CASE });
@@ -1374,7 +1376,7 @@ describe("Your cases' two tabs (0.7.5 group 2; the prototype's Your cases)", () 
     expect(res.text).toContain('href="/cases"');
   });
   it("CT3: a reader who is the Author of none is told so, and no table is drawn", async () => {
-    const w = await world({ rights: ["investigate", "work_cases"], levels: {} });
+    const w = await world({ rights: [...INVESTIGATE_PARTS, "work_cases"], levels: {} });
     const res = await getAs(w, "/cases?show=author");
     expect(res.status).toBe(200);
     expect(tableOf(res.text)).toBeUndefined();

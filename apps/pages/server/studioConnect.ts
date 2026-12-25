@@ -50,7 +50,7 @@ import {
 } from "./views/connectWords.js";
 import type { ConnectForm } from "./views/connectWords.js";
 import { refusalWords, whyNot, type Why } from "./views/studioWords.js";
-import { formKind } from "./csrf.js";
+import { formKind } from "./door.js";
 import { uploadPost } from "./connectUpload.js";
 import { showProfile } from "./connectProfile.js";
 import { PROFILE_WORDS } from "./views/profileWords.js";

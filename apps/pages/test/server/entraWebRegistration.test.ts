@@ -17,8 +17,8 @@ import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Secret } from "../../server/config.js";
-import { IdentityProviderRefused } from "../../server/identity.js";
-import { createOidcFlow } from "../../server/oidc.js";
+import { IdentityProviderRefused } from "../../areas/shell/server/identity.js";
+import { createOidcFlow } from "../../areas/shell/server/oidc.js";
 
 const TENANT = "10000000-0000-4000-8000-0000000000aa";
 const CLIENT_ID = "20000000-0000-4000-8000-0000000000bb";

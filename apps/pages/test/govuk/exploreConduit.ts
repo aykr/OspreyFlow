@@ -10,7 +10,7 @@
  *    case (the starter questions and their run among them) is NOT modelled: 500, recorded, so a page that asks it fails loudly;
  *  - then who the bearer is (FastAPI's `HTTPBearer`): none is 401 `{"detail": "Not authenticated"}`; one it does not know is 401;
  *  - then the route-level right (`require_right(Right.INVESTIGATE)`, a route dependency, solved first; `get_investigation` has none): 403
- *    `{"detail": {"error": "right_required", "right": "investigate"}}`;
+ *    `{"detail": {"error": "right_required", "right": "work_graph"}}` (the suggestions' part, `search_records`);
  *  - then the case's gate at Viewer (`InvestigationViewerDep`, an endpoint dependency, which FastAPI runs before it raises the query's
  *    or the body's validation errors): a case that does not exist, one of another unit and one the reader holds no level on are the
  *    same 404 `{"error": "investigation_not_found"}`;
@@ -32,6 +32,7 @@
 import { createServer } from "node:http";
 import type { IncomingHttpHeaders, Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { withParts } from "@ospreyflow/glass-shared";
 
 export interface Reader {
   token: string;
@@ -117,7 +118,9 @@ export interface ExploreConduit {
 }
 
 export const NOT_FOUND_CASE = { error: "investigation_not_found" };
-export const RIGHT_REFUSAL = { detail: { error: "right_required", right: "investigate" } };
+export const RIGHT_REFUSAL = { detail: { error: "right_required", right: "work_graph" } };
+/** S1 (0.7.7): the part each route asks (`app.py`): the suggestions `search_records`, every other read `work_graph`. */
+const partOf = (route: string): string => (route === "suggest" ? "search_records" : "work_graph");
 export const SAME_NODE = "Value error, From and To are the same node; choose two different ones";
 export const EXPLORE_MAX_PAGE = 50;
 export const CONNECTIONS_DEFAULT_REACH = 6;
@@ -251,7 +254,7 @@ export async function exploreConduit(options: ExploreConduitOptions): Promise<Ex
       const bearer = headers.authorization;
       const who = bearer?.startsWith("Bearer ") ? options.readers.find((r) => r.token === bearer.slice("Bearer ".length)) : undefined;
       if (!who) return { status: 401, body: { detail: "Not authenticated" } };
-      return { status: 200, body: { rights: [...who.rights].sort() } };
+      return { status: 200, body: { rights: withParts(who.rights) } };
     }
     // Batch 2 (REQ-035): the reader's own cases and their level on each (`GET /v1/investigations`), never another unit's.
     if (path === "/v1/investigations") {
@@ -289,7 +292,7 @@ export async function exploreConduit(options: ExploreConduitOptions): Promise<Ex
     if (!auth || !auth.startsWith("Bearer ")) return { status: 401, body: { detail: "Not authenticated" } };
     const reader = options.readers.find((r) => r.token === auth.slice("Bearer ".length));
     if (!reader) return { status: 401, body: { detail: "token is missing required claim: subject ('sub')" } };
-    if (route !== "case" && !reader.rights.includes("investigate")) return { status: 403, body: RIGHT_REFUSAL };
+    if (route !== "case" && !withParts(reader.rights).includes(partOf(route))) return { status: 403, body: { detail: { error: "right_required", right: partOf(route) } } };
     const theCase = options.cases.find((c) => c.id === caseId);
     if (!theCase || theCase.owning_unit !== reader.unit || reader.levels[caseId] === undefined) return { status: 404, body: NOT_FOUND_CASE };
 

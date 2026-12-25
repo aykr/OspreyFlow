@@ -1,6 +1,6 @@
 /**
  * The fixture Conduit's three metric routes for the live graph page's ranking (slice GG4i2; scenario MT), answered in front of the cases
- * fixture by `liveGraphServer.ts`'s front server, so the page's real `/v1` forwarder (`server/forward.ts`) carries every call, with the
+ * fixture by `liveGraphServer.ts`'s front server, so the page's real `/v1` forwarder (`areas/shell/server/forward.ts`) carries every call, with the
  * person's bearer added on the server.
  *
  * **Every answer and every refusal is the real route's** (rule 15's second example): `metricsWorld.json`'s `answers` and `refusals` were
@@ -8,7 +8,7 @@
  * stop being the routes'), and this file sends them. It refuses in the routes' order (`services/api/app.py`):
  *  - the router: `POST .../compute/{metric}`, `POST .../connection-strength`, `POST .../rarity`; another method is 405;
  *  - the bearer: none is 401 `Not authenticated`; one it does not know is 401;
- *  - the route-level right, before the case's gate: `run_analysis` for compute, `investigate` for the other two (403 `right_required`),
+ *  - the route-level right, before the case's gate: `run_analysis` for compute, `work_graph` for the other two since S1 (403 `right_required`),
  *    read from the reader's real `GET /v1/me/rights` answer in the world;
  *  - the case's Viewer gate: another case, another unit's, or one the reader holds no level on, is one 404 `investigation_not_found`;
  *  - the path's metric (one of the route's eight) and the body (`ComputeMetricRequest`, `ConnectionStrengthRequest`, `RarityRequest`),
@@ -18,6 +18,8 @@
  * page's), and `jobAnswer` answers the route's job shape (`answers.huge`) to a graph below its limit. Synthetic throughout (rule 9).
  */
 import { readFileSync } from "node:fs";
+
+import { withParts } from "@ospreyflow/glass-shared";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { edgeOf, nodeOf } from "./liveGraphServer.js";
@@ -143,8 +145,9 @@ export function metricsFixture(options: { caseId: string; tokens: string[]; metr
       if (method !== "POST") return send(405, { detail: "Method Not Allowed" });
       if (token === "") return send(401, { detail: "Not authenticated" });
       if (reader === undefined) return send(401, { detail: "token is missing required claim: subject ('sub')" });
-      const right = route === "compute" ? "run_analysis" : "investigate";
-      if (!(world.answers.rights[reader]?.rights ?? []).includes(right)) return send(403, { detail: { error: "right_required", right } });
+      // S1 (0.7.7): the strength and rarity routes ask the graph's part (`work_graph`), which a holder of `investigate` holds (`withParts`).
+      const right = route === "compute" ? "run_analysis" : "work_graph";
+      if (!withParts(world.answers.rights[reader]?.rights ?? []).includes(right)) return send(403, { detail: { error: "right_required", right } });
       const who = world.readers[reader];
       if (caseId !== world.case_id || !who || who.unit !== world.unit || who.level === null) return send(404, { error: "investigation_not_found" });
       const metric = route === "compute" ? tail.slice("compute/".length) : "";

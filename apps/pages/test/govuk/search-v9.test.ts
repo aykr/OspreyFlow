@@ -13,7 +13,7 @@
  *  - the words that a choice updates the results missing, not first, or shown with scripts off (WCAG 3.2.2)              -> SV3
  *  - the results line held in the narrow measure or inside the two columns; the dated line back                            -> SV4
  *  - the page saying clearance or codes (D-213, D-214: markings are dormant in 0.7.6), on results or on none               -> SV4
- *  - the second tab not v9's "Everything you can open"                                                                     -> SV5
+ *  - the second tab not v9's "Everything you can open", or not the everything search (W15)                                -> SV5
  *  - the pager not the library's pagination with its name and "Showing F to L of N"; Next from anything but `more`        -> SV6
  *  - an inexact count said as an exact "of N", or pages numbered from it                                                   -> SV7
  *  - a page past the end losing its words or its way back                                                                  -> SV8
@@ -24,7 +24,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { pageRuleProblems } from "../kit/pageRules.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
@@ -182,11 +182,15 @@ describe("the case's search page against the frozen v9 prototype (hand-off 052)"
     expect(words(none.querySelector("main"))).not.toMatch(/clearance|codes allow/);
   });
 
-  it("SV5: the second tab is v9's Everything you can open, a link to the cases page's search for the same words", async () => {
+  it("SV5: the second tab is v9's Everything you can open, a link to the everything search for the same words, which keeps the case for the way back", async () => {
+    // Changed by W15 (hand-off 024, 23 December 2026): the tab linked to the cases page's search (`/cases?q=…`, R93), which finds cases
+    // by their names alone. 0.7.6's S.1 route (`POST /v1/search`) finds people, phones, vehicles, places and cases across every case the
+    // reader may open, and the tab now opens this page's `everything` scope, which asks it (`search-everything.test.ts`, SP19 to SP25).
+    // The case goes with it only so that its In this case tab can come back here; the search itself asks nothing of the case.
     const d = docOf(await htmlAt(await world(), PAGE));
     const tabs = d.querySelector("main [data-search-tabs]") as Element;
     expect(Array.from(tabs.querySelectorAll("li")).map(words)).toEqual(["In this case", "Everything you can open"]);
-    expect(tabs.querySelector("a")?.getAttribute("href")).toBe("/cases?q=Vance");
+    expect(tabs.querySelector("a")?.getAttribute("href")).toBe("/cases/search?scope=everything&q=Vance&case=c-fenwick");
   });
 
   it("SV6: the pager is the library's pagination, named, under the line Showing 1 to 20 of 23; Next goes to the second page, which shows 21 to 23", async () => {

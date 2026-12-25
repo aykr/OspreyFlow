@@ -32,9 +32,9 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
 import { ask, notFound, plain, refused } from "./cases.js";
-import { conduitFor, v1 } from "./conduit.js";
+import { v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -68,13 +68,13 @@ function refusal(res: Response, caseId: string, said: Exclude<RestoreRefusal, "n
 /** The person's Conduit; `undefined` once the page has answered that it cannot ask it. */
 async function conduitAs(req: Request, res: Response, caseId: string, failed: (status?: number) => void): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     failed(503);
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: case history: the person's access could not be prepared (502)");

@@ -11,7 +11,7 @@ import { generateSecret } from "../../support/secret.js";
 import { withHomeReads } from "../../support/homeReads.js";
 import { recordedConduit, recording } from "../../kit/page.js";
 import type { Recording } from "../../kit/page.js";
-import { MemorySessionStore } from "../../../server/sessionStore.js";
+import { MemorySessionStore } from "../../../areas/shell/server/sessionStore.js";
 import { main } from "../../../server/start.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";

@@ -53,7 +53,8 @@ export const RULES_REFUSED_WORDS = {
     read_held_rows: "read the held rows",
     decide_held_rows: "decide the held rows",
     read_rule_audit: "read the changes to rules",
-    investigate: "read your saved patterns",
+    // S1-P: the saved patterns' routes ask the watches' part (`GET …/patterns`, `watch_in_case`).
+    watch_in_case: "read your saved patterns",
   } as Record<string, string>,
   doingOther: "do this",
   place: (rights: string[]): string =>

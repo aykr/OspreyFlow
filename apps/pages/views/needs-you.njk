@@ -1,13 +1,14 @@
 {#- Needs you, a page of its own (0.7.5 foundation, slice H3): what waits for the person, each a link where the page that settles it is
     served. Reached from Home's Needs you section and from the launcher. -#}
 {% extends "layout.njk" %}
-{% from "ui/emptyState.njk" import emptyState %}
 {% block content %}
 <h1>{{ words.needsYouTitle }}</h1>
-{% if view === null %}{{ emptyState({ text: words.nothing, next: { text: words.goHome, href: "/" } }) }}
+{#- 063: the empty state says what the page covers (only the parts the person's rights reach), then where the alerts are, then leads on to Home (REQ-040). -#}
+{% if view === null %}<p class="app-empty">{{ words.nothingCovers(covers) }}{% if alertsHref %} {{ words.alertsAre }} <a href="{{ alertsHref }}">{{ words.alertsPlace }}</a>.{% endif %} <a href="/">{{ words.goHome }}</a></p>
 {% elif view.unread %}<p role="alert">{{ words.needsYouUnread }}</p>
 {% else %}<p>{{ words.needsYouLead }}</p>
 <ul>
 {% for item in view.items %}<li>{% if item.href %}<a href="{{ item.href }}">{{ item.text }}</a>{% else %}{{ item.text }}{% endif %}</li>
 {% endfor %}</ul>
-{% endif %}{% endblock %}
+{% if alertsHref %}<p>{{ words.alertsAre }} <a href="{{ alertsHref }}">{{ words.alertsPlace }}</a>.</p>
+{% endif %}{% endif %}{% endblock %}

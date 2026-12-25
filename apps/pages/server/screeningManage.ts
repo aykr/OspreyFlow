@@ -8,7 +8,7 @@
  *   POST /studio/screening-lists   `action` import, refresh, schedule, schedule-off or own-import
  *
  * React's three forms (`ImportListForm`, `ScheduleForm`, `OwnListForm`) as GOV.UK forms. Import, refresh and schedule are offered only
- * to whoever's deployment read (`GET /v1/studio/screening-lists`) answered 200; a post is sent whatever the page guesses, and the route
+ * to whoever's deployment read (`GET /v1/screening-lists`, D1) gave Load data lists; a post is sent whatever the page guesses, and the route
  * judges it (rules 3 and 4). Each body is exactly what React sends: an import `{name, template, location, mapping}`, never `dataset` or
  * `use` (the brief's question 2 (a), rule 9); a schedule `{schedule}`, or `{}` to refresh by hand only; a dataset's own rows
  * `{location, name, key_column}`, the last two null when not given. A list's file is named in the ingest folder, as React's form names
@@ -21,7 +21,7 @@ import { ConduitUnreachable, v1 } from "./conduit.js";
 import type { Conduit, Reply } from "./conduit.js";
 import { context } from "./studio.js";
 import type { Frame } from "./studio.js";
-import { SCREENING_WORDS, TEMPLATES } from "./views/screeningListsWords.js";
+import { KEPT_LISTS, KEPT_LOAD_DATA_READ, SCREENING_WORDS, TEMPLATES, readKeptRead } from "./views/screeningListsWords.js";
 import { MANAGE_WORDS, importOutcomeOf, MAPPED, WEEKDAYS, importBody, importFormFrom, importGaps, scheduleOf } from "./views/screeningManageWords.js";
 import type { ImportForm } from "./views/screeningManageWords.js";
 import { refusalWords, whyNot, type Why } from "./views/studioWords.js";
@@ -126,9 +126,11 @@ const isUnknownList = (reply: Reply | undefined): boolean =>
 
 /** The deployment read, as the person: the lists, or the status that refused it, or null when it failed. */
 async function deployment(frame: Frame): Promise<{ lists: Record<string, unknown>[] } | { refused: number } | null> {
-  const reply = await ask(frame.conduit as Conduit, { path: "/v1/studio/screening-lists" });
-  if (reply?.status === 401 || reply?.status === 403) return { refused: reply.status };
-  if (reply?.status === 200 && Array.isArray(reply.json)) return { lists: reply.json as Record<string, unknown>[] };
+  const reply = await ask(frame.conduit as Conduit, { path: KEPT_LOAD_DATA_READ });
+  const kept = readKeptRead(reply?.status, reply?.json);
+  // D1: a reader the kept read answers without Load data lists is refused here, as the old read refused them.
+  if (kept === "refused") return { refused: reply?.status === 401 ? 401 : 403 };
+  if (Array.isArray(kept)) return { lists: kept as Record<string, unknown>[] };
   return null;
 }
 
@@ -175,11 +177,11 @@ async function importPost(req: Request, res: Response, frame: Frame, fields: Rec
     await showImport(req, res, frame, fields, { problem: [MANAGE_WORDS.stillToGive(gaps)], status: 400 });
     return;
   }
-  const made = await ask(conduit, { method: "POST", path: "/v1/studio/screening-lists", json: importBody(form) });
+  const made = await ask(conduit, { method: "POST", path: KEPT_LISTS, json: importBody(form) });
   const list = made?.status === 201 ? (made.json as { id?: unknown; name?: unknown } | undefined) : undefined;
   if (list !== undefined && typeof list.id === "string") {
     // React's own next step: the list's first import, at once.
-    const done = await ask(conduit, { method: "POST", path: `/v1/studio/screening-lists/${encodeURIComponent(list.id)}/refresh` });
+    const done = await ask(conduit, { method: "POST", path: `${KEPT_LISTS}/${encodeURIComponent(list.id)}/refresh` });
     const outcome = done?.status === 200 ? importOutcomeOf(done.json) : undefined;
     const name = typeof list.name === "string" ? list.name : form["name"] ?? "";
     // A refused or failed first import is a 200 too: said as a problem in its words, never as done (catch-up, 29 November 2026).
@@ -206,7 +208,7 @@ async function importPost(req: Request, res: Response, frame: Frame, fields: Rec
 // -------------------------------------------------------------------------------------------------------------- Refresh now
 
 async function refreshPost(req: Request, res: Response, frame: Frame, listId: string, back: (over: { problem?: string; status?: number }) => Promise<void>): Promise<void> {
-  const reply = await ask(frame.conduit as Conduit, { method: "POST", path: `/v1/studio/screening-lists/${encodeURIComponent(listId)}/refresh` });
+  const reply = await ask(frame.conduit as Conduit, { method: "POST", path: `${KEPT_LISTS}/${encodeURIComponent(listId)}/refresh` });
   const outcome = reply?.status === 200 ? importOutcomeOf(reply.json) : undefined;
   if (outcome !== undefined && !outcome.through) {
     await back({ problem: outcome.words, status: 200 });
@@ -286,7 +288,7 @@ async function schedulePost(
     return;
   }
   // By hand only is the schedule left out, `{}` (ListScheduleInput's default).
-  const reply = await ask(frame.conduit as Conduit, { method: "PUT", path: `/v1/studio/screening-lists/${encodeURIComponent(listId)}/schedule`, json: off ? {} : { schedule } });
+  const reply = await ask(frame.conduit as Conduit, { method: "PUT", path: `${KEPT_LISTS}/${encodeURIComponent(listId)}/schedule`, json: off ? {} : { schedule } });
   const saved = reply?.status === 200 ? (reply.json as { name?: unknown; schedule_words?: unknown } | undefined) : undefined;
   if (saved !== undefined && typeof saved.name === "string") {
     req.session.screeningChanged = { datasetId: frame.datasetId as string, words: MANAGE_WORDS.scheduled(saved.name, typeof saved.schedule_words === "string" ? saved.schedule_words : null) };

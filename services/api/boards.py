@@ -80,6 +80,7 @@ from schemas.domain import (
     Edge,
     EdgeTypeDef,
     EdgeWrite,
+    EntityTypeDef,
     ExpandRequest,
     Grading,
     Handling,
@@ -87,6 +88,7 @@ from schemas.domain import (
     NodeId,
     NodeWrite,
     OntologySchema,
+    PoleClass,
     Principal,
     Provenance,
     ProvenanceState,
@@ -140,6 +142,21 @@ def content_token(element: Node | Edge) -> str:
     return sha256(json.dumps(said, sort_keys=True, default=str).encode()).hexdigest()[:32]
 
 
+#: Item 0.28 (adviser 033; the owner, 23 December 2026: "Lock the items that have been pushed to a
+#: dossier or have judgement. These items cannot be withdrawn."): one answer for every reader, which
+#: never says which judgement or dossier, how many, whose, or whether the reader may see it.
+IN_USE_WORDS = "This item can't be withdrawn. A judgement or a dossier uses it."
+
+
+#: Item 0.28 (INT 124, INT 129): the words when a withdrawal or a take-off is asked of a board
+#: service built without the judgement store or the dossier store. The rest of the service works
+#: without them; only the lock needs them, and it is never silently off.
+NO_LOCK_STORES = (
+    "the board service is not built without the judgement store and the dossier store: "
+    "a withdrawal would not be checked against the judgements and dossiers using its item"
+)
+
+
 class DrawingRefused(Exception):
     """A drawing refused in words, before anything is written."""
 
@@ -160,6 +177,26 @@ class ItemNotFound(Exception):
 
 #: UX-15: the most neighbours one *Expand* places.
 EXPAND_LIMIT = 50
+
+
+class LinksWouldGo(Exception):
+    """0.7.7 W7 (*Take off this sketch*): links drawn on this board touch what would be taken off,
+    and the request did not say they may go. Nothing is written; the page asks the person once."""
+
+    def __init__(self, links: int, items: int) -> None:
+        super().__init__(f"{links} links would go")
+        self.links = links
+        self.items = items
+
+
+class LinksChanged(Exception):
+    """0.7.7 W7: the number of links drawn on this board that would go is not the number the
+    person was told (`links_expected`): a page gone stale. Nothing is written; they are asked
+    again."""
+
+    def __init__(self, links: int) -> None:
+        super().__init__(f"{links} links would go now")
+        self.links = links
 
 
 class TooManyToPlace(Exception):
@@ -191,6 +228,10 @@ class _CaseTypes(Protocol):
 
     async def case_types(self, investigation_id: str, principal: Principal) -> dict[str, Any]: ...
 
+    async def case_entity_types(
+        self, investigation_id: str, principal: Principal
+    ) -> dict[str, Any]: ...
+
 
 class _Projection(Protocol):
     async def filtered_view(self, case_id: str, principal: Principal, keeps: Any) -> Any: ...
@@ -220,6 +261,13 @@ class Boards:
     #: R94 (FS1): each item drawn is submitted data, *Added* by its drawer. `None` only where a
     #: board is built without one (the unit tests); the app always gives one.
     submissions: SubmissionStore | None = None
+    #: Item 0.28 (adviser 033): the judgement store, for `withdrawal_guard` (the lock a judgement's
+    #: save shares, and whether any judgement cites an item), and the dossier store, for
+    #: `holds_any`. `None` only where a board is built without them (tests that never withdraw);
+    #: the app gives both when it has them, and a withdrawal or take-off without them refuses
+    #: (`_lock_stores`), so the lock is never silently off (INT 124, INT 129).
+    judgements: Any = None
+    dossiers: Any = None
 
     def __post_init__(self) -> None:
         # 0.2 (c2): two in-memory stand-ins read the submission rows' handlings as Postgres does.
@@ -231,6 +279,19 @@ class Boards:
         ):
             held = self.submissions.handlings
             self.items.handlings_of = held.get
+            rows = self.submissions.items
+            self.items.turned_down = lambda item_id: (
+                (row := rows.get(item_id)) is not None
+                and row.state == "added"
+                and row.rejected_at is not None
+            )
+
+    def _lock_stores(self) -> tuple[Any, Any]:
+        """Item 0.28: the two stores the withdrawal lock reads, or a refusal in words when either
+        is missing, so nothing is withdrawn unchecked."""
+        if self.judgements is None or self.dossiers is None:
+            raise RuntimeError(NO_LOCK_STORES)
+        return self.judgements, self.dossiers
 
     async def _register(
         self, item: BoardItem, watch: DrawnWatch | None, handling: Handling, principal: Principal
@@ -459,8 +520,20 @@ class Boards:
 
     async def dataset_node_types(self, dataset_id: str) -> list[str]:
         """C14 against one dataset's own live model: a drawn dataset merged into another is checked
-        against the target's model, not the case's (Amendment 2 decision 6; L3.9)."""
-        return self._node_types_in(await self._packs_of(dataset_id))
+        against the target's model, not the case's (Amendment 2 decision 6; L3.9). ET-P (0.7.7;
+        INT 033 point 3): with the entity types its live model has taken from proposals (each an
+        `entity_type` extension), which the shared ontology never holds, so a later node of one
+        merges as any node of a live type does. One turned down or withdrawn is in no live model,
+        so its nodes stay in their case."""
+        names = set(self._node_types_in(await self._packs_of(dataset_id)))
+        live = await self.models.live(dataset_id) if self.models is not None else None
+        if live is not None:
+            # INT 036 B1: in force alone; an extension is retired, never deleted (a failed
+            # merge's own restore keeps its type retired), and a retired type holds no node.
+            names |= {
+                e.name for e in live.extensions if e.kind == "entity_type" and e.retired_in is None
+            }
+        return sorted(names)
 
     async def dataset_link_types(self, dataset_id: str) -> list[str]:
         packs = await self._packs_of(dataset_id)
@@ -476,6 +549,30 @@ class Boards:
                 continue
             names.append(t.name)
         return sorted(names)
+
+    async def case_node_types(self, case_id: str, principal: Principal) -> dict[str, str]:
+        """ET-P (0.7.7): each node type a sketch of this case may draw, by the label its nodes are
+        written under: the model's own (C14), then the entity types `LinkTypeService` offers this
+        case (`case_entity_types`: accepted and live in a dataset it reads, or its own proposals),
+        each under its own storage label, never offered to another case."""
+        out = {name: name for name in await self.node_types(case_id)}
+        for name, offered in (await self._case_entity_types(case_id, principal)).items():
+            out.setdefault(name, offered.storage_name)
+        return out
+
+    async def _case_entity_types(self, case_id: str, principal: Principal) -> dict[str, Any]:
+        if self.case_types is None or not hasattr(self.case_types, "case_entity_types"):
+            return {}
+        return dict(await self.case_types.case_entity_types(case_id, principal))
+
+    async def proposed_node_types(self, case_id: str, principal: Principal) -> dict[str, str]:
+        """ET-P: this case's own entity-type proposals the sketch offers, each with its POLE
+        class."""
+        return {
+            name: offered.pole_class
+            for name, offered in (await self._case_entity_types(case_id, principal)).items()
+            if getattr(offered, "proposal_id", None) is not None
+        }
 
     def link_types(self) -> list[str]:
         """The model's own link types: never a system type, never a proposal's hidden storage label
@@ -651,8 +748,9 @@ class Boards:
             items=items,
             layout={k: v.model_dump() for k, v in board.layout.items() if k in set(shown)},
             missing=max(missing, 0),
-            node_types=await self.node_types(board.case_id),
+            node_types=sorted(await self.case_node_types(board.case_id, principal)),
             link_types=sorted(await self.case_link_types(board.case_id, principal)),
+            proposed_node_types=await self.proposed_node_types(board.case_id, principal),
             markings=self.markings_up_to(ceiling, principal),
             ceiling=self.ceiling_told(ceiling, principal),
             may_draw=board.created_by == principal.id,
@@ -723,6 +821,9 @@ class Boards:
         *,
         floor: Handling | None = None,
         drawn: list[str] | None = None,
+        item_id: str | None = None,
+        node_id: str | None = None,
+        before_write: Callable[[], Awaitable[None]] | None = None,
     ) -> DrawnItemMade:
         """*Add to board*: a node, marked, graded and sourced, into the case's layer (or drawn
         dataset), with its watch set (Amendment 2 decision 8).
@@ -732,15 +833,26 @@ class Boards:
         before anything is written, and the item carries the Document's handling, action and
         sanitisation codes (never its legal basis, ADR-094 Amendment 2). `drawn`, if given, has
         the item's id appended once its node is written, so a caller knows whether anything was
-        (S1)."""
-        if given.type not in await self.node_types(board.case_id):
+        (S1).
+
+        INT's B2 (046): `item_id` and `node_id`, if given, are the ids the copy is made with (a
+        Bring claims its record with them before anything is drawn, so a copy can always be found
+        by its claim); `before_write`, if given, is awaited after every refusal and just before
+        the node is written, and may raise to write nothing (a Bring whose claim was taken over
+        while it was slow)."""
+        offered = await self.case_node_types(board.case_id, principal)
+        if given.type not in offered:
             raise DrawingRefused(
                 "not_in_the_model",
                 f"{given.type} is not a type of this case's model: ask a data engineer to add it",
                 status=422,
             )
-        entity = self.ontology.entity_type(given.type)
-        assert entity is not None
+        stored_as = offered[given.type]
+        # ET-P: a type the case proposed has no properties of its own yet, so a drawn node of it
+        # carries none (as a drawn link carries none); its nodes are written under its label.
+        entity = self.ontology.entity_type(given.type) or EntityTypeDef(
+            name=given.type, pole_class=PoleClass.OBJECT, channel="cyan", shape="hexagon"
+        )
         try:
             validate_properties(entity, given.properties)
         except Exception as invalid:
@@ -758,7 +870,7 @@ class Boards:
         self.note_chosen(given.marking)
         await self._source_document_check(given.source_document, principal)
         into = await self.into(board.case_id)
-        item_id = new_id()
+        item_id = item_id or new_id()
         now = datetime.now(UTC)
         handling = self._handling(given.marking, principal)
         if floor is not None:
@@ -770,8 +882,8 @@ class Boards:
                 }
             )
         write = NodeWrite(
-            id=new_id(),
-            type=given.type,
+            id=node_id or new_id(),
+            type=stored_as,
             properties=dict(given.properties),
             provenance=self._provenance(item_id, board, principal, given, icon=given.icon),
             handling=handling,
@@ -779,6 +891,8 @@ class Boards:
             created_at=now,
             datasets=[into.dataset_id],
         )
+        if before_write is not None:
+            await before_write()
         (node_id,), _ = await self._write([write], [])
         if drawn is not None:
             drawn.append(item_id)
@@ -1221,21 +1335,32 @@ class Boards:
             i.item_id for i in case_items if i.element_id in seen and i.item_id in withdrawn_items
         }
         watched = {w.item_id for w in await self.items.active_watches(case_id) if w.item_id in told}
-        if before_write is not None:
-            await before_write(nodes, links)
-        # Through the graph's own path for a drawn element (`withdraw_drawn`, on the dataset
-        # stamping graph every route's service holds): it refuses in a case not yet converted, and
-        # clears what was kept from reads after it, as every write does. No other path is taken.
-        tx = await self.graph.begin_transaction()
-        try:
-            await self.graph.withdraw_drawn(  # type: ignore[attr-defined]
-                nodes, links, f"{WITHDRAWAL_PREFIX}{item.item_id}", tx, by=principal.id
-            )
-        except Exception:
-            await self.graph.rollback_transaction(tx)
-            raise
-        await self.graph.commit_transaction(tx)
-        await self.items.withdraw(case_id, withdrawn_items, principal.id, datetime.now(UTC))
+        # Item 0.28 (adviser 033): an item a judgement or a dossier uses is not withdrawn, nor is
+        # one whose drawn link or picture going with it is used, seen by the reader or not. Asked
+        # under the lock a judgement's save takes, held until the withdrawal is written, so a save
+        # at the same moment comes before (and is found here) or after (and finds the item gone).
+        # Before `before_write`: a refusal is audited as nothing done.
+        judgements, dossiers = self._lock_stores()
+        async with judgements.withdrawal_guard() as cites_any:
+            taken = [*nodes, *links]
+            held = await dossiers.holds_any(taken)
+            if held or await cites_any(taken):
+                raise DrawingRefused("in_use", IN_USE_WORDS)
+            if before_write is not None:
+                await before_write(nodes, links)
+            # Through the graph's own path for a drawn element (`withdraw_drawn`, on the dataset
+            # stamping graph every route's service holds): it refuses in a case not yet converted,
+            # and clears what was kept from reads after it, as every write does. No other path.
+            tx = await self.graph.begin_transaction()
+            try:
+                await self.graph.withdraw_drawn(  # type: ignore[attr-defined]
+                    nodes, links, f"{WITHDRAWAL_PREFIX}{item.item_id}", tx, by=principal.id
+                )
+            except Exception:
+                await self.graph.rollback_transaction(tx)
+                raise
+            await self.graph.commit_transaction(tx)
+            await self.items.withdraw(case_id, withdrawn_items, principal.id, datetime.now(UTC))
         named = [link for link in links if link == item.element_id or link in seen]
         return Withdrawn(
             nodes=nodes,
@@ -1434,6 +1559,97 @@ class Boards:
         if added:
             await self.views.update_board(board.case_id, board.id, principal.id, add_node_ids=added)
         return added
+
+    async def take_off(
+        self,
+        board: StoredCaseView,
+        node_ids: Sequence[NodeId],
+        principal: Principal,
+        *,
+        links_go: bool,
+        links_expected: int | None = None,
+        before_write: Callable[[list[NodeId], list[str]], Awaitable[None]] | None = None,
+    ) -> tuple[list[NodeId], list[str]]:
+        """0.7.7 W7 (*Take off this sketch*; seat 2 030, D-379): items placed on this board as
+        references taken off this board alone: the data, the case and every other board are
+        untouched (rule 6). Answers the references taken off and the links withdrawn.
+
+        Each id must be a reference placed on this board that the principal may see now, read
+        through the graph as them (rule 3): one that is not, does not exist, or is above them now
+        answers alike (`not_a_placed_reference`, 404), and one refused takes none off. An item drawn
+        on this board is withdrawn, not taken off (`drawn_item`, 409).
+
+        The links drawn on this board touching them (links, "same as" and pictures, live in the
+        registry) go with them, through the withdrawal's own path (`withdraw`: kept, never deleted)
+        and only when `links_go` says so; else `LinksWouldGo`, with how many, and nothing is
+        written. With `links_go`, `links_expected` is how many the person was told: any other number
+        now is `LinksChanged` (a link drawn or withdrawn since), and nothing is written. A link
+        the principal may not see is not counted, named or withdrawn (rule 3): it stays, with its
+        end off the board, as any link whose end is not on a board. Every refusal
+        the withdrawal gives (promoted, verified) is asked first, for each link, before anything is
+        written; `before_write` then names everything (ADR-127 Amendment 23's order)."""
+        wanted = list(dict.fromkeys(node_ids))
+        live = [
+            i for i in await self.items.on_board(board.case_id, board.id) if i.withdrawn_at is None
+        ]
+        drawn_here = {i.element_id for i in live if i.kind == "node"}
+        placed = set(board.node_ids or [])
+        seen = {n.id for n in await self.graph.get_nodes(wanted, principal)} if wanted else set()
+        for node_id in wanted:
+            if node_id not in seen or (node_id not in placed and node_id not in drawn_here):
+                raise DrawingRefused(
+                    "not_a_placed_reference",
+                    "That item is not on this sketch as an item from the dataset, or you may not "
+                    "see it. Nothing was taken off.",
+                    status=404,
+                )
+        if any(node_id in drawn_here for node_id in wanted):
+            raise DrawingRefused(
+                "drawn_item",
+                "That item was drawn on this sketch: use Withdraw to take it off. Nothing was "
+                "taken off.",
+            )
+        gone = set(wanted)
+        touching = [
+            i for i in live if i.kind != "node" and ({i.source, i.target} & gone)
+        ]  # fmt: skip
+        shown = (
+            {e.id for e in await self.graph.get_edges([i.element_id for i in touching], principal)}
+            if touching
+            else set()
+        )
+        going = [i for i in touching if i.element_id in shown]
+        if going and not links_go:
+            raise LinksWouldGo(len(going), len(wanted))
+        if links_go and links_expected != len(going):
+            raise LinksChanged(len(going))
+        for link in going:
+            item, _ = await self._own_item(board.case_id, link.item_id, principal)
+            await self._not_while_verified(board.case_id, item)
+            if item.promoted_at is not None:
+                raise DrawingRefused(
+                    "promoted",
+                    "a link drawn to this item has been promoted into a dataset: revert that "
+                    "promotion before taking the item off",
+                )
+        links = [i.element_id for i in going]
+        # Item 0.28 (INT 119): a link a judgement or a dossier uses is not withdrawn, so a take-off
+        # that would withdraw one is refused whole, here, before its audit or any withdrawal: the
+        # same answer as *Withdraw* gives. Each link's own `withdraw` asks again under the lock; a
+        # judgement saved between the two can then stop the take-off part way, with only links that
+        # were not in use withdrawn, as each withdrawal says.
+        if links:
+            judgements, dossiers = self._lock_stores()
+            async with judgements.withdrawal_guard() as cites_any:
+                held = await dossiers.holds_any(links)
+                if held or await cites_any(links):
+                    raise DrawingRefused("in_use", IN_USE_WORDS)
+        if before_write is not None:
+            await before_write(wanted, links)
+        for link in going:
+            await self.withdraw(board.case_id, link.item_id, principal)
+        await self.views.update_board(board.case_id, board.id, principal.id, remove_node_ids=wanted)
+        return wanted, links
 
     async def attach_evidence(
         self,

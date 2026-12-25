@@ -26,12 +26,12 @@
  */
 import type { ClientRequest } from "node:http";
 
-import { tokenChecked } from "./accessToken.js";
-import { CSRF_REFUSED, tokensMatch } from "./csrf.js";
+import { tokenChecked } from "../areas/shell/server/accessToken.js";
+import { CSRF_REFUSED, tokensMatch } from "../areas/shell/server/csrf.js";
 import { MultipartRefusal, boundaryOf, readMultipart } from "./multipart.js";
 import type { FileSink } from "./multipart.js";
 import { BodyStalled } from "./bodyStall.js";
-import type { SessionRecord } from "./sessionPolicy.js";
+import type { SessionRecord } from "../areas/shell/server/sessionPolicy.js";
 
 /**
  * The raw-body upload routes of the Conduit (`services/api/app.py`): the body is the file's bytes and its name is in the query. This table

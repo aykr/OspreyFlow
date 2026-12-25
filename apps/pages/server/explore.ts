@@ -30,8 +30,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Call, Conduit } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -92,16 +92,18 @@ async function exploreGet(req: Request, res: Response): Promise<void> {
   const unreadable = (status = 502): void => void res.status(status).render("explore", context({ kind: "unreadable", caseHref: caseHref(caseId) }));
 
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return unreadable(503);
-  let conduit: Conduit;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return unreadable(503);
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: explore: the person's access could not be prepared (502)");
     return unreadable();
   }
+  // Signed in and a Conduit set: checked above, with nothing awaited since.
+  if (conduit === undefined) return unreadable(503);
 
   const offsetOf = (block: Block): number => (state.more === block ? state.offset : 0);
   const page = (limit: number, block: Block): { limit: number; offset: number } => ({ limit, offset: offsetOf(block) });

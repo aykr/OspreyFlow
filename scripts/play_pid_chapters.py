@@ -474,7 +474,9 @@ class Chapters:
         s.call(
             "engineer",
             "POST",
-            f"/v1/datasets/{s.settings.dataset_id}/ingest/recipes/{recipe}/schedule/resume",
+            # 016 (ADR-145 Amendment 30 point 4): the Data engineer may also operate
+            # schedules: the way is said.
+            f"/v1/datasets/{s.settings.dataset_id}/ingest/recipes/{recipe}/schedule/resume?via=studio",
         )
         started = s.clock()
         unanswered = 0

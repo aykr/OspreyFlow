@@ -7,6 +7,8 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
+import { rightName } from "@ospreyflow/glass-shared";
+
 import { assertAllCovered, registerCovered } from "../../../../provedActions.js";
 import { OFFERED_INSPECTOR_ACTIONS, OFFERED_LINK_CHANGE_ACTIONS, OFFERED_LINK_EVENTS_ACTIONS, OFFERED_LINK_NOTES_ACTIONS } from "../../../modules/graph/liveInspector.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
@@ -450,6 +452,166 @@ test("IK17 (PV-GRAPH 5): Show on the map under the heading, by Tab and Enter, op
       registerCovered("INSPECTOR_ACTIONS", "show-an-item-on-the-map-from-the-inspector-by-keyboard");
     },
     { snapshots: [DEPOT], inspector: DEPOT_WORLD },
+  );
+});
+
+// 0.7.7 W8 (controls 6 and 7; the owner's drawings of 22 December): the item's panel, with the routes' own refusals said in words.
+const OWNS_WORLD = (extra: Partial<typeof DEPOT_WORLD> = {}): typeof DEPOT_WORLD => ({ ...DEPOT_WORLD, ...extra });
+const said = (page: Page): Locator => page.locator("#inspector-said");
+const addTo = (page: Page, n: number): Locator => part(page, "contacts").getByRole("button", { name: new RegExp(`^Add to the case: Supplier ${n} and the`) });
+async function askOwns(page: Page): Promise<void> {
+  await page.keyboard.press("Control+Shift+ArrowRight");
+  await page.keyboard.press("Control+Shift+ArrowRight");
+  await expect(page.locator("#inspector-heading")).toHaveText("Organisation: Harbour Freight Ltd");
+  await unfold(page, "contacts");
+  await tabTo(page, part(page, "contacts").getByRole("button", { name: "Ask who shares contacts by Owns" }));
+  await page.keyboard.press("Enter");
+  await expect(part(page, "contacts")).toContainText("12 share at least two contacts");
+}
+
+test("IK18 (W8, control 6): IN50, an Editor adds a person who shares contacts, by Tab and Enter; it is said, and the row says In the case", async ({ page }) => {
+  await withLive(
+    assets,
+    async ({ base, inspectorWrites }) => {
+      await live(page, base);
+      await askOwns(page);
+      await expect(part(page, "contacts")).toContainText("Adds the person, the contacts they share and the links between them. If they would not all fit, none is added.");
+      await tabTo(page, addTo(page, 1));
+      await page.keyboard.press("Enter");
+      await expect(said(page)).toHaveText("Added Supplier 1 and the contacts they share: 6 items and 9 links placed. Case history records it.");
+      await expect(part(page, "contacts").getByText("In the case")).toHaveCount(1);
+      await expect(addTo(page, 1)).toHaveCount(0);
+      expect(inspectorWrites.map((w) => [w.method, w.path, w.query])).toEqual([["POST", "/v1/investigations/k-harbour/nodes/sup/shared-contacts/node-contact-0/canvas", { edge_type: "OWNS" }]]);
+      registerCovered("INSPECTOR_ACTIONS", "ask-who-shares-contacts-and-add-a-pair-by-keyboard");
+    },
+    { snapshots: [DEPOT], level: "editor", inspector: OWNS_WORLD({ pairs: [{ "sup|node-contact-0": { nodes: 6, links: 9 } }] }) },
+  );
+});
+
+test("IK19 (W8, control 6): a Viewer sees the list and no Add to the case", async ({ page }) => {
+  await withLive(
+    assets,
+    async ({ base, inspectorWrites }) => {
+      await live(page, base);
+      await askOwns(page);
+      await expect(part(page, "contacts").getByRole("button", { name: /^Add to the case/ })).toHaveCount(0);
+      await expect(part(page, "contacts")).not.toContainText("Adds the person");
+      expect(inspectorWrites).toEqual([]);
+    },
+    { snapshots: [DEPOT], level: "viewer", inspector: OWNS_WORLD() },
+  );
+});
+
+test("IK20 (W8, control 6): each refusal the route gives is said on the page, in its own words, and nothing is claimed added", async ({ page }) => {
+  await withLive(
+    assets,
+    async ({ base }) => {
+      await live(page, base);
+      await askOwns(page);
+      const tries: [number, string][] = [
+        [2, "Supplier 2 shares at least 500 contacts to place at once. Nothing was added."],
+        [3, "This expansion is too large"],
+        [4, "Supplier 4, or the item you chose, is no longer there, or you may not see it. Nothing was added."],
+        [5, "This case reads a combined dataset, which cannot be changed yet. Nothing was written."],
+        [6, "Your sign-in has ended, so nothing was done. Sign in again and try again."],
+        // The page names the part, `work_graph`, by the registry's own name for it (liveInspectorWrite.ts graphNeeded; S1-P split).
+        [7, `This needs the right “${rightName("work_graph")}”, which your account does not hold. Ask an administrator to give it to you.`],
+      ];
+      for (const [n, words] of tries) {
+        await tabTo(page, addTo(page, n));
+        await page.keyboard.press("Enter");
+        await expect(said(page)).toContainText(words === "This expansion is too large" ? "50,000" : words);
+        await expect(addTo(page, n)).toHaveCount(1);
+      }
+    },
+    {
+      snapshots: [DEPOT],
+      level: "editor",
+      inspector: OWNS_WORLD({ pairs: [{ "sup|node-contact-1": "too-many", "sup|node-contact-2": "cap", "sup|node-contact-4": "composite", "sup|node-contact-5": "ended", "sup|node-contact-6": "no-right" }] }),
+    },
+  );
+});
+
+/** An item a model found: Harbour Freight Ltd, third in the store, proposed and not yet confirmed. */
+const INFERRED = { ...DEPOT, nodes: DEPOT.nodes.map((n) => (n.id === "sup" ? { ...n, provenance: { state: "inferred", sources: [], first_seen: "2026-03-03T00:00:00Z", extraction_confidence: 0.7 } } : n)) };
+const UNRESOLVED = { ...DEPOT, nodes: DEPOT.nodes.map((n) => (n.id === "sup" ? { ...n, provenance: { state: "unresolved", sources: [], first_seen: "2026-03-03T00:00:00Z" } } : n)) };
+const confirmButton = (page: Page): Locator => page.locator('#inspector [data-inspector-lead="confirm"]');
+
+test("IK21 (W8, control 7): IN50, an Editor holding the right confirms an item a model found, by Tab and Enter, after being asked", async ({ page }) => {
+  await withLive(
+    assets,
+    async ({ base, inspectorWrites }) => {
+      await live(page, base);
+      await page.keyboard.press("Control+Shift+ArrowRight");
+      await page.keyboard.press("Control+Shift+ArrowRight");
+      await expect(page.locator("#inspector-heading")).toHaveText("Organisation: Harbour Freight Ltd");
+      await expect(confirmButton(page)).toHaveText("Confirm this item");
+      await tabTo(page, confirmButton(page));
+      await page.keyboard.press("Enter");
+      await expect(page.locator("#inspector [data-inspector-confirm]")).toContainText("Confirm that Harbour Freight Ltd is right?");
+      await expect(page.locator("#inspector [data-inspector-confirm]")).toContainText("Any judgement that relied on it is flagged for a second look.");
+      // Escape puts the question away and gives the button back its focus.
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#inspector [data-inspector-confirm]")).toHaveCount(0);
+      await expect(confirmButton(page)).toBeFocused();
+      await page.keyboard.press("Enter");
+      // The question opens with Cancel focused, so a held Enter cannot run through both: a second Enter puts the question away, writes nothing.
+      await expect(page.locator("#inspector [data-inspector-confirm]").getByRole("link", { name: "Cancel" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("#inspector [data-inspector-confirm]")).toHaveCount(0);
+      expect(inspectorWrites).toEqual([]);
+      await expect(confirmButton(page)).toBeFocused();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Shift+Tab");
+      await expect(page.getByRole("button", { name: "Confirm it" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(said(page)).toHaveText("Confirmed Harbour Freight Ltd. Any judgement that relied on it is flagged for a second look.");
+      expect(inspectorWrites.map((w) => [w.method, w.path, w.body])).toEqual([["POST", "/v1/investigations/k-harbour/nodes/sup/confirm", {}]]);
+      registerCovered("INSPECTOR_ACTIONS", "confirm-an-item-a-model-found-by-keyboard");
+    },
+    { snapshots: [INFERRED], level: "editor", rights: ["investigate", "confirm_inferred"], inspector: OWNS_WORLD({ confirmable: [{ sup: "inferred" }] }) },
+  );
+});
+
+// Four worlds, four tests: one test walking all four took 45 s of its 60 s under load and failed once (INT, 23 December).
+const IK22_WORLDS = [
+  ["a person without the right to confirm", "editor", ["investigate"], INFERRED],
+  ["a Viewer", "viewer", ["investigate", "confirm_inferred"], INFERRED],
+  ["an item already confirmed", "editor", ["investigate", "confirm_inferred"], DEPOT],
+  // The route would take an unresolved item (that is the adviser's and the owner's to say); the page offers Confirm on a model's finding only.
+  ["an unresolved item", "editor", ["investigate", "confirm_inferred"], UNRESOLVED],
+] as const;
+for (const [who, level, rights, snapshot] of IK22_WORLDS) {
+  test("IK22 (W8, control 7): no Confirm this item for " + who, async ({ page }) => {
+    await withLive(
+      assets,
+      async ({ base, inspectorWrites }) => {
+        await live(page, base);
+        await page.keyboard.press("Control+Shift+ArrowRight");
+        await page.keyboard.press("Control+Shift+ArrowRight");
+        await expect(page.locator("#inspector-heading")).toHaveText("Organisation: Harbour Freight Ltd");
+        await expect(confirmButton(page)).toHaveCount(0);
+        expect(inspectorWrites).toEqual([]);
+      },
+      { snapshots: [snapshot], level, rights: [...rights], inspector: OWNS_WORLD() },
+    );
+  });
+}
+
+test("IK23 (W8, control 7): the route's refusal, said in words: someone confirmed it first", async ({ page }) => {
+  await withLive(
+    assets,
+    async ({ base }) => {
+      await live(page, base);
+      await page.keyboard.press("Control+Shift+ArrowRight");
+      await page.keyboard.press("Control+Shift+ArrowRight");
+      await tabTo(page, confirmButton(page));
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Enter");
+      await expect(said(page)).toHaveText("This item is already confirmed, so nothing was changed. Someone may have confirmed it since you opened it.");
+    },
+    { snapshots: [INFERRED], level: "editor", rights: ["investigate", "confirm_inferred"], inspector: OWNS_WORLD({ confirmable: [{ sup: "asserted" }] }) },
   );
 });
 

@@ -30,10 +30,10 @@ import type { Response } from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Secret, loadConfig } from "../../server/config.js";
-import { LOGIN_COOKIE_NAME } from "../../server/loginState.js";
-import { createOidcFlow } from "../../server/oidc.js";
-import { COOKIE_NAME } from "../../server/sessionPolicy.js";
-import { LOGIN_KEY_PREFIX, MemorySessionStore, SESSION_KEY_PREFIX } from "../../server/sessionStore.js";
+import { LOGIN_COOKIE_NAME } from "../../areas/shell/server/loginState.js";
+import { createOidcFlow } from "../../areas/shell/server/oidc.js";
+import { COOKIE_NAME } from "../../areas/shell/server/sessionPolicy.js";
+import { LOGIN_KEY_PREFIX, MemorySessionStore, SESSION_KEY_PREFIX } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { build } from "../support/build.js";

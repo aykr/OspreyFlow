@@ -3,8 +3,34 @@
 Two shared libraries for every page of the product, so that if a pattern or a component is not liked it is changed **once**.
 Created in stage 1 on 13 December 2026, on the owner's word; owned by the UX foundations builder (`handoff/uxf/`).
 
-**Version 3.8.2** (21 December 2026; 3.8.1, 3.8.0, 3.7.3, 3.7.2, 3.7.1, 3.7.0, 3.6.0, 3.5.0, 3.4.0, 3.3.0, 3.2.0, 3.1.0, 3.0.0, 2.5.0, 2.4.0, 2.3.0, 2.2.0, 2.1.0, 2.0.0, 1.13.0, 1.12.0, 1.11.0, 1.10.0 and 1.9.0 the same day, 1.8.0 to 1.5.0 on seat 1's branches, 1.4.0, 1.3.0, 1.2.0 and 1.1.0 the same day, 1.0.0 on 18 December, ADR-160 decision 8). Every change to a contract or to what a part does is written in
-`CHANGELOG.md`, under a new version, in the same change.
+**Version 3.8.2** (the whole library's version; 21 December 2026; 3.8.1, 3.8.0, 3.7.3, 3.7.2, 3.7.1, 3.7.0, 3.6.0, 3.5.0, 3.4.0, 3.3.0, 3.2.0, 3.1.0, 3.0.0, 2.5.0, 2.4.0, 2.3.0, 2.2.0, 2.1.0, 2.0.0, 1.13.0, 1.12.0, 1.11.0, 1.10.0 and 1.9.0 the same day, 1.8.0 to 1.5.0 on seat 1's branches, 1.4.0, 1.3.0, 1.2.0 and 1.1.0 the same day, 1.0.0 on 18 December, ADR-160 decision 8). Every change to a contract or to what a part does is written
+under a new version, in the same change: from 0.7.7, in its area's log (`CHANGELOG.<area>.md`, below) and not in `CHANGELOG.md`, which keeps the library's version and its history.
+
+## Released per area
+
+From 0.7.7 (ADR-160 decision 8, amended) each area's part of the library has its own version and its own change log, beside the library's.
+`parts.json` places every component and pattern in one area, or in `shared`: a part that the pages of one area alone use is that area's;
+a part used by pages of several areas, by the frame, or by none yet is `shared`. Nothing moves: the contracts and the packs stay where they are.
+
+**The rule: a change to a part is logged in its area's file, under that area's new version** (major, minor and patch as in
+`CHANGELOG.md`: a part removed, renamed or narrowed; added or widened; a drawing fixed). A part that changes area is a major entry in the
+log it leaves and a minor entry in the one it joins, and its line in `parts.json` changes in the same change. `CHANGELOG.md` keeps
+the whole library's version, the one on the first line of this file, and its history to 3.8.2.
+
+| Area | Log | Parts | Version |
+| --- | --- | --- | --- |
+| `case-workspace` | `CHANGELOG.case-workspace.md` | 7 | 1.0.0 |
+| `load-data` | `CHANGELOG.load-data.md` | 2 | 1.0.0 |
+| `rules-and-alerts` | `CHANGELOG.rules-and-alerts.md` | 0 | 1.0.0 |
+| `reports` | `CHANGELOG.reports.md` | 0 | 1.0.0 |
+| `admin` | `CHANGELOG.admin.md` | 1 | 1.0.0 |
+| `shell` | `CHANGELOG.shell.md` | 1 | 1.0.0 |
+| `shared` | `CHANGELOG.shared.md` | 51 | 1.0.0 |
+
+Each area started at 1.0.0 on 23 December 2026, at library 3.8.2 ("first released per area"; the history before it is in `CHANGELOG.md`).
+`apps/pages/test/kit/library-version.test.ts` holds it: LV4 (every contract file is in `parts.json` once, under a valid area, and no
+entry is stale), LV5 (each part is led in its own area's log and in no other; each log's versions only rise from 1.0.0; this table says
+what the logs and `parts.json` say), LV6 (the rules, shown red on planted faults).
 
 ## The three layers
 

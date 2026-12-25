@@ -25,7 +25,7 @@ import { createApp } from "../../server/app.js";
 import type { AppDeps } from "../../server/app.js";
 import { DEFAULT_PACK, packTemplateFolders } from "../../server/pack.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";

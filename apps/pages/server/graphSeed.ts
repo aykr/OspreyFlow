@@ -15,7 +15,7 @@
  * hit's own name, with a link that opens the case's graph (`/cases/graph?case=…`), whose page draws the node from the working set; with
  * `not_shown` above 0, the same `303` and a message that the hit could not be added, that nothing has changed and that there is nothing
  * to do (REQ-028). The message is kept in the session by the node and the outcome alone, and its words are made when the search is drawn
- * again, from that search's own answer: a node the answer does not name is "This result", and no id is ever drawn. The route's 403 (a Viewer, or no right to investigate), its words for it (a 403); its 404 (another unit's case, no level, none),
+ * again, from that search's own answer: a node the answer does not name is "This result", and no id is ever drawn. The route's 403 (a Viewer, or no graph's part, `work_graph`), its words for it (a 403); its 404 (another unit's case, no level, none),
  * the page of a path nothing serves; the cap (409 `limit_exceeded`), a page in `spec/02`'s words with *Cancel* alone (R146: no smaller view);
  * any other 409, "It could not be added just now. Try again."; a 401, sign in again; anything else, could not be carried out (a 502). A
  * post that is not this form's (another field, an empty or dotted node) is the 404 page and nothing is asked.
@@ -23,8 +23,8 @@
 import { capSentence } from "@ospreyflow/glass-shared";
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { ForwardSettings } from "./config.js";
 import { EXPLORE_WORDS } from "./views/exploreWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
@@ -98,11 +98,13 @@ export async function seedPost(req: Request, res: Response, caseId: string, to?:
     void res.status(status).render("graph-seed", { title: SEED_WORDS.add, page: "graph-seed", words: SEED_WORDS, said: words, back, backText, ...extra });
 
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return said(503, SEED_WORDS.failed);
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return said(503, SEED_WORDS.failed);
   let reply;
   try {
-    const conduit = await conduitFor(settings.forward, auth, settings.log);
+    const conduit = await door.conduit({ log: settings.log });
+    // Signed in and a Conduit set: checked above, with nothing awaited since.
+    if (conduit === undefined) return said(503, SEED_WORDS.failed);
     reply = await conduit({ method: "POST", path: v1("investigations", caseId, "working-set", "add-by-ids"), json: { node_ids: [node], link_ids: [] } });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
@@ -113,8 +115,8 @@ export async function seedPost(req: Request, res: Response, caseId: string, to?:
   if (reply.status === 404) return notFound();
   if (reply.status === 403) {
     const wanting = (reply.json as { detail?: { error?: unknown } } | undefined)?.detail?.error === "right_required";
-    // The route needs the right to investigate (`require_right(Right.INVESTIGATE)`): that, when the refusal's own right cannot be read.
-    return said(403, wanting ? SEED_WORDS.needsRight(rightRequired(reply.json) ?? "investigate") : SEED_WORDS.needsEditor);
+    // The route needs the graph's part (`require_right(Right.WORK_GRAPH)`): that, when the refusal's own right cannot be read.
+    return said(403, wanting ? SEED_WORDS.needsRight(rightRequired(reply.json) ?? "work_graph") : SEED_WORDS.needsEditor);
   }
   if (reply.status === 409) {
     const refused = reply.json as { error?: unknown; cap?: unknown; would_be?: unknown; cap_kind?: unknown } | undefined;
@@ -136,7 +138,9 @@ export async function seedPost(req: Request, res: Response, caseId: string, to?:
     if (typeof links === "string" && answer.not_shown === 0) {
       const limit = LINKS_CHOICES[links];
       try {
-        const conduit = await conduitFor(settings.forward, auth, settings.log);
+        const conduit = await door.conduit({ log: settings.log });
+        // Signed in and a Conduit set when the page began; a session gone since is a failed read of the links, as any other.
+        if (conduit === undefined) throw new ConduitUnreachable();
         const expanded = await conduit({ method: "POST", path: v1("investigations", caseId, "expand"), json: { request: { node_ids: [node], depth: 1 }, ...(limit === null || limit === undefined ? {} : { limit }) } });
         const delta = (expanded.json as { delta?: { edges?: unknown } } | undefined)?.delta;
         if (expanded.status === 200 && Array.isArray(delta?.edges)) linksSaid = delta.edges.length === 0 ? EXPLORE_WORDS.linksNone : EXPLORE_WORDS.linksPut(delta.edges.length);
@@ -149,7 +153,7 @@ export async function seedPost(req: Request, res: Response, caseId: string, to?:
     }
     to.remember(node, answer.not_shown === 0, linksSaid);
   }
-  else req.session.searchSaid = { address: back, node, added: answer.not_shown === 0 };
+  else door.pageState.set("searchSaid", { address: back, node, added: answer.not_shown === 0 });
   res.redirect(303, back);
 }
 

@@ -13,8 +13,9 @@ both by `harness.page_addresses`). What it adds:
   two**: the service reads no `env_file` (it has no use for the stores' passwords);
 * every path of the deployment's own name, at the front proxy (`harness.site`): there is no
   React workspace (the owner's rulings of 1 December 2026, slice D2), so decision 7's route table
-  is the whole site. `/v1` goes through the service's own forwarder (`apps/pages/server/forward.ts`)
-  and the live stream through its own proxy (`stream.ts`), as the workspace's nginx once did;
+  is the whole site. `/v1` goes through the service's own forwarder
+  (`apps/pages/areas/shell/server/forward.ts`) and the live stream through its own proxy
+  (`stream.ts`), as the workspace's nginx once did;
 * `OSPREY_PAGES_TREE`, always `govuk` (one design system), and the rest of the service's
   variables (`service_environment`).
 

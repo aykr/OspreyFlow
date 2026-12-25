@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { closeAll, openPage, recording } from "./page.js";
 import type { Recording } from "./page.js";
 import { checkPage } from "./pageRules.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
@@ -34,7 +35,7 @@ describe("Home's Load data tile counts the types mapped (ruling R18)", () => {
   });
 
   it("HL2: without Edit pipelines there is no count, and neither the pipelines nor the model is read", async () => {
-    const page = await openPage("/", { recording: changed("GET /v1/me/rights", { body: { rights: ["investigate", "add_ingest_files"] } }) });
+    const page = await openPage("/", { recording: changed("GET /v1/me/rights", { body: { rights: [...INVESTIGATE_PARTS, "add_ingest_files"] } }) });
     expect(loadData(page.html)).not.toMatch(/types in the domain model are mapped/);
     expect(page.calls).not.toContain("GET /v1/datasets/d-harbour/ontology");
     expect(page.calls).not.toContain("GET /v1/datasets/harbour-extract/ingest/recipe-registry");

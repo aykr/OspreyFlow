@@ -87,14 +87,6 @@ def email_document_id(event_id: str) -> str:
     return f"email:{event_id}"
 
 
-class ExtractEmailRequest(BaseModel):
-    """`using` (ADR-098): the fast recogniser, the default, or the language model on request.
-    `model` is the caller's choice of language model (ADR-005); left out, the deployment's own."""
-
-    using: Literal["recogniser", "model"] = "recogniser"
-    model: str | None = None
-
-
 def _title_of(subject: object, excerpt: object) -> str:
     """An email's subject; a message has none, so its first words (ADR-094)."""
     if isinstance(subject, str) and subject.strip():

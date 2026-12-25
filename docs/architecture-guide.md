@@ -63,18 +63,17 @@ test that walks every GET route as a person with no role, hold the store's queri
 yet: an independent penetration test is planned, not done; the project's backlog lists known gaps on the
 read side (for example, a pulls figure shown to an administrator who may not see those cases, and the
 search index's own fine-grained access setting, which is not yet set, so the index is reachable below the
-Conduit's filter); the reporting feed's access path has no clearance test of its own.
+Conduit's filter).
 
 **Security management.** What people do in the platform is recorded and can be traced to them. Here,
 *access* means every read and write of case data. The reference reads that carry none, such as the type
 list and map tiles, are outside it, and so is deployment metadata. What holds it: case reads, refusals of
 access to a case and changes are written to an audit table, with who, when and what, and a failed
 write fails the request. The export ledger records who, when, which case, the handling level and whether
-anything was withheld, for report, assessment and feed exports. What does not yet: model calls are
-recorded with the person and the case for some jobs (asking, extraction and document designation), not for
-all, and asking does not record the engine, so one record of every model call, with who asked, for which
-case and to which engine, is coming; sign-in events are not recorded by the platform, and recording them
-is coming; some exports (a dataset release, a rule file, a source file)
+anything was withheld, for report, assessment and feed exports. Every model call is recorded too, with who
+asked, for which case, which engine and model answered and the outcome (names only, never a prompt or an answer), and a call that
+cannot be recorded gets no answer; sign-ins and sign-outs are recorded by the product, with no change to any identity provider's
+configuration. What does not yet: some exports (a dataset release, a rule file, a source file)
 write an audit row but no ledger row, and a platform backup and an object transfer write neither, so a
 ledger row for every export is coming. No test yet checks that each route that changes data writes an audit row. The audit table is append-only in intent, not yet refused by the
 database to another role, and carries no hash chain. Section 6 lists what is not audited, by design.
@@ -91,10 +90,16 @@ its own.
 <!-- document-control:begin -->
 ## Document control
 
-**Version 1.27** · 2026-12-22 · For OspreyFlow v0.7.6 · Issued
+**Version 1.33** · 2026-12-25 · For OspreyFlow v0.7.7 · Issued
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 1.33 | 2026-12-25 | The 0.7.7 release cut: the guide is for OspreyFlow v0.7.7 (it named v0.7.6). |
+| 1.32 | 2026-12-24 | §6.1, *Who may do what* (0.7.7, the adviser's 072): the three things that decide (what a person may see; their level in a case; a right for each action), the rights as small parts, what takes two people and what nobody can give, sign-in, an item in use, and what is known and not yet closed; each from the code, the file named. |
+| 1.31 | 2026-12-24 | §4 and §4.1 (060): the table of places as the pages name them (Held rows are Load data's; Reports is an area whose pages sit under Analyse networks); why the front end is one service with walls and not separately deployed micro-frontends, what the walls give, when a split would be right and what is not built; §8 the register and the route card; §6 loses a release number; the level 1 picture's proxy ports, a role and ArcadeDB's version corrected. |
+| 1.30 | 2026-12-24 | Checked against the integration head (056): §4.1 gains the shell, the areas and their walls (ADR-163: the frame's files, the one door, the import checks RA0 and RA11, the proxy's HSTS on Small and Enterprise); §4 names Load data where it said the Ingest Studio; *Why the service is built this way* and §6 say that every model call and every sign-in is recorded (SE8a, SE8c), which they gave as coming. |
+| 1.29 | 2026-12-22 | The old outside-reporting doors removed (0.7.7 item 8.3; D-372, D-380): the report sync, its reporting database and the dashboards' feed are gone from the text, the interfaces table and the level 0 and level 1 diagrams (edited by hand: they have no generator in the repository); the outside scheduler (`POST /v1/runs`, ADR-141) is drawn as the one account that is not a person; the privacy line no longer names the feed's access path. |
+| 1.28 | 2026-12-22 | "One door in": a Lite deployment's one published port is 443 (HTTPS at `https://ospreyflow.localhost`), not 80 (0.7.7 item 0.13; checked against the Lite render). |
 | 1.27 | 2026-12-22 | The 0.7.6 release cut: the guide is for OspreyFlow v0.7.6 (it named v0.7.5). |
 | 1.26 | 2026-12-20 | A dataset's own case, where it said its home case (D-154): the words only. |
 | 1.25 | 2026-12-16 | The 0.7.5 release cut: the guide is for OspreyFlow v0.7.5 (it named v0.7.0). |
@@ -130,7 +135,7 @@ its own.
 
 ## 1. Level 0: who uses it, and what it touches
 
-![Level 0: the people who use the service, its three tiers joined by four ports, and the identity provider, reporting, data in and the optional outside services beside it](images/architecture/level-0.svg)
+![Level 0: the people who use the service, its three tiers joined by four ports, and the identity provider, an outside scheduler, data in and the optional outside services beside it](images/architecture/level-0.svg)
 
 The service is one deployment for one organisation. The people who use it each hold one or more
 **roles** (the user guide's section 4 and the administration guide's section 9.2 say what each lets
@@ -146,8 +151,9 @@ a person do):
 
 Around the three tiers sit the **identity provider** (Keycloak, which says who someone is; it can
 hand sign-in to the organisation's own provider; on a shared platform, the organisation's Entra ID
-in its place), **reporting** (a feed the Conduit serves, pulled
-into a reporting database; outside reporting through a published API is planned), **data in** (files, a watched
+in its place), an **outside scheduler** (the one account that is not a person: it starts a deployed
+pipeline it owns, `POST /v1/runs`, ADR-141; no outside tool reads the figures since 0.7.7, and a
+reporting API for one is planned), **data in** (files, a watched
 ingest folder and connectors to SQL databases, HTTP APIs and screening lists), and the **outside
 services** a deployment may switch on: a hosted model provider, mail, online map tiles, the
 organisation's sign-in, and the cloud's managed services.
@@ -188,12 +194,12 @@ filter.
 
 ## 3. Level 1: every component
 
-![Level 1: every component by tier with the technology it is built on, the ports between the Conduit and the Vault, identity, reporting, and what each mode runs on](images/architecture/level-1.svg)
+![Level 1: every component by tier with the technology it is built on, the ports between the Conduit and the Vault, identity, the outside scheduler, and what each mode runs on](images/architecture/level-1.svg)
 
-The level 1 diagram names the technology in each component; versions are those the release pins.
+The level 1 diagram names the technology in each component; versions are those the release pins. The Glass tier is drawn as the places a person sees; in the code it is one pages service, a shell (the frame) and five areas behind it (section 4.1).
 Small and Enterprise use the cloud's managed services where the diagram's last row says.
 
-**One door in.** A front proxy (Caddy) is the only published port: 80 on Lite (bound to the
+**One door in.** A front proxy (Caddy) is the only published port: 443 on Lite (bound to the
 machine itself), 80 and 443 with HTTPS on Enterprise and on Small in the cloud, and 443 alone on Small on your own server
 (80 too only with `redirect_http`, as a redirect). Behind it, at the deployment's
 address, are the Glass and sign-in at `id.`.
@@ -216,18 +222,19 @@ is built on the platform), and the second extraction engine, Laurium, has an ima
 
 ## 4. The four places
 
-The Glass holds four **places**. A person sees only the places their roles open; a place hidden from
+The Glass holds four **places**, named as the pages name them. A person sees only the places their roles open; a place hidden from
 them is one whose every route also refuses them, so hiding is never the control.
 
 | Place | For | Holds |
 | --- | --- | --- |
-| **Analyse networks** | Investigate a case: search, expand, map, read its figures and its boards | Case · Boards |
-| **Load data** | Bring data in: sources, pipelines, the domain model and held rows | Domain model · Data sources · Data mappings (the Dataset map and the Pipeline editor) · Lists · Runs and schedules · Data submissions · Provenance reports |
-| **Rules and alerts** | Work the alerts that rules and watches raise, and see what raises them | Alerts · What raises alerts · Held rows · Changes |
+| **Analyse networks** | Investigate a case: search, expand, map, read its figures and its boards | Case · Boards · the case's **Reports** pages: Reports, Figures, Trends, Published and Data feeds |
+| **Load data** | Bring data in: sources, pipelines, the domain model and held rows | Domain model · Data sources · Data mappings (the Dataset map and the Pipeline editor) · Lists · Runs and schedules (with *Held rows*, a dataset's, released or rejected under its run) · Data submissions · Provenance reports |
+| **Rules and alerts** | Work the alerts that rules and watches raise, and write what raises them | Alerts (open and closed) · Alert rules (one kind of item, several items, hotlists, screening lists, all alert rules) · a way to the case's Reports pages |
 | **Admin** | Run the deployment: people, roles, teams, datasets, models, maps and operations | Sections, each shown only to the holder of its right |
 
-A switcher in the top bar lists the places (keys G, I, R and A); under the GOV.UK theme the switch sits
-inside the GOV.UK header. Releases between environments are made in the Ingest Studio, and rules are
+Reports is an **area** of the code (its own folder, with its own owner, see 4.1) and its pages sit under Analyse networks, because a report
+belongs to a case. A switcher in the top bar lists the places (keys G, I, R and A); under the GOV.UK theme the switch sits
+inside the GOV.UK header. Releases between environments are made in Load data, and rules are
 written in the rule editor under Rules and alerts.
 
 ### 4.1 The Glass as server-rendered pages, and its canvases
@@ -238,6 +245,44 @@ are complete without a script; a script, where there is one, adds to a page that
 TypeScript in `packages/glass-shared`, which imports no React and no drawing library. A theme (`packages/themes/<name>`; the GOV.UK
 theme is the one in use) holds a tree's markup, its stylesheet and its words, and a theme's own colours live only in its folder.
 Pages are neutral about the domain packs: a view never names a domain pack's classes.
+
+**The shell, the areas and their walls** (ADR-163, accepted 23 December 2026). The pages service is one frame with areas behind it.
+The **shell** (`apps/pages/areas/shell/server/`) is the frame: sign-in and the session (`oidc`, `identity`, `sessionStore`,
+`sessionPolicy`, `sessionEvents`, `loginState`, `accessToken`, `csrf`, `providerSessions`), the security headers (`headers`), the
+forwarder and stream to the Conduit (`forward`, `stream`, `v1`), the page-state store over the session's own keys (`pageState`),
+the session's stores (`expressStore`, `valkey`) and the help index; its **door** (`door.ts`) is the one entry an area reaches the
+frame by. Each place's code is an **area** in its own folder beside it (`case-workspace`, `load-data`, `rules-and-alerts`, `reports`,
+`admin`); a file there belongs to its area with no line in `areas.json`. The walls are checked in the build, not left to habit: an
+import from one area into another, or into the shell, fails unless it is listed with its reason in `reachAcrossAllowed.json`
+(`reachAcross.mjs`, the test RA0), and no entry there may name a file inside `shell/server/` other than the door (RA11). The frame's
+files moved without a change to what they answer, and the stored shape of the session did not change: nobody was signed out. The
+front proxy sends `Strict-Transport-Security` (`max-age=31536000`, no `includeSubDomains`, no `preload`) on Small and Enterprise
+over HTTPS, in place of the identity provider's own; on Lite it sends none and takes the identity provider's off (ADR-163 step 4;
+`harness/site.py`). The pages service sends none.
+
+**Why one service with walls, and not separately deployed front ends.** The front end is one service with walls inside it. It is not a
+set of micro-frontends, each built and deployed by itself. The reasons come from the front-end path the owner agreed on 15 December
+2026 (ADR-160, ADR-163). A page must work as HTML first, so the areas are joined on the server by address, never put together in the
+browser, which is how most micro-frontend set-ups work. Access control does not move: the Conduit checks every request whichever area
+asked. Every image apart is one more thing to build, scan, sign and patch. And the problem the walls solve is who owns what, which a
+folder, an owner and a check solve without a second deployment.
+
+What the walls already give:
+
+- **One owner for each area.** The case workspace, Load data, Rules and alerts, Reports and Admin each have a folder and an owner, and the
+  shell (the frame, with sign-in, the session and the headers) has its own. Nobody changes a page they do not own.
+- **One door.** An area reaches the frame only through the door (`door.ts`); the build fails on an import across an area, or into the
+  shell, that is not listed with its reason (RA0, RA11).
+- **A library versioned for each area.** Each area's parts of the shared library have their own version and their own change log
+  (`CHANGELOG.<area>.md`, from 1.0.0), and parts that several areas use are `shared`. A test holds each part to one area and one log.
+- **Each area's help topics are its own data**, read by the shell's help index, which imports no area's code.
+
+**When it would be right to split an area into its own deployment.** Only when a team or a release schedule gains from it: one area needs
+to be released on a different rhythm from the rest, or run by a team that should not be able to change the others. Admin or Load data,
+the least connected, would go first. What is ready for that: the walls, the one door, the library versions for each area, and the
+session kept in the frame, so that an area that ran apart would only be handed who is signed in. **What is deliberately not built:** an
+image of its own for any area; a way for the shell to fetch an area's page from another service; and a session split by area (the
+stored shape of the session is unchanged). Nothing here promises any of it in a release.
 
 **Canvases.** A canvas is a drawn surface a person works on: the live graph, the case map, the dataset map and the pipeline
 canvas in Load data. ADR-155 sets one density for them all, and one control. The control is built once and every canvas uses it:
@@ -315,7 +360,7 @@ person confirms it. No confidence threshold promotes it on anyone's behalf.
   count.
 - **Nothing is cut silently.** A result over the working set's limit is refused with a typed
   `limit_exceeded` and two choices (filter first, or run it as a batch job, whose result is kept with
-  the job), never truncated. There are no saved views in 0.7.5 (R146).
+  the job), never truncated. There are no saved views (R146).
 - **Reads and writes of case data are audited**, with who, when and what. Case reads, refusals of access
   to a case and changes are recorded; an expansion that crosses a handling boundary needs a
   justification, which is recorded with it. A failed audit write fails the request. Here *access* means
@@ -327,9 +372,54 @@ person confirms it. No confidence threshold promotes it on anyone's behalf.
   connectors, packs and transforms, the tile proxy), some reads on a case (link types, promotable
   items, link history and the case brief) and the export ledger's own listing. Refusals other than
   refusals of case access, connector reads and Studio recipes are not audited either.
-- **Coming:** one record of every model call, with who asked, for which case and to which engine, and a
-  record of sign-in events. Until then the audit holds model calls for some jobs only (the passage
-  *Why the service is built this way*, above, says which), and sign-in events are not recorded by the platform.
+- **Every model call is recorded**, with who asked, for which case, the engine and model that answered and the outcome
+  (answered, refused, errored or interrupted), in one `model_call` row per call; names only, never a prompt, an answer, a key
+  or an engine's address. A call whose row cannot be written gets no answer. **Sign-ins are recorded by the product**: a
+  `sign_in` and a `sign_out` the pages service reports, and a `sign_in_seen` the first time the Conduit sees a session; never the
+  token or any claim's value. Refused sign-in attempts stay in the identity provider's own log.
+
+### 6.1 Who may do what
+
+- **Three things decide, and each must agree.** What a person may *see* comes from their units, their clearance and their
+  handling codes, in the store's own query (above). What they may *do* in a case comes from their level in it, Viewer, Editor
+  or Author: `work_cases` makes a person an Editor of every case of their unit and `read_cases` a Viewer, and being made a
+  case's Author can raise that, never widen what they see; no level, another unit's case and no such case all answer as a
+  missing case (`services/api/investigations.py`). And each action needs its **right**, declared on the route and checked
+  before the route runs (`require_right`, `services/api/app.py`); a test holds every route to the right the table gives it,
+  and refuses a route with none unless its reason is written down (`tests/services/api/test_route_rights.py`).
+- **Rights are small parts.** A case's work is nine rights (`work_graph`, `search_records`, `work_boards`, `work_dossiers`,
+  `write_case_reports`, `read_documents`, `work_brief`, `watch_in_case`, `work_matches`), which replaced 0.7.6's
+  `investigate`; administration is seven (`manage_markings`, `manage_datasets`, `manage_cases`, `manage_connections`,
+  `manage_appearance`, `manage_private_rules`, `manage_system`), and `administer_system` is kept as all seven together
+  (`packages/schemas/rights.py`). A role is a bundle of rights, and a person may also be given one right alone. Each right
+  is described by what it lets a route do, read, create, change or remove; that description is not itself checked:
+  read-only work is held by the case level (a Viewer changes nothing of the case: what a Viewer may save is their own, their
+  layout, a view they made, their own watch's schedule) and by the right each route asks. What a page offers
+  follows the person's rights, and every route still checks for itself.
+- **What takes two people.** A shared rule goes live only when someone other than its writers deploys it, and a rule for
+  the whole deployment, or stopping one, waits as a pending version for a second administrator
+  (`services/api/typology_rules.py`). A high-severity alert someone else may see is closed only when another triager
+  approves (`services/api/alert_queue.py`). Submitted data is checked by a second person and merged by a third
+  (`services/api/submissions.py`). A new version of the installation's connection-strength influencers waits for another
+  holder of its right (`services/api/strength_influencers.py`). **Nobody can give themselves, or anyone,** a right they do
+  not hold, a clearance above their own or a handling code they cannot receive, and nobody can disable or remove their own
+  account (`services/api/app.py`, `services/api/custom_roles.py`).
+- **Sign-in.** A person's token is checked in one place, `get_principal` (`services/api/app.py`, with
+  `packages/principal_auth`): its signature, audience, issuer and required claims. The claims it checked travel with the
+  person, and the token is not read again; a service account's token has its own check (`services/api/service_identity.py`).
+  The pages service keeps the token in its server-side session store and never sends it to the browser. Its session
+  cookie is `HttpOnly`, `Secure` and `SameSite=Lax`; every form carries an anti-forgery field (`_csrf`), checked in constant
+  time; and its pages carry a content security policy with nonces, `frame-ancestors 'none'`, `Referrer-Policy: same-origin`
+  and no caching (`apps/pages/areas/shell/server/`). The front proxy sets HSTS on Small and Enterprise served over HTTPS
+  (`harness/site.py`).
+- **An item in use.** An item a judgement or a dossier uses cannot be withdrawn from a board: it is locked, checked under
+  the same lock a judgement's save takes, whatever the person withdrawing it can read (`services/api/boards.py`,
+  `services/api/assessments.py`). An item whose load is taken back is marked, not locked: a dossier entry that cited it says
+  only "An item that was here has been withdrawn.", with nothing of the item (`services/api/dossier_service.py`).
+- **Known, and not yet closed.** Giving the `osprey-admin` role still asks the giver's role's name, not a right: the one
+  role-name check left (`services/api/app.py`). A right's read, create, change and remove are described, not checked (above).
+  Refused sign-in attempts are kept in the identity provider's own log, not the product's audit. Lite carries no HSTS. An
+  independent accessibility audit, a penetration test and a data protection impact assessment are planned and not yet done.
 
 ## 7. Where the data lives during analysis
 
@@ -353,7 +443,7 @@ is built* gives the same table with each interface's transport.
 | **The front door** | Browser → Caddy → the Glass, the Conduit (`/v1`), sign-in at `id.` | Every request | The only published port |
 | **Sign-in and token** | The Glass → identity provider → the Conduit | Credentials, typed only at the identity provider; then who the person is, their clearance, unit, handling codes and roles | Every token's signature checked on every call |
 | **Rights** | The Conduit → the Glass (`GET /v1/me/rights`) | What this person may do; the places and menus follow it | Each route checks its own right |
-| **The API** | The Glass → the Conduit (`/v1/…`) | Searches, working sets, edits, loads, figures, exports | Access control inside each store query; `limit_exceeded`, never a silent cut |
+| **The API** | The Glass → the Conduit (`/v1/…`) | Searches, working sets, edits, loads, figures, exports; every route has an entry in the **register** (its right and its reason; Admin › API register shows it), and a new route is first written down on a **route card** (who needs it, on which page, which right) | Access control inside each store query; `limit_exceeded`, never a silent cut |
 | **Live updates** | The Conduit → the Glass | Changes to the open case; progress | A one-time ticket, the person's own |
 | **Administration** | Admin → the Conduit (`/v1/admin/…`) → the identity provider | People, roles, teams, datasets, models, maps, operations, audit | Each section's own right |
 | **GraphPort** | The Conduit → ArcadeDB | Typed traversals; writes; a load's revert | The reader's clearance, handling codes and case dataset inside the traversal |
@@ -362,7 +452,7 @@ is built* gives the same table with each interface's transport.
 | **ModelPort** | The Conduit → LiteLLM → the local models, or a provider you configure | Text, images and audio; what returns is *inferred* | Each dataset's egress and the handling codes that may be sent |
 | **Media store** | The Conduit and the ingest container → the object store | Content files, staging, site images, the tile cache | Private storage; files reach the Glass only through the Conduit |
 | **Ingest** | The Ingest Studio, the ingest folder and connectors → the Conduit → the ingest container | Files and rows, loaded under a deployed pipeline | The pipeline rights; a run is made as the person who set it |
-| **Reporting feed** | report-sync → the Conduit (`/v1/reports/feed`) → PostgreSQL `osprey_reports` | Figures only, counted as that dashboard's account | The dashboard's own credentials; every pull in the export ledger |
+| **The run API** | An outside scheduler → the Conduit (`POST /v1/runs`, `GET /v1/runs/{run_id}`) | A start of a deployed pipeline it owns, and that run's status | Its own client credentials, never a person's (ADR-141); the run acts as the pipeline's owner |
 | **Updates** | `ospreyflow update` → the repository's releases | The release list, its lock and its images | The release's signature, checked before anything changes |
 
 ## 9. Open source, and the licence traps

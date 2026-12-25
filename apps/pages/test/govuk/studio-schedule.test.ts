@@ -323,4 +323,14 @@ describe("A deployed pipeline's schedule on the GOV.UK tree (Scenario PB)", () =
     }
     expect(scheduleCalls(w)).toEqual([]);
   });
+
+  it("PB-016 (ADR-145 Amendment 30 point 4): a person who also operates schedules, as a Data engineer does, sends via=studio on each schedule act, and each is done", async () => {
+    const w = await make({ rights: [...RIGHTS, "operate_schedules"] });
+    expect((await send(w, "r-sched", "pause")).status).toBe(303);
+    expect((await send(w, "r-sched", "resume")).status).toBe(303);
+    expect((await send(w, "r2", "schedule", { drawn: "weekdays", kind: "weekdays", time: "06:30", zone: "Europe/London", watch: "" })).status).toBe(303);
+    const acts = w.conduit.calls.filter((c) => /\/schedule(\/pause|\/resume)?$/.test(c.path));
+    expect(acts.length).toBe(3);
+    expect(acts.map((c) => c.query.get("via"))).toEqual(["studio", "studio", "studio"]);
+  });
 });

@@ -11,6 +11,7 @@
  * Rules 5 and 6 are in the words: a group is shown as one at query time and nothing is merged in storage; a model's match stays inferred
  * until a person confirms it, and no word here says a match is confirmed.
  */
+import { rightName } from "@ospreyflow/glass-shared";
 
 export type Stop = "strict" | "balanced" | "broad";
 
@@ -33,7 +34,8 @@ export const MATCH_WORDS = {
   change: "Change match strictness",
   editorNeeded: "You need the Editor level on this case to change match strictness.",
   levelUnread: "Your level on this case could not be read just now, so no change is offered. Reload the page to try again.",
-  noRight: "You need the right to investigate to see match strictness.",
+  // S1-P: the strictness routes ask the matches' part (`GET|PUT …/resolution/threshold`, `work_matches`).
+  noRight: `You need the right “${rightName("work_matches")}” to see match strictness.`,
   unreadable: "Match strictness could not be read just now. Try again in a few minutes.",
   failed: "Match strictness could not be changed just now. Nothing was changed. Try again in a few minutes.",
   choose: "Choose Strict, Balanced or Broad.",

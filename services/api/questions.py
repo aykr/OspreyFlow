@@ -591,7 +591,8 @@ class ScopeRequest(BaseModel):
     #: inside it, are in the brief ("narrow the timeline window" is one of the limit's options).
     window: Interval | None = None
     #: ADR-135 decision 4: the engine the analyst chose (`local` or an enabled provider's name,
-    #: from `GET /v1/models/engines`); none is the role's default. The route still decides.
+    #: from `GET /v1/investigations/{id}/models/engines`); none is the role's default. The route
+    #: still decides.
     engine: str | None = Field(default=None, min_length=1, max_length=64)
     #: The case view asked in (*Ask the model about these*, ADR-144 decision 4): the model reads its
     #: Documents alone, and the conversation is kept with it.

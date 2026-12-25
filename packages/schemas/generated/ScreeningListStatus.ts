@@ -21,6 +21,8 @@ export type Weekday = number | null;
 export type ScheduleWords = string | null;
 export type ScheduleOwner = string | null;
 export type NextRefresh = string | null;
+export type Id = string;
+export type Kind = "screens_customers";
 
 /**
  * One list as the Lists screen shows it: its version, entries, last update and the failure of
@@ -45,6 +47,8 @@ export interface ScreeningListStatus {
   schedule_words?: ScheduleWords;
   schedule_owner?: ScheduleOwner;
   next_refresh?: NextRefresh;
+  id?: Id;
+  kind?: Kind;
   [k: string]: unknown;
 }
 /**

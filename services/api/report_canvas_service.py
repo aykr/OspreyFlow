@@ -155,6 +155,10 @@ class ReportSummary(BaseModel):
     last_by: str
     last_by_name: str | None = None
     last_at: datetime
+    #: W5 (0.7.7; the owner's word of 22 December 2026): the report was made by an import of its
+    #: definition from a file, the report's own mark, kept through every later change; false for a
+    #: report made any other way, and for every report made before 0.7.7.
+    brought_in: bool = False
 
 
 class PublishedReport(BaseModel):
@@ -174,7 +178,7 @@ Names = Callable[[Iterable[str]], Awaitable[dict[str, str]]]
 
 #: The rights a report's definition is exported or imported with: a change to a report's (0.7.6 item
 #: 8.2b), `record_assessment` and `investigate`, the route's own, asked again here (rule 3).
-DEFINITION_RIGHTS = (Right.RECORD_ASSESSMENT, Right.INVESTIGATE)
+DEFINITION_RIGHTS = (Right.RECORD_ASSESSMENT, Right.WRITE_CASE_REPORTS)
 
 
 class DefinitionRightRequired(ReportRefusal):
@@ -571,6 +575,7 @@ class ReportCanvasService:
                 last_by=r.made_by,
                 last_by_name=names.get(r.made_by),
                 last_at=r.made_at,
+                brought_in=r.brought_in,
             )  # fmt: skip
             for r in rows
         ]
@@ -809,13 +814,14 @@ class ReportCanvasService:
     ) -> ReportDefinitionPlan:
         """The file as a new report of this case, a draft at version 1 made by the importer, each
         block a new id. Never published, never a change to a report already here: Publish stays a
-        person's audited step."""
+        person's audited step. The one write that marks a report brought in (W5); the dry run and
+        the preview write nothing, so mark nothing."""
         _may_define(principal)
         content = read_definition(text)
         blocks = [b.model_copy(update={"id": f"b-{self._new_id()}"}) for b in content.blocks]
         held = await self.store.create(
             case_id, self._new_id(), principal.id, self._now(),
-            content.model_copy(update={"blocks": blocks}),
+            content.model_copy(update={"blocks": blocks}), brought_in=True,
         )  # fmt: skip
         if written is not None:
             await written(held)

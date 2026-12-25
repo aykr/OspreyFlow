@@ -10,12 +10,12 @@
  */
 import type { Request } from "express";
 
-import { tokenChecked } from "./accessToken.js";
+import { tokenChecked } from "../areas/shell/server/accessToken.js";
 import { BodyStalled, untilStalled } from "./bodyStall.js";
-import { CSRF_REFUSED, tokensMatch } from "./csrf.js";
+import { CSRF_REFUSED, tokensMatch } from "../areas/shell/server/csrf.js";
 import { MultipartRefusal, boundaryOf, readMultipart } from "./multipart.js";
 import type { FileSink } from "./multipart.js";
-import type { SessionRecord } from "./sessionPolicy.js";
+import type { SessionRecord } from "../areas/shell/server/sessionPolicy.js";
 
 export class UploadRefusal extends Error {
   constructor(

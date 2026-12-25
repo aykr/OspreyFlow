@@ -65,15 +65,36 @@ class _Asserted(BaseModel):
         return self
 
 
+class NewEntityType(BaseModel):
+    """ET-P (0.7.7; D-259): a new entity type named on a sketch, with the kind of thing it is (its
+    POLE class) and why it is needed: the case's proposal, made through `LinkTypeService`, kept as
+    submitted data, which the node is drawn under at once. The service refuses its name, its class
+    and its reason in words."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=48)
+    pole_class: str = Field(min_length=1, max_length=20)
+    reason: str = Field(max_length=2000)
+
+
 class DrawnItemInput(_Asserted):
     """*Add to board*: a node of a type of the case's model (C14), with its key properties if the
-    analyst knows them (each checked against the type), placed where it was dropped."""
+    analyst knows them (each checked against the type), placed where it was dropped. With
+    `new_type` (ET-P), its type is that new entity type."""
 
     type: str = Field(min_length=1)
     properties: dict[str, Any] = Field(default_factory=dict)
     icon: str | None = None
     x: float = 0.0
     y: float = 0.0
+    new_type: NewEntityType | None = None
+
+    @model_validator(mode="after")
+    def _type_is_the_new_type(self) -> DrawnItemInput:
+        if self.new_type is not None and self.type != self.new_type.name:
+            raise ValueError("an item naming a new type takes that type")
+        return self
 
 
 class NewLinkType(BaseModel):
@@ -195,6 +216,9 @@ class BoardOpened(BaseModel):
     #: and the grading scheme.
     node_types: list[str] = Field(default_factory=list)
     link_types: list[str] = Field(default_factory=list)
+    #: ET-P (0.7.7): the entity types among `node_types` that are this case's own proposals, not yet
+    #: live in its dataset's model, each with its POLE class: the panel says it is new.
+    proposed_node_types: dict[str, str] = Field(default_factory=dict)
     markings: list[str] = Field(default_factory=list)
     #: The case's ceiling to a reader cleared for it; to anyone else the highest marking within
     #: both it and their clearance, never the case's own name (rule 3; GG4j).
@@ -288,6 +312,44 @@ class BoardPlaced(BaseModel):
     """What *Add to the board* placed: the items newly on the board (none when all already were)."""
 
     added: list[NodeId]
+
+
+#: The most references one *Take off this sketch* names: what one expand places at most
+#: (`services.api.boards.EXPAND_LIMIT`, held equal by `test_boards.py`), so *Take these off again*
+#: is always one request.
+TAKE_OFF_LIMIT = 50
+
+
+class BoardTakeOff(BaseModel):
+    """*Take off this sketch* (0.7.7 W7; seat 2 030, D-379): items placed on the person's own board
+    as references, taken off that board alone. The data, the case and every other board are
+    untouched (rule 6). `links_go`: the links drawn to them on this board go too (withdrawn, never
+    deleted); without it, a board holding such a link refuses (409 `links_would_go`), so a page
+    gone stale never takes a link unasked. `links_expected`: how many links the person was told
+    would go, required with `links_go`; a different number now refuses (409 `links_changed`), so
+    no link the person was not told of is ever withdrawn. Without `links_go` it may only be 0."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    node_ids: list[NodeId] = Field(min_length=1, max_length=TAKE_OFF_LIMIT)
+    links_go: bool = False
+    links_expected: int | None = Field(default=None, ge=0, le=10_000)
+
+    @model_validator(mode="after")
+    def _told_how_many(self) -> BoardTakeOff:
+        if self.links_go and self.links_expected is None:
+            raise ValueError("links_go needs links_expected: how many links the person was told go")
+        if not self.links_go and self.links_expected not in (None, 0):
+            raise ValueError("links_expected above 0 needs links_go")
+        return self
+
+
+class BoardTakenOff(BaseModel):
+    """What *Take off this sketch* did: the references taken off, and how many links drawn to them
+    on this board were withdrawn with them (each named in the audit alone)."""
+
+    taken_off: list[NodeId]
+    links_withdrawn: int = Field(ge=0)
 
 
 #: The longest path a direct link from an analysis rests on, in items (six steps): what the Analyse
@@ -419,6 +481,8 @@ ALL_MODELS: tuple[type[BaseModel], ...] = (
     MatchDecision,
     BoardReference,
     BoardPlaced,
+    BoardTakeOff,
+    BoardTakenOff,
     AnalysisPath,
     AnalysisLinkInput,
     EvidenceAttached,

@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { noSessionEvents } from "../support/noSessionEvents.js";
@@ -22,6 +22,7 @@ import { isManualPath, manualFixture } from "./manualResolutionConduit.js";
 import type { ManualWrite } from "./manualResolutionConduit.js";
 import { savedViewConduit } from "./savedViewConduit.js";
 import type { Item, SavedViewConduit } from "./savedViewConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const UNIT = "unit-suppliers";
 const CASE = "c-suppliers";
@@ -53,7 +54,7 @@ afterEach(async () => {
   while (stops.length > 0) await stops.pop()?.();
 });
 
-async function worldOf(who: { level: "viewer" | "editor"; rights: string[] } = { level: "editor", rights: ["investigate", "resolve_entities"] }): Promise<World> {
+async function worldOf(who: { level: "viewer" | "editor"; rights: string[] } = { level: "editor", rights: [...INVESTIGATE_PARTS, "resolve_entities"] }): Promise<World> {
   const token = bearer();
   const conduit = await savedViewConduit({
     readers: [{ token, id: READER, unit: UNIT, cases: [CASE], clearance: "OFFICIAL" }],
@@ -147,12 +148,13 @@ describe("a saved view's Not the same, scripts off (GG2h3; Link as the same move
     expect(res.text).toContain(`action="${RESOLVE}"`);
   });
 
+  // M1 (0.7.7; D-376): the one POST is the kept route's, `matches/not-the-same`, for any two items on the view.
   it("GV43: a split sent: one POST of exactly the pair and the trimmed reason, as the person; 303 to the view, which says it once", async () => {
     const w = await worldOf();
     const split = await post(w, form("split", `${ID}dana`, `${ID}north`, "  Different firms (synthetic) "));
     expect(split.status).toBe(303);
     expect(split.headers["location"]).toBe(PATH);
-    expect(w.manual.map((c) => [c.route, c.body, c.status])).toEqual([["split", { node_a: `${ID}dana`, node_b: `${ID}north`, reason: "Different firms (synthetic)" }, 200]]);
+    expect(w.manual.map((c) => [c.route, c.body, c.status])).toEqual([["not-the-same", { node_a: `${ID}dana`, node_b: `${ID}north`, reason: "Different firms (synthetic)" }, 201]]);
     expect(mainText((await page(w)).text)).toContain("Marked Dana Whitlock and Northgate Supplies as not the same.");
     expect(mainText((await page(w)).text)).not.toContain("Marked Dana Whitlock");
   });
@@ -192,8 +194,8 @@ describe("a saved view's Not the same, scripts off (GG2h3; Link as the same move
   });
 
   for (const [who, level, rights, words] of [
-    ["a Viewer holding resolve_entities", "viewer", ["investigate", "resolve_entities"], "You need the right to resolve entities, at the Editor level, to do this."],
-    ["an Editor without resolve_entities", "editor", ["investigate"], "You need the right to resolve entities, at the Editor level, to do this."],
+    ["a Viewer holding resolve_entities", "viewer", [...INVESTIGATE_PARTS, "resolve_entities"], "You need the right to resolve entities, at the Editor level, to do this."],
+    ["an Editor without resolve_entities", "editor", [...INVESTIGATE_PARTS], "You need the right to resolve entities, at the Editor level, to do this."],
   ] as const) {
     it("GV46: no form is offered, and a form posted by hand is the route's 403, said in words: " + who, async () => {
       const w = await worldOf({ level, rights: [...rights] });
@@ -232,15 +234,15 @@ describe("a saved view's Not the same, scripts off (GG2h3; Link as the same move
     const link = `/v1/investigations/${CASE}/resolution/split`;
     const confirm = `/v1/investigations/${CASE}/resolution/link`;
     const pair = { node_a: "a", node_b: "b", reason: "r" };
-    const editor = calls({ level: "editor", rights: ["investigate", "resolve_entities"], hidden: ["s"] });
+    const editor = calls({ level: "editor", rights: [...INVESTIGATE_PARTS, "resolve_entities"], hidden: ["s"] });
     expect((await ask(editor, link, pair, null))[0]).toBe(401);
-    expect(await ask(calls({ level: "editor", rights: ["investigate"] }), link, pair)).toEqual([403, { detail: { error: "right_required", right: "resolve_entities" } }]);
+    expect(await ask(calls({ level: "editor", rights: [...INVESTIGATE_PARTS] }), link, pair)).toEqual([403, { detail: { error: "right_required", right: "resolve_entities" } }]);
     expect(await ask(calls({ level: "viewer", rights: ["resolve_entities"] }), link, pair)).toEqual([403, { detail: "editor needed" }]);
     expect(await ask(calls({ rights: ["resolve_entities"] }), link, pair)).toEqual([404, { error: "investigation_not_found" }]);
     expect(await ask(editor, `/v1/investigations/c-other/resolution/split`, pair)).toEqual([404, { error: "investigation_not_found" }]);
     // C-2309: a joined pair is confirmed; a pair with no link, and one whose end the reader may not see, answer alike.
     expect((await ask(editor, confirm, pair))[0]).toBe(200);
-    const noLink = await ask(calls({ level: "editor", rights: ["investigate", "resolve_entities"] }), confirm, { ...pair, node_a: "b", node_b: "s" });
+    const noLink = await ask(calls({ level: "editor", rights: [...INVESTIGATE_PARTS, "resolve_entities"] }), confirm, { ...pair, node_a: "b", node_b: "s" });
     const hiddenLink = await ask(editor, confirm, { ...pair, node_b: "s" });
     expect(noLink[0]).toBe(422);
     expect(hiddenLink).toEqual(noLink);

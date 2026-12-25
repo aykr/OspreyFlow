@@ -77,44 +77,6 @@ export async function listDatasets(apiBaseUrl: string, bearerToken: string): Pro
   return (await response.json()) as Dataset[];
 }
 
-/** The datasets a case reads, in order. */
-export async function caseDatasets(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-): Promise<Dataset[]> {
-  const response = await fetch(
-    `${apiBaseUrl}/v1/investigations/${encodeURIComponent(investigationId)}/datasets`,
-    { headers: { Authorization: `Bearer ${bearerToken}` } },
-  );
-  if (!response.ok) throw new Error(`Could not load what this case reads (${response.status}).`);
-  return (await response.json()) as Dataset[];
-}
-
-/** Changes what a case reads: its Author's. Exactly one dataset, a source or a composite (ADR-099
- * Amendment 12); the Conduit refuses two, none, and any dataset not of the Author's unit, with one
- * answer. */
-export async function setCaseDatasets(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-  datasetIds: string[],
-): Promise<Dataset[]> {
-  if (datasetIds.length !== 1) throw new Error("A case reads exactly one dataset.");
-  const response = await fetch(
-    `${apiBaseUrl}/v1/investigations/${encodeURIComponent(investigationId)}/datasets`,
-    {
-      method: "PUT",
-      headers: { Authorization: `Bearer ${bearerToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ dataset_ids: datasetIds }),
-    },
-  );
-  if (response.status === 403) throw new Error("Only the case's Author can change what it reads.");
-  if (response.status === 422) throw new Error("That dataset is not one this case can read.");
-  if (response.status === 409) throw new Error(await refusalWords(response, "This case's dataset cannot be changed"));
-  if (!response.ok) throw new Error(`Could not change what this case reads (${response.status}).`);
-  return (await response.json()) as Dataset[];
-}
 
 /** What a case is called on screen. A case made before names existed has none; it is shown as
  * untitled with when it was made, never as an empty button. */
@@ -153,103 +115,7 @@ export function orderCases(cases: readonly CaseListing[]): CaseListing[] {
   });
 }
 
-/** Whether this account can open case `id`: false only when the Conduit refuses it (403/404), so a
- * case left in the tab by another account is dropped and the picker shows (9 October 2026). A
- * failing or unreachable server keeps the case: it is not a refusal. */
-export async function caseIsOpenable(apiBaseUrl: string, bearerToken: string, id: string): Promise<boolean> {
-  try {
-    const response = await fetch(`${apiBaseUrl}/v1/investigations/${encodeURIComponent(id)}`, {
-      headers: { Authorization: `Bearer ${bearerToken}` },
-    });
-    return response.status !== 403 && response.status !== 404;
-  } catch {
-    return true;
-  }
-}
 
-export async function listCases(apiBaseUrl: string, bearerToken: string): Promise<CaseListing[]> {
-  const response = await fetch(`${apiBaseUrl}/v1/investigations`, {
-    headers: { Authorization: `Bearer ${bearerToken}` },
-  });
-  if (!response.ok) {
-    throw new Error(`Could not load your cases (${response.status}).`);
-  }
-  return (await response.json()) as CaseListing[];
-}
-
-export async function createCase(
-  apiBaseUrl: string,
-  bearerToken: string,
-  name: string,
-  data: CaseData,
-  domains: readonly DomainPack[] = [],
-): Promise<{ id: string; name: string; domains?: DomainPack[] }> {
-  const trimmed = name.trim();
-  if (!trimmed) {
-    throw new Error("A case needs a name.");
-  }
-  const reads =
-    "datasetId" in data
-      ? { dataset_ids: [data.datasetId] }
-      : { new_dataset_name: data.newDatasetName.trim() || trimmed };
-  const response = await fetch(`${apiBaseUrl}/v1/investigations`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${bearerToken}`, "Content-Type": "application/json" },
-    // ADR-126: the packs shown, `[]` when none is ticked, so the case counts as chosen (POLE).
-    body: JSON.stringify({ name: trimmed, ...reads, domains: sortedDomains(domains) }),
-  });
-  if (response.status === 422) {
-    throw new Error(
-      "datasetId" in data
-        ? "That dataset is not one this case can read."
-        : "Your unit already has a dataset of that name; choose another name.",
-    );
-  }
-  if (!response.ok) {
-    throw new Error(`Could not create the case (${response.status}).`);
-  }
-  return (await response.json()) as { id: string; name: string; domains?: DomainPack[] };
-}
-
-/** A refusal in the Conduit's own words (L3.H1: a dataset's home case is kept, `home_case_kept`),
- * after `lead`: "This case cannot be removed: this is the case for its dataset, …". */
-async function refusalWords(response: Response, lead: string): Promise<string> {
-  try {
-    const body = (await response.json()) as { detail?: { message?: string } };
-    const said = body.detail?.message;
-    if (typeof said === "string" && said) return `${lead}: ${said}.`;
-  } catch {
-    /* no words sent: the lead alone */
-  }
-  return `${lead}.`;
-}
-
-/** A soft remove: the case leaves every list and answers "not found", and nothing is deleted from
- * the database or the graph (ADR-052 Amendment 7). An Author may; so may an administrator of the
- * case's own unit. The Conduit decides; this only asks. It does not touch the tab: the Glass's
- * `removeCase` (`investigation/caseNavigation.ts`) forgets the case in the tab after this succeeds. */
-export async function removeCaseOnServer(
-  apiBaseUrl: string,
-  bearerToken: string,
-  id: string,
-): Promise<void> {
-  const response = await fetch(`${apiBaseUrl}/v1/investigations/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${bearerToken}` },
-  });
-  if (response.status === 403) {
-    throw new Error("You do not have permission to remove this case.");
-  }
-  if (response.status === 404) {
-    throw new Error("That case was not found. It may already have been removed.");
-  }
-  if (response.status === 409) {
-    throw new Error(await refusalWords(response, "This case cannot be removed"));
-  }
-  if (!response.ok) {
-    throw new Error(`The case could not be removed (${response.status}).`);
-  }
-}
 
 /** The URL the Glass already reads on load (`initialInvestigationId`). */
 export function caseUrl(id: string, view?: "ingest" | "questions", caseView?: string): string {
@@ -282,15 +148,4 @@ export function datasetLabel(id: string, name: string, all: readonly { id: strin
   return clash ? `${name} \u00b7 ${id.length <= 12 ? id : `\u2026${id.slice(-5)}`}` : name;
 }
 
-/** Renames a case (its Author only: the Conduit decides). */
-export async function renameCase(apiBaseUrl: string, bearerToken: string, id: string, name: string): Promise<void> {
-  const response = await fetch(`${apiBaseUrl}/v1/investigations/${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    headers: { Authorization: `Bearer ${bearerToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ name: name.trim() }),
-  });
-  if (response.status === 403) throw new Error("Only the case's Author can rename it.");
-  if (response.status === 404) throw new Error("That case was not found. It may have been removed.");
-  if (response.status === 422) throw new Error("A case needs a name.");
-  if (!response.ok) throw new Error(`The case could not be renamed (${response.status}).`);
-}
+

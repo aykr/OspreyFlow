@@ -321,6 +321,16 @@ export type TestedDays = number | null;
 export type WouldRaise = number | null;
 export type ProposedByName = string | null;
 export type DecidedByName = string | null;
+export type MayDeploy = boolean | null;
+export type DeployRefusal =
+  | (
+      | "rule_writer_cannot_deploy"
+      | "rule_untested"
+      | "rule_owner_cannot_read_pattern"
+      | "private_rule_cannot_be_shared"
+      | "rule_change_refused"
+    )
+  | null;
 
 /**
  * One change to one rule, kept whole (decision 7: "rules keep their versions, and each change
@@ -347,6 +357,8 @@ export interface RuleVersion {
   would_raise?: WouldRaise;
   proposed_by_name?: ProposedByName;
   decided_by_name?: DecidedByName;
+  may_deploy?: MayDeploy;
+  deploy_refusal?: DeployRefusal;
   [k: string]: unknown;
 }
 export interface StructuringParams {

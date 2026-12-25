@@ -103,13 +103,13 @@ import type { Request, Response } from "express";
 
 import { screenMarking } from "@ospreyflow/glass-shared";
 
-import { SessionEnded } from "./accessToken.js";
 import { ask, notFound, plain, refused } from "./cases.js";
-import { ConduitDeadline, ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitDeadline, ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
-import { ACTION_WORDS, ASK_DEADLINE_MS, ASK_FORM_WORDS, ASK_WORDS, MARKER_CODE, MARKER_WORDS, REVIEW_WORDS, RIGHT_WORDS, actionFields, answerNamed, answersOf, askBody, askFields, askView, conduitWords, entryOf, markerNamed, needsRightWords, notShownOf, offers, QUESTION_FIELD, questionProblems, reviewFields, reviseFields, rightRequired, willReadLines } from "./views/askWords.js";
+import { ACTION_WORDS, ASK_DEADLINE_MS, ASK_FORM_WORDS, ASK_WORDS, MARKER_CODE, MARKER_WORDS, REVIEW_WORDS, RIGHT_WORDS, actionFields, answerNamed, answersOf, askBody, askFields, askView, conduitWords, entryOf, markerNamed, needsRightWords, notShownOf, offers, QUESTION_FIELD, questionProblems, reviewFields, reviseFields, rightRequired, willReadLines, WRONG_WORDS, wrongFields } from "./views/askWords.js";
 import type { ActionKind, Answer, AskView, Chosen, Entry, Problem, RefusedFor } from "./views/askWords.js";
 import { MAX_NOTE, REVISE_WORDS, modelRadios, reviseBase, reviseItems, reviseSections } from "./views/askRevise.js";
 import type { ReviseView } from "./views/askRevise.js";
@@ -304,6 +304,7 @@ function render(res: Response, at: At, status: number, heading: string, view: As
     reviseWords: REVISE_WORDS,
     sendWords: SEND_WORDS,
     citeWords: CITE_WORDS,
+    wrongWords: WRONG_WORDS,
     view,
     ...extra,
   });
@@ -317,6 +318,7 @@ const checkFailed = (res: Response, at: At): void => render(res, at, 502, ASK_FO
 const deadlineReached = (res: Response, at: At): void => render(res, at, 504, ASK_FORM_WORDS.deadlineTitle, { kind: "deadline" });
 const cannotReview = (res: Response, at: At): void => render(res, at, 403, REVIEW_WORDS.cannot, { kind: "cannot-review" });
 const notReviewed = (res: Response, at: At): void => render(res, at, 502, REVIEW_WORDS.notMadeTitle, { kind: "not-reviewed" });
+const notMarked = (res: Response, at: At): void => render(res, at, 502, WRONG_WORDS.notMarkedTitle, { kind: "not-marked" });
 // Slice GA1e: what an answer's two writes say when they are not done.
 const liveHref = (caseId: string): string => `/cases/graph?case=${encodeURIComponent(caseId)}`;
 const notAdded = (res: Response, at: At): void => render(res, at, 502, ACTION_WORDS.notAddedTitle, { kind: "not-added", toGraph: liveHref(at.caseId) } as { kind: string });
@@ -336,13 +338,13 @@ const rightOf = (reply: Reply): string | undefined => (reply.status === 403 ? ri
 /** The Conduit, asked as the person; `undefined` when the page has already answered that it cannot ask it. */
 async function conduitAs(req: Request, fail: () => void): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     fail();
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: ask: the person's access could not be prepared (502)");
@@ -401,11 +403,11 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, at: At, o
         ? { kind: "form", typed: over.typed ?? "", problems, beside: problems.length > 0 && problems[0]?.href !== undefined ? problems[0].text : undefined, will: over.will }
         : { kind: "none", needs: offered?.askNeeds ?? [] };
   // What a review did, said once: taken from the session as the page is drawn (slice GA1c), on the page it was made on alone.
-  const done = req.session.askReviewed;
+  const done = requestContext(req).pageState.get("askReviewed");
   let banner: string | undefined;
   if (req.method === "GET" && done !== undefined && done.caseId === caseId) {
     banner = REVIEW_WORDS[done.done];
-    delete req.session.askReviewed;
+    requestContext(req).pageState.clear("askReviewed");
   }
   const summary = over.alert !== undefined ? [{ text: over.alert }] : problems;
   // FC1 (C-0154, Q1 (a)) and R146: *Show all on graph* alone under an answer; no answer is saved as a view.
@@ -422,7 +424,10 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, at: At, o
     const of = answers[found.at - 1];
     shownAt = of?.conversation_id ?? of?.id;
   }
-  const panel = panelOf(at, answers, conversations, shownAt, actions?.show === true, over, engines === undefined ? undefined : engines.engines, offered?.revise === true && offer.kind === "form", offered?.send === true);
+  // 0.7.7 W3: *Wrong?* on the reader's own answers, where the route would take it, posted with the page's anti-forgery token.
+  const csrf = res.locals["csrfToken"] as string | undefined;
+  const wrong = offered?.wrong === true && csrf !== undefined ? { csrf } : undefined;
+  const panel = panelOf(at, answers, conversations, shownAt, actions?.show === true, over, engines === undefined ? undefined : engines.engines, offered?.revise === true && offer.kind === "form", offered?.send === true, wrong);
   // 0.7.6 P1b: a revise form asked for where it is not offered (another's answer, no right, an answer not in this conversation) is the page of
   // a path nothing serves, as a marker is.
   if (at.revise !== undefined && panel.revise === undefined) return notFound(res);
@@ -476,11 +481,11 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, at: At, o
     unselect(panel);
   }
   // What a send did (0.7.6 item 3.10), said once: taken from the session as the page is drawn, on its case alone.
-  const sentDone = req.session.askSent;
+  const sentDone = requestContext(req).pageState.get("askSent");
   let sent: Extra["sent"];
   if (req.method === "GET" && sentDone !== undefined && sentDone.caseId === caseId) {
     sent = { says: sentDone.says, href: sentDone.href };
-    delete req.session.askSent;
+    requestContext(req).pageState.clear("askSent");
   }
   const failed = sentSummary.length > 0;
   render(res, at, failed ? 422 : (over.status ?? 200), PANEL_WORDS.heading, view, { offer, review: offered?.review === true, summary: failed ? sentSummary : summary, banner, panel, ...(actions ? { actions } : {}), ...(marker ? { marker, formAction: conversationHref(at.caseId, shownAt ?? "") } : {}), ...(choosing ? { choosing } : {}), ...(sent ? { sent } : {}), ...(selecting ? { selecting } : {}), ...(dialogs && dialogs.length > 0 ? { dialogs } : {}) });
@@ -625,7 +630,7 @@ async function dossiersOffered(res: Response, conduit: Conduit, at: At): Promise
 /** The page's view from the one read (0.7.6 P1): the start page, or the conversation `shownAt` with its turns, each as `askAnswer` draws it
  * and with what the page itself draws under it (its proposals, *Show all on graph*, what an older answer still says). Nothing is left out:
  * every answer sent is a turn of the conversation it names. */
-function panelOf(at: At, answers: Answer[], conversations: Conversation[], shownAt: string | undefined, show: boolean, over: Over, engines: unknown, mayRevise: boolean, mayChoose: boolean): PanelView {
+function panelOf(at: At, answers: Answer[], conversations: Conversation[], shownAt: string | undefined, show: boolean, over: Over, engines: unknown, mayRevise: boolean, mayChoose: boolean, wrong?: { csrf: string }): PanelView {
   const { caseId } = at;
   const current = shownAt !== undefined && conversations.some((c) => c.id === shownAt) ? shownAt : undefined;
   const yours: PanelView["yours"] = [];
@@ -646,6 +651,12 @@ function panelOf(at: At, answers: Answer[], conversations: Conversation[], shown
     // scripts on, its send page with them off.
     const cites = mayChoose && answer.author !== null;
     if (cites) Object.assign((turn.panel["versions"] as Record<string, unknown>[])[0]?.["actions"] as Record<string, unknown>, { cite: citeHref(caseId, turn.conversation, answer.id, "answer"), citeDialog: `cite-${i + 1}` });
+    // 0.7.7 W3 (the chat concept's 3.3 rule 4): *Wrong?* on each of the reader's own answers, or *Marked as wrong* with its *Undo*; a POST
+    // to the conversation's own address with the answer's own id. Never on another's answer: the route would refuse it as none (N1).
+    if (wrong !== undefined && answer.author !== null) {
+      const marking = { action: conversationHref(caseId, turn.conversation), csrf: wrong.csrf, hidden: [{ name: "answer_id", value: answer.id }], marked: answer.marked_wrong };
+      Object.assign((turn.panel["versions"] as Record<string, unknown>[])[0]?.["actions"] as Record<string, unknown>, { wrong: marking });
+    }
     // The limit line (item 3.8): from the newest of the reader's own turns that kept its AS-14 count; otherwise none is drawn.
     if (turn.limit !== undefined) limit = turn.limit;
     if (turn.conversation !== current) return;
@@ -718,7 +729,7 @@ async function reviewPost(req: Request, res: Response, at: At, fields: { action:
   const reply = await ask(conduit, { method: "POST", path: v1("investigations", at.caseId, "questions", "candidates", fields.candidate, fields.action) });
   if (reply === undefined) return notReviewed(res, at);
   if (reply.status === 200) {
-    req.session.askReviewed = { caseId: at.caseId, done: fields.action === "accept" ? "accepted" : "rejected" };
+    requestContext(req).pageState.set("askReviewed", { caseId: at.caseId, done: fields.action === "accept" ? "accepted" : "rejected" });
     // 0.7.6 P1: back to the answer in its conversation's page.
     return void res.redirect(303, `${fields.conversation === undefined ? askHref(at) : conversationHref(at.caseId, fields.conversation)}#answer-${fields.answer}`);
   }
@@ -772,12 +783,12 @@ async function actionPost(req: Request, res: Response, at: At, fields: { action:
       // 0.7.6 item 3b.1: brought in beside the graph, back to the graph with Ask open; what was put is said, and nothing of what was not
       // (an item the reader cannot see is neither named nor counted there: rule 7).
       if (chosen && fields.back === "graph") {
-        req.session.answerShown = { caseId, says: MARKER_WORDS.put(chosen.link, put) };
+        requestContext(req).pageState.set("answerShown", { caseId, says: MARKER_WORDS.put(chosen.link, put) });
         return void res.redirect(303, `${liveHref(caseId)}&ask=open`);
       }
       // REQ-025: a marker's message names the marker and what it stands for, then how many items were put on the graph.
       const said = chosen ? MARKER_WORDS.put(chosen.link, put) : ACTION_WORDS.put(put);
-      req.session.answerShown = { caseId, says: notShown === 0 ? said : `${said} ${ACTION_WORDS.notShown(notShown)}` };
+      requestContext(req).pageState.set("answerShown", { caseId, says: notShown === 0 ? said : `${said} ${ACTION_WORDS.notShown(notShown)}` });
       // A marker's items are not the answer's: the live graph's module selects an answer's items by `answer=`, so a marker's lands with
       // none named, and its message says what changed.
       return void res.redirect(303, chosen ? liveHref(caseId) : `${liveHref(caseId)}&answer=${encodeURIComponent(fields.answerId)}`);
@@ -885,6 +896,9 @@ async function askPost(req: Request, res: Response): Promise<void> {
   if (citing !== undefined) return (citing.dossier === "new" || plain(citing.dossier)) && at.conversation !== undefined && at.choose === undefined && at.select === undefined && at.cite === undefined ? citePost(req, res, at, citing) : notFound(res);
   const reviewing = reviewFields(req.body);
   if (reviewing !== undefined) return plain(reviewing.candidate) && (reviewing.conversation === undefined || plain(reviewing.conversation)) ? reviewPost(req, res, at, reviewing) : notFound(res);
+  // 0.7.7 W3: *Wrong?* or its *Undo*, from a conversation's page alone (the form posts to its address, with nothing else open).
+  const marking = wrongFields(req.body);
+  if (marking !== undefined) return plain(marking.answerId) && at.conversation !== undefined && at.choose === undefined && at.select === undefined && at.cite === undefined && at.revise === undefined ? wrongPost(req, res, at, marking) : notFound(res);
   // An answer's actions (slice GA1e).
   const acting = actionFields(req.body);
   if (acting !== undefined) return plain(acting.answerId) ? actionPost(req, res, at, acting) : notFound(res);
@@ -982,6 +996,44 @@ async function revisePost(req: Request, res: Response, at: At, fields: { answerI
   if (!(await saidRefusal(res, reply, at, again, ""))) notAsked(res, at);
 }
 
+/**
+ * *Wrong?* and its *Undo* (0.7.7 W3; 3.13, the chat concept's 3.3 rule 4): the conversation read again as the person, the answer found in it by
+ * its own id among the reader's own (another's, another conversation's, or none is the page of a path nothing serves, and nothing is sent);
+ * then one `POST .../questions/{id}/wrong` with `wrong` alone. Done, the conversation again at the answer, which says *Marked as wrong* and
+ * offers *Undo* (or *Wrong?* again). The route refuses as it does: the right, named; the case or the question not there, one 404.
+ */
+async function wrongPost(req: Request, res: Response, at: At, fields: { answerId: string; wrong: boolean }): Promise<void> {
+  const conduit = await conduitAs(req, () => notMarked(res, at));
+  if (conduit === undefined) return;
+  const { caseId } = at;
+  const read = await ask(conduit, { path: v1("investigations", caseId, "questions") });
+  if (read === undefined) return unreadable(res, at);
+  if (read.status === 401) return ended(res, at);
+  const readRight = rightOf(read);
+  if (readRight !== undefined) return needsRight(res, at, "read", readRight);
+  if (refused(read)) return notFound(res);
+  const answers = read.status === 200 ? answersOf(read.json) : undefined;
+  if (answers === undefined) return unreadable(res, at);
+  const place = placeOfOwn(answers, fields.answerId, at.conversation);
+  const answer = answers[place];
+  if (answer === undefined) return notFound(res);
+  // The turn the answer is drawn in (`panelOf`: a revision is a version of its first), to return to it.
+  const root = answer.revision_of ?? answer.id;
+  let turn = 0;
+  answers.forEach((a, i) => {
+    if (turn === 0 && (a.conversation_id ?? a.id) === at.conversation && (a.revision_of ?? a.id) === root) turn = i + 1;
+  });
+  const reply = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "questions", answer.id, "wrong"), json: { wrong: fields.wrong } });
+  if (reply === undefined || reply.status >= 500) return notMarked(res, at);
+  if (reply.status === 200) return void res.redirect(303, `${conversationHref(caseId, at.conversation as string)}#answer-${turn}`);
+  if (reply.status === 401) return ended(res, at);
+  const right = rightOf(reply);
+  if (right !== undefined) return needsRight(res, at, "wrong", right);
+  // The case, or the question, not there for this reader (the route's one 404 for each): the page of a path nothing serves.
+  if (reply.status === 404) return notFound(res);
+  return notMarked(res, at);
+}
+
 /** A dossier write the route did not do, said as the page says each: `true` when said, `false` for a fault with no words (the caller's). */
 async function saidWriteRefusal(req: Request, res: Response, conduit: Conduit, at: At, reply: Reply): Promise<boolean> {
   if (reply.status === 401) ended(res, at);
@@ -1057,7 +1109,7 @@ async function sendPost(req: Request, res: Response, at: At, fields: { answerId:
     }
     added += 1;
   }
-  req.session.askSent = { caseId, says: SEND_WORDS.sent(target.hypothesis, added), href: dossierHref(caseId, target.id) };
+  requestContext(req).pageState.set("askSent", { caseId, says: SEND_WORDS.sent(target.hypothesis, added), href: dossierHref(caseId, target.id) });
   res.redirect(303, `${conversationHref(caseId, conversation)}#answer-${place + 1}`);
 }
 
@@ -1111,7 +1163,7 @@ async function citePost(req: Request, res: Response, at: At, fields: { answerIds
       return;
     }
   }
-  req.session.askSent = { caseId, says: CITE_WORDS.sent(target.hypothesis, citedSaid(chosen.length, fields.what)), href: dossierHref(caseId, target.id) };
+  requestContext(req).pageState.set("askSent", { caseId, says: CITE_WORDS.sent(target.hypothesis, citedSaid(chosen.length, fields.what)), href: dossierHref(caseId, target.id) });
   res.redirect(303, `${conversationHref(caseId, conversation)}#answer-${(chosen[0] as number) + 1}`);
 }
 

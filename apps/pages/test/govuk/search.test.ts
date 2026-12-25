@@ -41,8 +41,9 @@ import { createApp } from "../../server/app.js";
 import { dossierPage } from "../../server/dossier.js";
 import { PAGES } from "../../server/pageList.js";
 import type * as Stub from "../../server/types/glassShared.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { CENSUS, PAGE_SIZE, REQUIRED, SEARCH_WORDS, readResponse } from "../../server/views/searchWords.js";
+import { EVERYTHING_WORDS } from "../../server/views/everythingWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
@@ -352,7 +353,8 @@ const ROWS_OF_FIVE: Row[] = [
   { head: LABELS_OF_FIVE[1] as string, cells: ["Every word of the name", "Quay ledger, A dataset not named here", "OFFICIAL", "No", "Documents"] },
   { head: LABELS_OF_FIVE[2] as string, cells: ["Mentions the phrase", "Gate camera log", "OFFICIAL", "No", "Documents"] },
   { head: LABELS_OF_FIVE[3] as string, cells: ["Every word of the name", "Quay ledger", "OFFICIAL", "No", "Documents"] },
-  { head: LABELS_OF_FIVE[4] as string, cells: ["Sounds like 'kestrel'", "Quay ledger, Gate camera log", "OFFICIAL", "No", "Documents"] },
+  // 045: a row that stands for two records says so, in the words the search across every case uses.
+  { head: LABELS_OF_FIVE[4] as string, cells: ["Sounds like 'kestrel' · 2 records, probably the same person", "Quay ledger, Gate camera log", "OFFICIAL", "No", "Documents"] },
 ];
 const COLUMNS = ["Name", "Why it matched", "Source", "Marking", "On the graph", "Action"];
 /** The types of the five, in the route's order: one heading each (0.7.5 group 8). */
@@ -797,6 +799,18 @@ const AMERICAN = /\b(?:color|colors|organization|organizations|center|centers|au
 // ------------------------------------------------------------------------------------------------ the cases
 
 describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
+  it("SP1b (045): a row that stands for several records says how many, as the search across every case says it; a row of one record says nothing of it", async () => {
+    const w = await world();
+    const res = await getAs(w, pageOf("c-harbour", { q: "kestrel" }));
+    const rows = tableOf(res.text)?.rows ?? [];
+    const said = rows.filter((r) => (r.cells[0] ?? "").includes("probably the same person"));
+    expect(said.map((r) => r.head)).toEqual(["Ashdown, Robin"]);
+    expect(said[0]?.cells[0]).toBe(`Sounds like 'kestrel' · ${SEARCH_WORDS.grouped(2)}`);
+    // One wording for both searches (045: "use words the page already has").
+    expect(SEARCH_WORDS.grouped(3)).toBe(EVERYTHING_WORDS.grouped(3));
+    expect(SEARCH_WORDS.grouped(3)).toBe("3 records, probably the same person");
+  });
+
   it("SP1: five results are a table in the route's order, each named from its node, with type, match, passage, date and datasets by name, the words kept", async () => {
     const w = await world();
     const res = await getAs(w, pageOf("c-harbour", { q: "kestrel" }));
@@ -1015,7 +1029,7 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
     for (const id of ["c-harbour", "c-elsewhere", "c-no-such-case"]) {
       const res = await getAs(unrighted, pageOf(id, { q: "kestrel" }));
       expect(res.status, id).toBe(403);
-      expect(mainText(res.text), id).toContain("Searching a case needs the right to investigate, which your account does not hold. Ask an administrator to give you the right to investigate.");
+      expect(mainText(res.text), id).toContain("Searching a case needs the right to search records, which your account does not hold. Ask an administrator to give you the right to search records.");
       said.add(mainText(res.text).replaceAll(id, "CASE"));
     }
     expect(said.size).toBe(1);
@@ -1462,7 +1476,8 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
       expect(await ask(route, post(undefined, {}))).toEqual({ status: 401, body: { detail: "Not authenticated" } });
       expect(await ask(route, post("someone-else", {}))).toEqual({ status: 401, body: { detail: UNKNOWN_BEARER } });
       // The right before the case, and both before the body.
-      expect(await ask("/v1/investigations/c-no-such-case/search", post(w.reader.token, { query: "" }))).toEqual({ status: 403, body: rightRefusal("investigate") });
+      // S1 (0.7.7): the search asks `investigate`'s part for searching, `search_records`.
+      expect(await ask("/v1/investigations/c-no-such-case/search", post(w.reader.token, { query: "" }))).toEqual({ status: 403, body: rightRefusal("search_records") });
       const w2 = await world();
       const ask2 = async (id: string, body: unknown): Promise<{ status: number; detail: unknown }> => {
         const res = await fetch(`${w2.conduit.url}/v1/investigations/${id}/search`, post(w2.reader.token, body));
@@ -1506,12 +1521,14 @@ describe("Search's two tabs and results under a heading for each type (0.7.5 gro
     expect(groupsOf([row("Person", "a"), row("Vehicle", "b"), row("Person", "c")]).map((g) => g.type)).toEqual(["Person", "Vehicle", "Person"]);
   });
 
-  it("SG2: two tabs, In this case (current) and Everything you can open (v9), which is the cases page's search of names for the same words", async () => {
+  it("SG2: two tabs, In this case (current) and Everything you can open (v9), which is the everything search for the same words", async () => {
+    // Changed by W15 (hand-off 024, 23 December 2026): the second tab was the cases page's search of case names (`/cases?q=kestrel`,
+    // R93); it is now this page's `everything` scope over `POST /v1/search` (`search-everything.test.ts`), the case kept for the way back.
     const w = await world();
     const res = await getAs(w, pageOf("c-harbour", { q: "kestrel" }));
     const nav = /<nav[^>]*data-search-tabs[^>]*>([\s\S]*?)<\/nav>/.exec(res.text)?.[1] ?? "";
     expect(nav).toContain('<strong aria-current="page">In this case</strong>');
-    expect(nav).toContain('<a href="/cases?q=kestrel">Everything you can open</a>');
+    expect(nav).toContain('<a href="/cases/search?scope=everything&amp;q=kestrel&amp;case=c-harbour">Everything you can open</a>');
   });
 
   it("SG3: the grouping is red where it should be: a type run that is joined, split or reordered is found (rule 15)", async () => {

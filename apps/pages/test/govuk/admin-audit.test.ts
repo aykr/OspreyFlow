@@ -22,7 +22,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ADMIN_AUDIT_WORDS } from "../../server/views/adminAuditWords.js";
 import { testClock } from "../support/clock.js";
 import { FRAME_READS } from "../support/frameRead.js";
@@ -30,7 +30,7 @@ import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { rightRefusalProblems } from "../batch5/support/refusal.js";
-import { MANAGE_MODELS, READ_AUDIT, READ_RULE_AUDIT, STREAM_NOTE, auditConduit, streamEntries } from "./adminAuditConduit.js";
+import { ADMINISTER_SYSTEM, MANAGE_MODELS, READ_AUDIT, READ_RULE_AUDIT, STREAM_NOTE, WRONG_BY_MODEL, auditConduit, streamEntries } from "./adminAuditConduit.js";
 import type { AuditConduit, Canned, Reader } from "./adminAuditConduit.js";
 import type * as Real from "@ospreyflow/glass-shared";
 import type * as Stub from "../../server/types/glassShared.js";
@@ -58,9 +58,9 @@ interface World {
   cookie: string;
 }
 
-async function world(options: { reader?: Omit<Reader, "token">; answer?: Canned; stream?: Record<string, unknown>[] } = {}): Promise<World> {
+async function world(options: { reader?: Omit<Reader, "token">; answer?: Canned; stream?: Record<string, unknown>[]; wrong?: Canned; watch?: Canned } = {}): Promise<World> {
   const token = bearer();
-  const conduit = await auditConduit({ readers: [{ token, ...(options.reader ?? { rights: [READ_AUDIT] }) }], ...(options.answer ? { answer: options.answer } : {}), ...(options.stream ? { stream: options.stream } : {}) });
+  const conduit = await auditConduit({ ...(options.wrong ? { wrong: options.wrong } : {}), ...(options.watch ? { watch: options.watch } : {}), readers: [{ token, ...(options.reader ?? { rights: [READ_AUDIT] }) }], ...(options.answer ? { answer: options.answer } : {}), ...(options.stream ? { stream: options.stream } : {}) });
   conduits.push(conduit);
   const app = createApp({
     store: new MemorySessionStore({ clock: testClock() }),
@@ -226,5 +226,133 @@ describe("Admin › Audit (the govuk tree)", () => {
     expect(mainOf(res.text)).toMatch(/<button type="submit"[^>]*>/);
     expect(mainOf(res.text)).not.toMatch(/method="post"/);
     expect(mainOf(res.text)).toContain('<input type="hidden" name="section" value="audit">');
+  });
+});
+
+describe("Admin › Audit: the two Ask AI parts (0.7.7 W13 and W10)", () => {
+  const text = (html: string): string => textOf(mainOf(html)).replace(/\s+/g, " ");
+
+  it("AA1: the four combinations of the two rights: a part and its link are in the page only for a holder of its right, and nothing says one is left out", async () => {
+    const cases: [string[], boolean, boolean][] = [
+      [[READ_AUDIT], false, false],
+      [[READ_AUDIT, MANAGE_MODELS], true, false],
+      [[READ_AUDIT, ADMINISTER_SYSTEM], false, true],
+      [[READ_AUDIT, MANAGE_MODELS, ADMINISTER_SYSTEM], true, true],
+    ];
+    for (const [rights, wrong, watch] of cases) {
+      const w = await world({ reader: { rights } });
+      const res = await getAs(w, SECTION);
+      expect(res.status).toBe(200);
+      const said = text(res.text);
+      expect(said.includes(ADMIN_AUDIT_WORDS.wrongHeading)).toBe(wrong);
+      expect(said.includes(ADMIN_AUDIT_WORDS.watchHeading)).toBe(watch);
+      expect(mainOf(res.text).includes('href="#audit-wrong"')).toBe(wrong);
+      expect(mainOf(res.text).includes('href="#audit-watch"')).toBe(watch);
+      expect(said.includes(ADMIN_AUDIT_WORDS.modelsLink)).toBe(wrong);
+      expect(said).not.toMatch(/left out|hidden|do not hold|without the right/i);
+      expect(w.conduit.calls.filter((c) => c.startsWith("GET /v1/admin/models/wrong"))).toHaveLength(wrong ? 1 : 0);
+      expect(w.conduit.calls.filter((c) => c.startsWith("GET /v1/admin/system/ask-watch"))).toHaveLength(watch ? 1 : 0);
+      expect(rowsOf(res.text).length).toBe(50);
+    }
+  });
+
+  it("AA2: answers marked wrong are counts by model, 30 days, and nothing else", async () => {
+    const w = await world({ reader: { rights: [READ_AUDIT, MANAGE_MODELS] } });
+    const res = await getAs(w, SECTION);
+    const rows = [...mainOf(res.text).matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/g)].map((t) => t[1] as string);
+    expect(rows).toHaveLength(2);
+    const wrongRows = [...(rows[1] as string).matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((r) => [...(r[1] as string).matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => textOf(c[1] as string)));
+    expect(wrongRows.slice(1)).toEqual([["Synthetic local model", "212", "9"], ["Synthetic subscribed model", "38", "2"]]);
+    expect(text(res.text)).toContain(ADMIN_AUDIT_WORDS.wrongSaid);
+  });
+
+  it("AA3 (the answer's body): a wrong-answers answer that carried a question, an answer or a person would still reach no page", async () => {
+    const leaky = { ...WRONG_BY_MODEL, models: WRONG_BY_MODEL.models.map((m) => ({ ...m, question: "SECRET QUESTION", answer: "SECRET ANSWER", asker: "Ada Synthetic secret" })), asked_by: ["Ada Synthetic secret"] };
+    const w = await world({ reader: { rights: [READ_AUDIT, MANAGE_MODELS] }, wrong: { status: 200, body: leaky } });
+    const res = await getAs(w, SECTION);
+    expect(res.text).not.toContain("SECRET");
+    expect(res.text).not.toContain("secret");
+  });
+
+  it("AA4: who watches Ask AI says how many hold the right, as the route counts them: 2 people, 1 person, or nobody; a count, never a name", async () => {
+    const held = await world({ reader: { rights: [READ_AUDIT, ADMINISTER_SYSTEM] } });
+    expect(text((await getAs(held, SECTION)).text)).toContain(ADMIN_AUDIT_WORDS.watchHolders(2));
+    expect(ADMIN_AUDIT_WORDS.watchHolders(2)).toBe("2 people hold the right to watch Ask AI.");
+    const one = await world({ reader: { rights: [READ_AUDIT, ADMINISTER_SYSTEM] }, watch: { status: 200, body: { held: true, holders: 1 } } });
+    expect(text((await getAs(one, SECTION)).text)).toContain("1 person holds the right to watch Ask AI.");
+    const nobody = await world({ reader: { rights: [READ_AUDIT, ADMINISTER_SYSTEM] }, watch: { status: 200, body: { held: false, holders: 0 } } });
+    const said = text((await getAs(nobody, SECTION)).text);
+    expect(said).toContain(ADMIN_AUDIT_WORDS.watchNobody);
+    expect(said).not.toContain("hold the right to watch");
+    // The count is the route's own: 7 is drawn as 7, not capped or recounted.
+    const seven = await world({ reader: { rights: [READ_AUDIT, ADMINISTER_SYSTEM] }, watch: { status: 200, body: { held: true, holders: 7 } } });
+    expect(text((await getAs(seven, SECTION)).text)).toContain("7 people hold the right to watch Ask AI.");
+  });
+
+  it("AA4b: an older Conduit that sends no count: the existing words; a count that is no whole number is unreadable; held false with a count says nobody", async () => {
+    const older = await world({ reader: { rights: [READ_AUDIT, ADMINISTER_SYSTEM] }, watch: { status: 200, body: { held: true } } });
+    expect(text((await getAs(older, SECTION)).text)).toContain(ADMIN_AUDIT_WORDS.watchHeld);
+    const odd = await world({ reader: { rights: [READ_AUDIT, ADMINISTER_SYSTEM] }, watch: { status: 200, body: { held: true, holders: "2" } } });
+    expect(text((await getAs(odd, SECTION)).text)).toContain(ADMIN_AUDIT_WORDS.watchUnreadable);
+    const negative = await world({ reader: { rights: [READ_AUDIT, ADMINISTER_SYSTEM] }, watch: { status: 200, body: { held: true, holders: -1 } } });
+    expect(text((await getAs(negative, SECTION)).text)).toContain(ADMIN_AUDIT_WORDS.watchUnreadable);
+    const said = await world({ reader: { rights: [READ_AUDIT, ADMINISTER_SYSTEM] }, watch: { status: 200, body: { held: false, holders: 3 } } });
+    expect(text((await getAs(said, SECTION)).text)).toContain(ADMIN_AUDIT_WORDS.watchNobody);
+  });
+
+  it("AA5: a part that cannot be read is said in its place, never as none; the log is unchanged", async () => {
+    const w = await world({ reader: { rights: [READ_AUDIT, MANAGE_MODELS, ADMINISTER_SYSTEM] }, wrong: { status: 200, body: { models: [{ model: 7 }] } }, watch: { status: 200, body: { held: "yes" } } });
+    const res = await getAs(w, SECTION);
+    expect(text(res.text)).toContain(ADMIN_AUDIT_WORDS.wrongUnreadable);
+    expect(text(res.text)).toContain(ADMIN_AUDIT_WORDS.watchUnreadable);
+    expect(rowsOf(res.text).length).toBe(50);
+  });
+
+  it("AA6: a refusal by the route (the right gone since the rights were read) leaves the part out, as for one without the right", async () => {
+    const w = await world({ reader: { rights: [READ_AUDIT, MANAGE_MODELS, ADMINISTER_SYSTEM] }, wrong: { status: 403, body: { detail: { error: "right_required" } } }, watch: { status: 404, body: { detail: "Not Found" } } });
+    const res = await getAs(w, SECTION);
+    expect(text(res.text)).not.toContain(ADMIN_AUDIT_WORDS.wrongHeading);
+    expect(text(res.text)).not.toContain(ADMIN_AUDIT_WORDS.watchHeading);
+  });
+});
+
+describe("Admin › Audit: the two Ask AI parts, INT's follow-ups (0.7.7 W13, W10)", () => {
+  const said = (html: string): string => textOf(mainOf(html)).replace(/\s+/g, " ");
+
+  it("AA7: no model has answered in 30 days: the words say so, and no empty table is drawn", async () => {
+    const w = await world({ reader: { rights: [READ_AUDIT, MANAGE_MODELS] }, wrong: { status: 200, body: { start: "2026-11-29", end: "2026-12-28", models: [] } } });
+    const res = await getAs(w, SECTION);
+    expect(said(res.text)).toContain(ADMIN_AUDIT_WORDS.wrongNone);
+    expect(said(res.text)).not.toContain(ADMIN_AUDIT_WORDS.wrongSaid);
+    expect([...mainOf(res.text).matchAll(/<table\b/g)]).toHaveLength(1);
+  });
+
+  it("AA8: the People link beside who watches is there for a holder of manage_people and absent without it", async () => {
+    const with_ = await world({ reader: { rights: [READ_AUDIT, ADMINISTER_SYSTEM, "manage_people"] } });
+    expect(mainOf((await getAs(with_, SECTION)).text)).toContain('<a href="/admin?section=people">' + ADMIN_AUDIT_WORDS.peopleLink + "</a>");
+    const without = await world({ reader: { rights: [READ_AUDIT, ADMINISTER_SYSTEM] } });
+    expect(mainOf((await getAs(without, SECTION)).text)).not.toContain(ADMIN_AUDIT_WORDS.peopleLink);
+  });
+
+  it("AA9: a part's route failing (a 401, a 502) is said as could not be read, in that part's place; the log is unchanged", async () => {
+    for (const status of [401, 502]) {
+      const w = await world({ reader: { rights: [READ_AUDIT, MANAGE_MODELS, ADMINISTER_SYSTEM] }, wrong: { status, body: {} }, watch: { status, body: {} } });
+      const res = await getAs(w, SECTION);
+      expect(res.status).toBe(200);
+      expect(said(res.text)).toContain(ADMIN_AUDIT_WORDS.wrongUnreadable);
+      expect(said(res.text)).toContain(ADMIN_AUDIT_WORDS.watchUnreadable);
+      expect(rowsOf(res.text).length).toBe(50);
+    }
+  });
+
+  it("AA10: holding Manage models or Administer the system without the right to read the audit gets no part (the page itself is refused)", async () => {
+    for (const rights of [[MANAGE_MODELS], [ADMINISTER_SYSTEM], [MANAGE_MODELS, ADMINISTER_SYSTEM]]) {
+      const w = await world({ reader: { rights } });
+      const res = await getAs(w, SECTION);
+      expect(res.status).toBe(403);
+      expect(said(res.text)).not.toContain(ADMIN_AUDIT_WORDS.wrongHeading);
+      expect(said(res.text)).not.toContain(ADMIN_AUDIT_WORDS.watchHeading);
+      expect(w.conduit.calls.filter((c) => c.includes("/models/wrong") || c.includes("/ask-watch"))).toEqual([]);
+    }
   });
 });

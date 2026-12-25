@@ -18,7 +18,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { ALL_PAGES } from "../../server/allPages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
@@ -189,10 +189,11 @@ describe("FE12: a Reports viewer is shown no write on any page they can open (R1
     const gates = rightGates(readFileSync(APP_PY, "utf8"));
     expect(gates.length).toBeGreaterThan(GATES_FLOOR);
     const asks = (method: string, path: string): string[] | undefined => gates.find((g) => g.method === method && g.path.test(path))?.rights;
-    expect(asks("GET", "/v1/investigations/c/dossiers")).toEqual(["investigate"]);
-    // The F2/C4 sweep (R162(3)): a dossier write asks investigate after its own right.
-    expect(asks("POST", "/v1/investigations/c/dossiers/d/publications/2/withdraw")).toEqual(["record_assessment", "investigate"]);
-    expect(asks("POST", "/v1/investigations/c/canvas-reports/r/publications/2/withdraw")).toEqual(["record_assessment", "investigate"]);
+    // S1 (0.7.7; ADR-112 Amendment 19): a case route asks the part of `investigate` its area needs (`_as_part`).
+    expect(asks("GET", "/v1/investigations/c/dossiers")).toEqual(["work_dossiers"]);
+    // The F2/C4 sweep (R162(3)): a dossier write asks investigate (now its part) after its own right.
+    expect(asks("POST", "/v1/investigations/c/dossiers/d/publications/2/withdraw")).toEqual(["record_assessment", "work_dossiers"]);
+    expect(asks("POST", "/v1/investigations/c/canvas-reports/r/publications/2/withdraw")).toEqual(["record_assessment", "write_case_reports"]);
     expect(asks("GET", "/v1/investigations/c/published/reports")).toEqual(["read_reports"]);
   });
 
@@ -203,12 +204,20 @@ describe("FE12: a Reports viewer is shown no write on any page they can open (R1
       '@app.post(\n    "/v1/investigations/{investigation_id}/boards/{board_id}/links",\n    dependencies=[Depends(require_right(Right.SUBMIT_DATA)), Depends(require_right(Right.INVESTIGATE))],\n)\nasync def draw_link(',
       '@app.get(\n    "/v1/investigations/{investigation_id}/views",\n    dependencies=CASE_READS,\n)\nasync def views(',
       '@app.get("/v1/me")\nasync def me(',
+      // S1: a list asked as a part, whole and inline; the whole the part is not of is left as it is.
+      'CASE_WRITES = [Depends(require_right(Right.RECORD_ASSESSMENT)), Depends(require_right(Right.INVESTIGATE))]',
+      '@app.get(\n    "/v1/investigations/{investigation_id}/dossiers",\n    dependencies=_as_part(CASE_WRITES, Right.WORK_DOSSIERS),\n)\nasync def dossiers(',
+      '@app.post(\n    "/v1/investigations/{investigation_id}/boards",\n    dependencies=[Depends(require_right(Right.CREATE_CASE)), *_as_part(CASE_READS, Right.WORK_BOARDS)],\n)\nasync def boards(',
+      '@app.post(\n    "/v1/investigations/{investigation_id}/odd",\n    dependencies=_as_part(CASE_READS, Right.MANAGE_SYSTEM),\n)\nasync def odd(',
       "",
     ].join("\n");
     const gates = rightGates(planted);
     expect(gates.map((g) => [g.method, g.route, g.rights])).toEqual([
       ["POST", "/v1/investigations/{investigation_id}/boards/{board_id}/links", ["submit_data", "investigate"]],
       ["GET", "/v1/investigations/{investigation_id}/views", ["investigate"]],
+      ["GET", "/v1/investigations/{investigation_id}/dossiers", ["record_assessment", "work_dossiers"]],
+      ["POST", "/v1/investigations/{investigation_id}/boards", ["create_case", "work_boards"]],
+      ["POST", "/v1/investigations/{investigation_id}/odd", ["investigate"]],
     ]);
     expect(gates[0]?.path.test("/v1/investigations/c/boards/b/links")).toBe(true);
     expect(writes("/reports/published?case=c&report=r&withdraw=2")).toBe("withdraw");

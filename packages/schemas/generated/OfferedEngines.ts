@@ -11,8 +11,8 @@ export type Engines = OfferedEngine[];
 export type NoModelReady = boolean;
 
 /**
- * `GET /v1/models/engines`, and `GET /v1/investigations/{id}/models/engines` (ADR-136), where
- * an engine the case's data may not reach is listed unavailable, with the reason.
+ * `GET /v1/investigations/{id}/models/engines` (ADR-136), where an engine the case's data may
+ * not reach is listed unavailable, with the reason.
  */
 export interface OfferedEngines {
   engines: Engines;

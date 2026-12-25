@@ -23,6 +23,7 @@ import { textOf } from "../support/studioWorld.js";
 import { closeAll, openPage, recording } from "./page.js";
 import type { Recording } from "./page.js";
 import { checkPage } from "./pageRules.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
@@ -54,10 +55,37 @@ describe("the front door", () => {
     await checkPage(page);
   });
 
-  it("H3b: with nothing waiting, the page says so", async () => {
-    const page = await openPage("/needs-you", { recording: withNeeds({ promotions_overdue: [], schedule_notices: [], schedule_notices_total: 0, proposals: [] }) });
-    expect(mainText(page.html)).toContain("Nothing needs you just now.");
-    await checkPage(page);
+  const NOTHING = { promotions_overdue: [], schedule_notices: [], schedule_notices_total: 0, proposals: [] };
+  const withNeedsAndRights = (needs: unknown, rights: string[]): Recording => {
+    const r = withNeeds(needs);
+    return { ...r, answers: r.answers.map((a) => (a.request === "GET /v1/me/rights" ? { ...a, body: { rights } } : a)) };
+  };
+  it("H3b: with nothing waiting, the page says what it covers (063: only the parts the person's rights reach) and where the alerts are", async () => {
+    const all = await openPage("/needs-you", { recording: withNeedsAndRights(NOTHING, ["review_promotions", "accept_types", "read_alert_queue", "triage_alerts"]) });
+    expect(mainText(all.html)).toContain("Nothing needs you just now: no promotion to review, no link type to decide, no scheduled load to look at. Alerts are in Rules and alerts.");
+    expect(new JSDOM(all.html).window.document.querySelector("main a[href='/alert-queue']")?.textContent).toBe("Rules and alerts");
+    await checkPage(all);
+    // A part a person has no right to is not named, nor the place they do not hold.
+    const few = await openPage("/needs-you", { recording: withNeedsAndRights(NOTHING, ["submit_data"]) });
+    const text = mainText(few.html);
+    expect(text).toContain("Nothing needs you just now: no scheduled load to look at.");
+    expect(text).not.toMatch(/promotion|link type|Rules and alerts/);
+    expect(new JSDOM(few.html).window.document.querySelector("main a[href='/alert-queue']")).toBeNull();
+  });
+
+  it("075-7: a person who holds read_alert_queue but not the place (a data engineer) is not linked to Rules and alerts", async () => {
+    const page = await openPage("/needs-you", { recording: withNeedsAndRights(NOTHING, ["read_alert_queue"]) });
+    expect(new JSDOM(page.html).window.document.querySelector("main a[href='/alert-queue']")).toBeNull();
+    expect(mainText(page.html)).not.toContain("Rules and alerts");
+  });
+
+  it("H3e: with something waiting, the last sentence stands under the list for a person who holds the alerts' place", async () => {
+    const needs = { ...NOTHING, schedule_notices: [{ words: "The nightly load of Harbour records did not run." }], schedule_notices_total: 1 };
+    const page = await openPage("/needs-you", { recording: withNeedsAndRights(needs, ["read_alert_queue", "triage_alerts"]) });
+    const doc = new JSDOM(page.html).window.document;
+    const last = Array.from(doc.querySelectorAll("main p")).map((e) => (e.textContent ?? "").trim()).at(-1);
+    expect(last).toBe("Alerts are in Rules and alerts.");
+    expect(doc.querySelector("main ul")).not.toBeNull();
   });
 
   it("H4a: signed out, /welcome is the Welcome: the service's name, a way to sign in, and nothing of anyone's, with no call to the Conduit", async () => {
@@ -86,8 +114,8 @@ describe("the front door", () => {
   });
 
   it("H4c (cowork 019, p03; RR1-F4, D-228): signed in, the Welcome greets the person by name and role, offers three things to start with that their rights open, and a way home", async () => {
-    const ANALYST = ["create_case", "work_cases", "investigate", "edit_graph", "record_assessment", "ask_model", "read_reports", "submit_data"];
-    const ENGINEER = ["create_case", "work_cases", "investigate", "run_analysis", "edit_pipelines", "run_pipelines", "merge_submitted", "read_reports"];
+    const ANALYST = ["create_case", "work_cases", ...INVESTIGATE_PARTS, "edit_graph", "record_assessment", "ask_model", "read_reports", "submit_data"];
+    const ENGINEER = ["create_case", "work_cases", ...INVESTIGATE_PARTS, "run_analysis", "edit_pipelines", "run_pipelines", "merge_submitted", "read_reports"];
     const withMe = (roles: string[], rights: string[]): Recording => {
       const home = recording("home");
       return {
@@ -123,7 +151,7 @@ describe("the front door", () => {
   });
 
   it("H5a: the launcher offers each place the person's rights open, by its task name, and no other", async () => {
-    const page = await openPage("/places", { recording: withRights(["investigate", "edit_pipelines"]) });
+    const page = await openPage("/places", { recording: withRights([...INVESTIGATE_PARTS, "edit_pipelines"]) });
     expect(page.status).toBe(200);
     expect(tileLinks(page.html)).toEqual([
       ["Analyse networks", "/cases"],

@@ -95,6 +95,10 @@ export const DRAFT_WORDS = {
     invalid: "The rule could not be saved as written. Check each blank and save again.",
     // FE13 (b): S1's refusal, the route's own words (`services/api/app.py`'s `_private_rule_not_shared_handler`).
     privateShared: "A private rule can't be shared. Make a new rule for the case.",
+    // 0.7.7 item 0.19: a rule runs as its owner, who must be able to read the pattern its draft names (`rule_owner_cannot_read_pattern`).
+    ownerPattern: "The rule runs as its owner, who can't read this pattern. Choose a pattern they can read, or ask them to save it.",
+    ownerSentence: "The rule runs as its owner, who can't read the pattern drawn from your sentence: it would be saved as yours. Ask the rule's owner to save the draft.",
+    ownerUnresolved: "The rule runs as its owner, who can't be acted as just now, so the pattern can't be checked as theirs. Ask an administrator about the rule's owner.",
   } as Record<string, string>,
   level: "Only an Author of this case who may write rules can save a rule.",
   unreadable: "The rule's form could not be read just now. Nothing has changed. Try again in a few minutes.",
@@ -248,6 +252,12 @@ export function bodyOf(frame: Frame, datasetId: string, kept: Fields = {}): Fiel
   };
 }
 
+/** 0.7.7 item 0.19: the page's own problem for `rule_owner_cannot_read_pattern`, by the route's `reason`. */
+export function ownerProblem(body: unknown): "ownerPattern" | "ownerSentence" | "ownerUnresolved" {
+  const reason = isObject(body) ? body["reason"] : undefined;
+  return reason === "sentence" ? "ownerSentence" : reason === "unresolved" ? "ownerUnresolved" : "ownerPattern";
+}
+
 /** The page's own refusal code for a save the route refused; `undefined` for a refusal it does not say (the unknown path's page). */
 export function problemOf(status: number, body: unknown): string | undefined {
   const detail = isObject(body) ? body["detail"] : undefined;
@@ -257,6 +267,7 @@ export function problemOf(status: number, body: unknown): string | undefined {
   if (status === 409 && code === "rule_dataset_fixed") return "datasetFixed";
   if (status === 409 && code === "rule_change_refused") return "changeRefused";
   if (status === 409 && code === "private_rule_cannot_be_shared") return "privateShared";
+  if (status === 409 && code === "rule_owner_cannot_read_pattern") return ownerProblem(body);
   if (status === 422 && inner === "sentence_refused") return "deployment";
   if (status === 422 && optional(isObject(body) ? body : {}, "detail", isList)) return "invalid";
   return undefined;

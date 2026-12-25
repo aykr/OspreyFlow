@@ -23,7 +23,7 @@ import { describe, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { ALL_PAGES } from "../../server/allPages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
@@ -31,8 +31,6 @@ import { bearer, providerFor } from "../support/studioWorld.js";
 import { auditConduit } from "../govuk/adminAuditConduit.js";
 import { connectionsConduit } from "../govuk/adminConnectionsConduit.js";
 import type { ConnectionWorld } from "../govuk/adminConnectionsConduit.js";
-import { dashboardsConduit } from "../govuk/adminDashboardsConduit.js";
-import type { DashboardWorld } from "../govuk/adminDashboardsConduit.js";
 import { datasetsConduit } from "../govuk/adminDatasetsConduit.js";
 import type { DatasetWorld } from "../govuk/adminDatasetsConduit.js";
 import { demoPacksConduit } from "../govuk/adminDemoPacksConduit.js";
@@ -67,9 +65,6 @@ const CONNECTIONS: ConnectionWorld[] = [
     test: { ok: true, words: "Signed in over TLS; the login is read-only." },
   },
 ] as ConnectionWorld[];
-const DASHBOARDS: DashboardWorld[] = [
-  { client_id: "osprey-dashboard-orders", account_id: "svc-orders-0001", name: "orders", clearance: "OFFICIAL", org_unit: "North unit", last_pulled: "2026-11-28T09:15:00Z", cases_pulled: 2 },
-] as DashboardWorld[];
 const PEOPLE = [
   account({ id: "p-alex", username: "alex.example", name: "Alex Example", roles: ["analyst"] }),
   account({ id: "p-blake", username: "blake.sample", name: "Blake Sample", roles: ["osprey-admin"] }),
@@ -89,7 +84,6 @@ const SECTIONS: Record<string, (token: string) => Promise<Fixture>> = {
   "grading-scheme": (token) => gradingConduit({ readers: [{ token, rights: EVERY_RIGHT }] }),
   audit: (token) => auditConduit({ readers: [{ token, rights: EVERY_RIGHT, admin: true }] }),
   "demo-packs": (token) => demoPacksConduit({ readers: [{ token, rights: EVERY_RIGHT }] }),
-  dashboards: (token) => dashboardsConduit({ readers: [{ token, rights: EVERY_RIGHT, clearance: "SECRET" }], dashboards: DASHBOARDS }),
   themes: (token) => themesConduit({ readers: [{ token, rights: EVERY_RIGHT }] }),
 };
 

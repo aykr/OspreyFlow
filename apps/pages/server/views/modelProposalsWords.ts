@@ -22,6 +22,9 @@ export interface Proposal {
   withheld: boolean;
   /** 0.7.6 item 8.18r: the submitted data it came from, people by id as `proposed_by` is; null for one with none. */
   submission: { added_by: string; verified_by: string | null } | null;
+  /** ET-S (0.7.7): a relationship type's proposal (`link`) or an entity type's (`entity`), with the class it sits under. */
+  kind: "link" | "entity";
+  pole_class: string | null;
 }
 
 export type Decision = "accept" | "decline";
@@ -49,6 +52,15 @@ export const PROPOSAL_WORDS = {
   withheldWhy:
     "It was proposed in a case marked above your clearance, so its words are not shown and a data engineer of the dataset cleared for it decides it.",
   means: (reason: string) => `What it means: “${reason}”`,
+  // ET-S (0.7.7, seat 4 004 part 2; the prototype v1.5's Proposals and versions): an entity type's proposal.
+  newTypeTitle: (name: string) => `New type: ${name}`,
+  whyNew: (reason: string) => `Why: “${reason}”`,
+  sitsUnder: (pole: string) => `Sits under ${pole}.`,
+  sitsUnderLegend: (name: string) => `${name} sits under`,
+  choseIt: (by: string, pole: string) => `${by} chose ${pole}. You can change it.`,
+  /** With no submission the proposer has only an account id, never drawn (rule 7): who chose it is said without a name. */
+  choseItUnnamed: (pole: string) => `The proposer chose ${pole}. You can change it.`,
+  noClass: "Choose what it sits under: Person, Object, Location, Event or Organisation.",
   proposedBy: (by: string, on: string) => `Proposed by ${by} on ${on}.`,
   /** 0.7.6 item 8.18p: v8's From, "Alex Morgan's submission, verified by Priya Shah". */
   fromSubmission: (added: string, verified: string | null) => `${added}'s submission${verified ? `, verified by ${verified}` : ""}.`,
@@ -112,6 +124,11 @@ export function titleOf(p: Proposal): string {
   return p.label?.trim() || p.name;
 }
 
+/** ET-S (0.7.7): the five POLE classes, in the prototype v1.5's order, as the Conduit names them. */
+export const POLE_CLASSES = ["person", "object", "location", "event", "organisation"];
+/** A class as the page says it: "object" is "Object". */
+export const classSaid = (pole: string): string => `${pole.charAt(0).toUpperCase()}${pole.slice(1)}`;
+
 export function endsOf(p: Proposal): string {
   const from = p.from_types.join(" or ");
   const to = p.to_types.join(" or ");
@@ -143,6 +160,10 @@ export function readProposals(body: unknown): Proposal[] | undefined {
     if (typeof p["id"] !== "string" || p["id"] === "" || typeof p["name"] !== "string" || !isStrings(p["from_types"]) || !isStrings(p["to_types"])) return undefined;
     if (typeof p["directed"] !== "boolean" || typeof p["proposed_by"] !== "string" || typeof p["reason"] !== "string") return undefined;
     for (const key of ["label", "proposed_at", "status", "decided_by", "decision_reason"]) if (!optString(p[key])) return undefined;
+    const kind = p["kind"] ?? "link";
+    if (kind !== "link" && kind !== "entity") return undefined;
+    if (!optString(p["pole_class"])) return undefined;
+    if (kind === "entity" && !p["withheld"] && !POLE_CLASSES.includes(p["pole_class"] as string)) return undefined;
     const inModel = p["in_model"];
     if (inModel !== undefined && inModel !== null && inModel !== "live" && inModel !== "draft") return undefined;
     out.push({
@@ -161,6 +182,8 @@ export function readProposals(body: unknown): Proposal[] | undefined {
       in_model: (inModel as "live" | "draft" | null | undefined) ?? null,
       submission: submissionOf(p["submission"]),
       withheld: p["withheld"] === true,
+      kind,
+      pole_class: (p["pole_class"] as string | null | undefined) ?? null,
     });
   }
   return out;

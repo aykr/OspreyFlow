@@ -55,9 +55,9 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
 import { ask, notFound, plain, refused } from "./cases.js";
-import { conduitFor, v1 } from "./conduit.js";
+import { v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -115,13 +115,13 @@ type Offers = { record: boolean; export: boolean; override: boolean };
 /** The Conduit, asked as the person; `undefined` when the page has already answered that it cannot ask it. */
 async function conduitAs(req: Request, unable: (status?: number) => void): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     unable(503);
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: assessment: the person's access could not be prepared (502)");
@@ -310,11 +310,11 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
   }
 
   // What the last form recorded, said once: taken from the session as the page is drawn.
-  const done = req.session.assessmentDone;
+  const done = requestContext(req).pageState.get("assessmentDone");
   let said: string | undefined;
   if (done !== undefined && done.caseId === caseId && over === undefined) {
     said = ASSESSMENT_WORDS.done[done.done];
-    delete req.session.assessmentDone;
+    requestContext(req).pageState.clear("assessmentDone");
   }
   // The error summary links only to fields, each said at its field too (REQ-008). A problem with the whole form, and a blocked export,
   // are said above the page in plain words with what to do (0.7.5 batch 3, slice A1: they were summary lines linked to a heading).
@@ -395,7 +395,7 @@ async function recordPost(req: Request, res: Response, conduit: Conduit, caseId:
   if (reply === undefined || reply.status >= 500) return notDone(res, caseId, false);
   if (reply.status === 401) return ended(res, caseId);
   if (reply.status >= 200 && reply.status < 300) {
-    req.session.assessmentDone = { caseId, done: typed.action as Exclude<Action, "export"> };
+    requestContext(req).pageState.set("assessmentDone", { caseId, done: typed.action as Exclude<Action, "export"> });
     res.redirect(303, assessmentHref(caseId));
     return;
   }

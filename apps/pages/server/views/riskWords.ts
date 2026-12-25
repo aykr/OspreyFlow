@@ -4,6 +4,7 @@
  * contributions are drawn by name, distance, weight and their alerts' summaries: **never `node_id` or `alert_ids`** (rule 7). The figure
  * is the reader's own, worked out as they read the graph (rule 3), and the page says so.
  */
+import { rightName } from "./helpWords.js";
 
 export const RISK_WORDS = {
   title: "Neighbourhood risk",
@@ -21,8 +22,8 @@ export const RISK_WORDS = {
   tooLarge: (detail: string): string => `Not scored: ${detail.trim().replace(/\.$/, "")}.`,
   tooLargeTitle: "Neighbourhood risk not scored",
   needsRight: "You need the right to trace ownership to see a neighbourhood's risk.",
-  // The find (the case's suggest) needs the right to investigate (the sweep, B8S1).
-  needsInvestigate: "Finding an item needs the right to investigate, which your account does not hold. Ask an administrator to give it to you.",
+  // The find (the case's suggest) needs the search's part, `search_records` (the sweep, B8S1; S1-P), by the name Admin gives it.
+  needsSearch: `Finding an item needs the right “${rightName("search_records")}”, which your account does not hold. Ask an administrator to give it to you.`,
   unreadable: "The neighbourhood risk could not be read just now. Try again in a few minutes.",
   back: "Back to the case's live graph",
   again: "Score again",

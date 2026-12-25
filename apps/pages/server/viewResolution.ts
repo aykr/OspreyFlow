@@ -8,7 +8,7 @@
  *
  *   POST /cases/views   _csrf, case, view, kind `split`, node_a, node_b, reason
  *       the view read again as the person (`GET /v1/investigations/{id}/views/{view_id}`), both items checked to be the view's own, then
- *       one `POST /v1/investigations/{id}/resolution/split` with `{node_a, node_b, reason}`, as the person, and a `303` back
+ *       one `POST /v1/investigations/{id}/matches/not-the-same` with `{node_a, node_b, reason}` (M1, 0.7.7), as the person, and a `303` back
  *       to the view, whose page says once what was done or why nothing was (held in the person's session for that view alone).
  *
  * The Conduit authorises every call (rules 3 and 4): the forms are offered only to a holder of `resolve_entities` at the Editor level,
@@ -22,8 +22,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
@@ -104,20 +104,22 @@ export async function viewResolutionPost(req: Request, res: Response): Promise<v
   if (!plain(caseId) || !plain(viewId) || kind !== "split" || typeof nodeA !== "string" || typeof nodeB !== "string") return notFound(res);
   const back = viewHref(caseId, viewId);
   const said = (says: string, problem: boolean): void => {
-    req.session.viewResolutionSaid = { caseId, viewId, says, problem };
+    requestContext(req).pageState.set("viewResolutionSaid", { caseId, viewId, says, problem });
     res.redirect(303, back);
   };
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return said(RESOLVE_WORDS.failed, true);
-  let conduit: Conduit;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return said(RESOLVE_WORDS.failed, true);
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: a view's link or split: the person's access could not be prepared (502)");
     return said(RESOLVE_WORDS.failed, true);
   }
+  // Signed in and a Conduit set: checked above, with nothing awaited since.
+  if (conduit === undefined) return said(RESOLVE_WORDS.failed, true);
   const ended = (): void => void res.status(401).render("saved-view", { title: SAVED_VIEW_WORDS.unreadable, page: "saved-view", words: SAVED_VIEW_WORDS, view: { kind: "ended", toCase: back }, ended: refusalWords(401, undefined, "") });
   // The view as the person reads it now: both items must be its own (a post made by hand names nothing else, and sends nothing).
   const read = await ask(conduit, { path: v1("investigations", caseId, "views", viewId) });
@@ -131,9 +133,10 @@ export async function viewResolutionPost(req: Request, res: Response): Promise<v
   const reason = typeof fields["reason"] === "string" ? fields["reason"] : "";
   const wrong = reasonProblem(kind as ResolveKind, reason);
   if (wrong !== null) return said(`${wrong} Nothing was sent.`, true);
-  const sent = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "resolution", kind), json: { node_a: nodeA, node_b: nodeB, reason: reason.trim() } });
+  // M1 (0.7.7; D-376): the kept route, `matches/not-the-same`, which splits any two items on the view as `resolution/split` did.
+  const sent = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "matches", "not-the-same"), json: { node_a: nodeA, node_b: nodeB, reason: reason.trim() } });
   if (sent?.status === 401) return ended();
-  if (sent?.status !== 200) return said(refusalSaid(sent?.status ?? 502), true);
+  if (sent?.status !== 201) return said(refusalSaid(sent?.status ?? 502), true);
   const name = (id: string): string => opened.nodes.find((n) => n.id === id)?.label ?? "";
   return said(RESOLVE_WORDS.done[kind as ResolveKind](name(nodeA), name(nodeB)).replace(" The graph is brought up to date from the case.", ""), false);
 }

@@ -71,8 +71,16 @@
       "body": {
         "rights": [
           "extract_files",
-          "investigate",
-          "submit_data"
+          "read_documents",
+          "search_records",
+          "submit_data",
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
         ]
       }
     },
@@ -301,7 +309,7 @@
           "Organisation",
           "Location",
           "Endpoint"
-        ],
+        ], "proposed_node_types": {},
         "link_types": [],
         "markings": [
           "OFFICIAL",

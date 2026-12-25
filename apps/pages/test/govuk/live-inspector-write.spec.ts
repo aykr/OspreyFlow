@@ -110,9 +110,11 @@ test.describe("a link changed from the inspector", () => {
         await onLink(page, base, SAID.supplies);
         await changeButton(page).click();
         const offered = await form(page).getByLabel("Marking").locator("option").allTextContents();
-        // The live world's one handling scheme is the picture fixture's, which answers `GET /v1/handling-scheme` first (GG2h1): four
-        // levels, lowest first. The link is OFFICIAL-SENSITIVE: the Editor is offered it and every level above, never one below.
-        expect(offered).toEqual(["OFFICIAL-SENSITIVE", "SECRET", "TOP SECRET"]);
+        // UX21 M8 (2f45c502d; ADR-157 decision 7 and Amendment 3): the form is a drop-down of `GET /v1/markings`, by label, its empty first choice
+        // "Choose a marking" (which keeps the link's own marking), and that route offers a person the list's markings at or below their own
+        // clearance (`fakeConduit.ts`). This reader's clearance is OFFICIAL-SENSITIVE, which is also the link's: the Editor is offered that one,
+        // never one below the link's (the form's own narrowing, upward unless an Author).
+        expect(offered).toEqual(["Choose a marking", "Official sensitive"]);
       },
       { snapshots: [DEPOT_WRITE], inspector: writeWorld(), level: "editor", rights: WRITER },
     );

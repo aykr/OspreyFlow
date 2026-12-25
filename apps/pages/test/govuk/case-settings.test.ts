@@ -24,9 +24,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { LEVEL_WORDS, datasetLabel } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
-import type { IdentityProvider } from "../../server/identity.js";
+import type { IdentityProvider } from "../../areas/shell/server/identity.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { SETTINGS_CENSUS, SETTINGS_WORDS } from "../../server/views/caseSettingsWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
@@ -36,6 +36,7 @@ import { bearer, textOf } from "../support/studioWorld.js";
 import { accessOf, byRole, casesConduit } from "./casesConduit.js";
 import type { Case, CasesConduit, CasesConduitOptions, Person, Reader } from "./casesConduit.js";
 import { withoutCaseBar } from "../support/caseBar.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const PATH = "/cases";
 const pageOf = (id: string): string => `${PATH}?case=${encodeURIComponent(id)}`;
@@ -65,7 +66,6 @@ const CASES: Case[] = [
       authors: ["acct-author"],
       names: { "acct-author": "Avery Author", "acct-alex": "Alex Analyst" },
       directory: { "acct-old": "Olu Old" },
-      dashboards: ["dash-1"],
       history: [
         { changed_at: "2026-08-01T09:05:00Z", changed_by: "acct-author", action: "create", subject: "acct-author", level: "author" },
         { changed_at: "2026-08-03T09:05:00Z", changed_by: "acct-author", action: "hand_over", subject: "acct-old", level: "author" },
@@ -91,10 +91,10 @@ const PEOPLE: Person[] = [
 
 type Who = "author" | "editor" | "reader" | "authorNoWork";
 const READERS: Record<Who, Omit<Reader, "token">> = {
-  author: { unit: UNIT, rights: ["investigate", "work_cases"], levels: { "c-harbour": "author" }, account: "acct-author" },
-  editor: { unit: UNIT, rights: ["investigate", "work_cases"], levels: { "c-harbour": "editor" }, account: "acct-zed" },
+  author: { unit: UNIT, rights: [...INVESTIGATE_PARTS, "work_cases"], levels: { "c-harbour": "author" }, account: "acct-author" },
+  editor: { unit: UNIT, rights: [...INVESTIGATE_PARTS, "work_cases"], levels: { "c-harbour": "editor" }, account: "acct-zed" },
   reader: { unit: UNIT, rights: ["read_cases", "read_reports"], levels: { "c-harbour": "viewer" }, account: "acct-rae" },
-  authorNoWork: { unit: UNIT, rights: ["investigate"], levels: { "c-harbour": "author" }, account: "acct-author" },
+  authorNoWork: { unit: UNIT, rights: [...INVESTIGATE_PARTS], levels: { "c-harbour": "author" }, account: "acct-author" },
 };
 
 interface Session {
@@ -409,7 +409,7 @@ describe("A case's settings on the GOV.UK tree (scenario CS, R90)", () => {
     w.conduit.calls.splice(0);
     const done = await postAs(w, s, [["action", "hand"], ["case", "c-harbour"], ["account", "acct-alex"]]);
     expect([done.status, done.headers["location"]]).toEqual([303, settingsOf("c-harbour")]);
-    expect(writes(w.conduit)).toEqual(["PUT /v1/investigations/c-harbour/author/acct-alex "]);
+    expect(writes(w.conduit)).toEqual(["PUT /v1/investigations/c-harbour/author/acct-alex?as=author "]);
     const after = await getAs(w, s, settingsOf("c-harbour"));
     expect(mainText(after.text)).toContain(SETTINGS_WORDS.nowAuthor("Alex Analyst"));
     // The one handing over is an Editor now: the store answers so, and the page offers no Change or Hand over.
@@ -449,7 +449,7 @@ describe("A case's settings on the GOV.UK tree (scenario CS, R90)", () => {
     const s = await w.as("author");
     expect((await getAs(w, s, settingsOf("c-elsewhere"))).status).toBe(404);
     expect((await getAs(w, s, settingsOf("c-nothing"))).status).toBe(404);
-    for (const answers of [{ access_answer: { status: 500, body: {} } }, { history_answer_access: { status: 200, body: [{ changed_at: "x" }] } }, { access_answer: { status: 200, body: { your_level: "author", unit: UNIT, authors: "acct-author", names: {}, dashboards: null } } }] as Partial<CasesConduitOptions>[]) {
+    for (const answers of [{ access_answer: { status: 500, body: {} } }, { history_answer_access: { status: 200, body: [{ changed_at: "x" }] } }, { access_answer: { status: 200, body: { your_level: "author", unit: UNIT, authors: "acct-author", names: {} } } }] as Partial<CasesConduitOptions>[]) {
       const broken = await world(answers);
       const bs = await broken.as("author");
       const res = await getAs(broken, bs, settingsOf("c-harbour"));
@@ -459,7 +459,7 @@ describe("A case's settings on the GOV.UK tree (scenario CS, R90)", () => {
   });
 
   it("CS68: every field of AccessView and AccessHistoryEntry is drawn or named as left out", async () => {
-    expect([...SETTINGS_CENSUS.AccessView.drawn, ...SETTINGS_CENSUS.AccessView.left].sort()).toEqual(["authors", "dashboards", "names", "unit", "your_level"]);
+    expect([...SETTINGS_CENSUS.AccessView.drawn, ...SETTINGS_CENSUS.AccessView.left].sort()).toEqual(["authors", "names", "unit", "your_level"]);
     expect([...SETTINGS_CENSUS.AccessHistoryEntry.drawn, ...SETTINGS_CENSUS.AccessHistoryEntry.left].sort()).toEqual(["action", "changed_at", "changed_by", "changed_by_name", "level", "subject", "subject_name"]);
     const found = CASES[0] as Case;
     const base = accessOf(found, "author", { token: "t", unit: UNIT, rights: ["work_cases"], levels: {} });
@@ -471,7 +471,7 @@ describe("A case's settings on the GOV.UK tree (scenario CS, R90)", () => {
       return withoutNonce(mainOf(res.text)).replace(/name="_csrf" value="[^"]*"/g, "");
     };
     const was = await drawn(base);
-    const changed: Record<string, unknown> = { unit: "another-unit", authors: ["acct-zed"], names: { "acct-author": "Avery Renamed" }, your_level: "editor", dashboards: ["dash-1"] };
+    const changed: Record<string, unknown> = { unit: "another-unit", authors: ["acct-zed"], names: { "acct-author": "Avery Renamed" }, your_level: "editor" };
     for (const [field, value] of Object.entries(changed)) {
       const moved = (await drawn({ ...base, [field]: value })) !== was;
       expect(moved, field).toBe((SETTINGS_CENSUS.AccessView.drawn as readonly string[]).includes(field));
@@ -504,11 +504,11 @@ describe("A case's settings on the GOV.UK tree (scenario CS, R90)", () => {
     it("CS73: the fixture refuses a Hand over as the route does: work_cases, the Author level, the home case, who may be the Author", async () => {
       const w = await world({}, undefined, { "c-harbour": "ds-home" });
       const s = await w.as("author");
-      const put = (token: string, account: string) => fetch(`${w.conduit.url}/v1/investigations/c-harbour/author/${account}`, { method: "PUT", headers: { Authorization: `Bearer ${token}` } });
+      const put = (token: string, account: string) => fetch(`${w.conduit.url}/v1/investigations/c-harbour/author/${account}?as=author`, { method: "PUT", headers: { Authorization: `Bearer ${token}` } });
       expect((await put(s.token, "acct-alex")).status).toBe(409);
       const plain = await world();
       const ps = await plain.as("author");
-      const put2 = (token: string, account: string) => fetch(`${plain.conduit.url}/v1/investigations/c-harbour/author/${account}`, { method: "PUT", headers: { Authorization: `Bearer ${token}` } });
+      const put2 = (token: string, account: string) => fetch(`${plain.conduit.url}/v1/investigations/c-harbour/author/${account}?as=author`, { method: "PUT", headers: { Authorization: `Bearer ${token}` } });
       expect((await put2(ps.token, "acct-rae")).status).toBe(409);
       const ed = await plain.as("editor");
       expect((await put2(ed.token, "acct-alex")).status).toBe(403);
@@ -516,9 +516,9 @@ describe("A case's settings on the GOV.UK tree (scenario CS, R90)", () => {
       expect((await put2(nw.token, "acct-alex")).status).toBe(403);
       // The name a person signs in with is no account id: refused, as the real route refuses it (the access pages review M1).
       expect((await put2(ps.token, "alex")).status).toBe(409);
-      const listed = await fetch(`${plain.conduit.url}/v1/investigations/c-harbour/author-candidates`, { headers: { Authorization: `Bearer ${ps.token}` } });
+      const listed = await fetch(`${plain.conduit.url}/v1/investigations/c-harbour/author-candidates?as=author`, { headers: { Authorization: `Bearer ${ps.token}` } });
       expect(await listed.json()).toEqual([{ id: "acct-alex", name: "Alex Analyst" }]);
-      const notAuthor = await fetch(`${plain.conduit.url}/v1/investigations/c-harbour/author-candidates`, { headers: { Authorization: `Bearer ${ed.token}` } });
+      const notAuthor = await fetch(`${plain.conduit.url}/v1/investigations/c-harbour/author-candidates?as=author`, { headers: { Authorization: `Bearer ${ed.token}` } });
       expect(notAuthor.status).toBe(403);
       expect((await put2(ps.token, "acct-alex")).status).toBe(200);
     });

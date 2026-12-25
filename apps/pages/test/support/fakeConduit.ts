@@ -129,6 +129,12 @@ export interface Person {
    */
   undo?: Record<string, { status: number; json: unknown }>;
   /**
+   * 0.7.7 W9: what `POST /v1/datasets/{d}/runs/{run}/allow-size` answers for a run, by run id, after the route's own checks, for the
+   * refusals only the real ledger and pipeline can make (`pipeline_changed_since`). When left out, a run that waits and no one has
+   * allowed is claimed (who and when marked) and a new run is recorded as the ledger records one, its load answered.
+   */
+  allowSize?: Record<string, { status: number; json: unknown }>;
+  /**
    * 0.7.6 item 8.23p: what `GET /v1/datasets/{d}/runs/{run}/held-rows` answers this person, by run id, after the route's own checks (the
    * right `read_held_rows`, the dataset, a run of the dataset). The real store filters by marking in its own query and says only yes or
    * no for what it left out; here the answer is the person's already. When left out, no row and nothing withheld.
@@ -769,6 +775,36 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
       run["undo_reason"] = reason;
       return json(res, 200, { run_id: runId, undone_at: run["undone_at"], words: "The run was undone." });
     }
+    // 0.7.7 W9 (`allow_run_size`), in the real route's order: the right (its dependency), the dataset's gate, a composite or drawn
+    // dataset, the run ledger's own query (a run of the dataset and unit, else 404; a run whose counts are withheld, 403 in words),
+    // the pipeline as it was (409), then the claim: only while the run waits and no one has allowed it (409).
+    found = /^\/v1\/datasets\/([^/]+)\/runs\/([^/]+)\/allow-size$/.exec(path);
+    if (found && method === "POST") {
+      if (!has("run_pipelines")) return json(res, 403, { detail: { error: "right_required", right: "run_pipelines" } });
+      const dataset = decodeURIComponent(found[1] as string);
+      if (!visibleCase(dataset)) return json(res, 404, { detail: "not_found" });
+      if (person.datasetKind === "composite") return json(res, 409, { error: "composite_read_only", detail: COMPOSITE_WORDS });
+      if (person.datasetKind === "drawn") return json(res, 409, { error: "drawn_not_loaded", detail: DRAWN_WORDS });
+      const runId = decodeURIComponent(found[2] as string);
+      const inDataset = new Set((person.pipelines ?? []).filter(inUnit).filter((r) => r["dataset_id"] === undefined || r["dataset_id"] === dataset).map((r) => String(r["recipe_id"])));
+      const owner = Object.entries(person.runs ?? {}).find(([pipeline, list]) => inDataset.has(pipeline) && (list as Record<string, unknown>[]).some((r) => r["run_id"] === runId));
+      const list = owner?.[1] as Record<string, unknown>[] | undefined;
+      const run = list?.find((r) => r["run_id"] === runId);
+      if (owner === undefined || list === undefined || run === undefined) return json(res, 404, { detail: "not_found" });
+      if (run["withheld"] === true) {
+        return json(res, 403, { detail: { error: "allow_size_needs_clearance", detail: "This run read rows marked above your clearance, or restricted to another unit, so it can be started again only by someone who may read all of them." } });
+      }
+      const scripted = person.allowSize?.[runId];
+      if (scripted !== undefined) return json(res, scripted.status, scripted.json);
+      if (run["outcome"] !== "waiting" || typeof run["size_allowed_by"] === "string") {
+        return json(res, 409, { detail: { error: "run_not_waiting", detail: "This run is not waiting for its size, or someone has already started it again." } });
+      }
+      run["size_allowed_by"] = person.id ?? "engineer-1";
+      run["size_allowed_at"] = "2026-12-22T10:00:00Z";
+      const again = runId + "-again";
+      list.unshift({ run_id: again, trigger: "manual", slot: null, started_at: "2026-12-22T10:00:00Z", finished_at: "2026-12-22T10:01:00Z", outcome: "succeeded", run_as: person.id ?? "engineer-1", withheld: false, rows_read: 900, nodes_created: 300, nodes_referenced: 0, edges_created: 400, rows_rejected: 0, rows_held: 0, load_id: "load-" + again, failure: null, file: null, metering: null, run_number: Math.max(0, ...list.map((r) => Number(r["run_number"] ?? 0))) + 1 });
+      return json(res, 200, { load_id: "load-" + again, recipe_id: owner[0], recipe_version: 2, rows_read: 900 });
+    }
     // The dataset's own load rules (0.7.6 item 8.13), read and set, in the real routes' order.
     found = /^\/v1\/datasets\/([^/]+)\/load-rules$/.exec(path);
     if (found && answerDatasetLoadRules(res, { method, caseId: decodeURIComponent(found[1] as string), body, person, has, visibleCase })) return;
@@ -852,6 +888,7 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
         person,
         has,
         visibleCase,
+        via: target.searchParams.get("via"),
       })
     )
       return;
@@ -887,6 +924,7 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
         person,
         has,
         visibleCase,
+        via: target.searchParams.get("via"),
       })
     )
       return;
@@ -1006,7 +1044,7 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
     // Managing the screening lists, and a dataset's own list rows, in the real routes' order (IS5c2).
     if (answerManage(res, { method, path, body, person, has, visibleDataset, compositeWords: COMPOSITE_WORDS, drawnWords: DRAWN_WORDS })) return;
     // The screening lists and a dataset's subscriptions to them, in the real routes' order (IS5c1).
-    if (answerLists(res, { method, path, person, has, visibleDataset, compositeWords: COMPOSITE_WORDS, drawnWords: DRAWN_WORDS })) return;
+    if (answerLists(res, { method, path, person, has, query: target.searchParams, visibleDataset, compositeWords: COMPOSITE_WORDS, drawnWords: DRAWN_WORDS })) return;
     // Registering a source, and the connections and files its steps offer, in the real routes' order (IS5b4).
     if (answerRegister(res, { method, path, body, person, has, visibleDataset, compositeWords: COMPOSITE_WORDS, drawnWords: DRAWN_WORDS })) return;
     found = /^\/v1\/datasets\/([^/]+)\/sources((?:\/[^/]+)*)$/.exec(path);

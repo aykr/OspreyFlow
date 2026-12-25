@@ -10,11 +10,18 @@ which the device's `real_data_exceptions.yaml` must name before anything loads (
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from schemas.monitoring import ListSchedule
+
+if TYPE_CHECKING:
+    from schemas.list_connector import DeploymentList
+
+#: D-371 (0.7.7, D1): a Rules list's id on the kept `/v1/screening-lists` routes is its name after
+#: this prefix. No Load data list's id begins with it (`new_id` makes none with a colon).
+RULES_LIST_ID_PREFIX = "screening:"
 
 #: The connectors a list may be subscribed through — `LIST_ADAPTERS`'s keys.
 ScreeningListSource = Literal[
@@ -76,6 +83,16 @@ class ScreeningListStatus(BaseModel):
     schedule_words: str | None = None
     schedule_owner: str | None = None
     next_refresh: datetime | None = None
+    #: D-371 (0.7.7, D1): its id on the kept `/v1/screening-lists` routes, `screening:<name>`, and
+    #: what kind of list it is: a Rules list, which screens every customer of a screening rule.
+    id: str = ""
+    kind: Literal["screens_customers"] = "screens_customers"
+
+    @model_validator(mode="after")
+    def _its_id(self) -> ScreeningListStatus:
+        if not self.id:
+            self.id = f"{RULES_LIST_ID_PREFIX}{self.list_name}"
+        return self
 
 
 class ScreeningListUpdate(BaseModel):
@@ -104,13 +121,18 @@ class ScreeningListUpdate(BaseModel):
 
 
 class ScreeningListsOverview(BaseModel):
-    """The Lists screen for a reader of the alert queue: the lists alone. No refreshes — their
+    """The Lists screen for a reader of the alert queue, and (D1) the Load data lists for whoever
+    may load them (`kind=named_by_rules`): the lists alone. No refreshes — their
     counts of customers re-screened and alerts raised are for whoever may load lists, in their own
     unit (rule 7) — and no field that could hold them, so the route cannot send them, not merely
     does not."""
 
     lists: list[ScreeningListStatus]
     can_manage: Literal[False] = False
+    #: D-371 (0.7.7, D1; `001_design.md` §1): the Load data lists, for a holder of
+    #: `load_screening_lists` alone, read as OFFICIAL, P; `None` for anyone else, so a page tells
+    #: "may load lists" from "has none". Never a refresh's counts (rule 7).
+    load_data_lists: list[DeploymentList] | None = None
 
 
 class ScreeningLists(BaseModel):
@@ -130,3 +152,13 @@ ALL_MODELS = (
     ScreeningListsOverview,
     ScreeningLists,
 )
+
+
+# `schemas.list_connector` imports this module's `RealDataUse`, so `DeploymentList` is resolved
+# once both are loaded, whichever loads first (that module rebuilds this model at its end too).
+from schemas import list_connector as _list_connector  # noqa: E402
+
+if hasattr(_list_connector, "DeploymentList"):
+    ScreeningListsOverview.model_rebuild(
+        _types_namespace={"DeploymentList": _list_connector.DeploymentList}
+    )

@@ -18,8 +18,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -54,14 +54,17 @@ async function rightsFor(conduit: Conduit): Promise<ReadonlySet<string> | undefi
 
 async function dataFeedsGet(req: Request, res: Response): Promise<void> {
   const settings = req.app.locals["studio"] as Settings | undefined;
-  const auth = req.session.auth;
+  const door = requestContext(req);
   const asked = identifier(req.query["case"]);
   if (asked === undefined) return notFound(res);
-  if (!auth || !settings?.forward) return unreadable(res);
+  if (!door.signedIn || !settings?.forward) return unreadable(res);
   let conduit: Conduit;
   let reply: Reply;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    const made = await door.conduit({ log: settings.log });
+    // Unreachable after the check above (nothing is awaited between them); if it were reached, the page's own answer, not a crash.
+    if (made === undefined) return unreadable(res);
+    conduit = made;
     reply = await conduit({ path: v1("investigations", asked, "data-feeds") });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;

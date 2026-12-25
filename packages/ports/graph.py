@@ -352,6 +352,26 @@ class GraphPort(Protocol):
         a case view's `missing`, and for nothing that names or locates a deleted element."""
         ...
 
+    async def count_taken_back_links_visible(
+        self, edge_ids: Sequence[EdgeId], principal: Principal
+    ) -> int:
+        """ADR-046 Amendment 1 (item 0.29, adviser 041): how many of the given ids are links **taken
+        back** that `principal` **could have read live**. Taken back: the link itself deleted (set
+        `reverted` by a revert or a withdrawal, and not superseded), or the link live with at least
+        one end deleted. Could have read live: the link and both its ends each pass `principal`'s
+        access step, live or deleted, on every axis (clearance, a restricted `handling_code` with
+        its unit, the case's datasets): `get_edges`' rule (ADR-124) with the reverted test lifted.
+        Counted in the store, the access step in the query (rule 3), so an axis added to the step
+        reaches this count with no change here; only a number leaves the adapter.
+        Not counted, identically: a link the reader can read live now (nothing was taken back), a
+        missing id, a superseded link or one with a superseded end (a correction, never a
+        deletion), and a link that fails the reader's step on any axis, on itself or on either end,
+        live or deleted. Each id counts once however often it is given. No ids give `0`. A bare
+        `str` is a `TypeError`, as for `get_edges`. For telling whether a reader may be shown that
+        something they read is gone (a dossier's answer entry), and for nothing that names or
+        locates the link."""
+        ...
+
     async def existing_node_ids(self, node_ids: Sequence[NodeId]) -> set[NodeId]:
         """ADR-127 decision 6. Which of `node_ids` name a node already in the store, **whatever the
         caller may read**: no principal, no access step. For the recipe engine's write path alone,

@@ -7,7 +7,8 @@
  * **It refuses as the real routes do (rule 15's second example), in their order** (`services/api/app.py`):
  *  - the router: GET alone (another method is 405);
  *  - the bearer: none, or one it does not know, is 401;
- *  - the route-level right `investigate` (`require_right(Right.INVESTIGATE)`): 403 `right_required`;
+ *  - the route-level right, the part of the retired whole the route asks (S1: `work_graph`; the link types `work_matches`): 403
+ *    `right_required` naming it;
  *  - the case's gate (`InvestigationViewerDep`): another case, or one the reader holds no level on, is one 404
  *    `investigation_not_found`. Every read here is Viewer, so no level is too low;
  *  - the query: the events' `offset` below 0, or `limit` outside 1 to 200, is 422; shared contacts' `edge_type` missing, or its `limit`
@@ -18,6 +19,8 @@
  * reader's own world, by their bearer: nothing is shared between two readers. Synthetic throughout (rule 9).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { withParts } from "@ospreyflow/glass-shared";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 import { EDGE_TYPES } from "./expandConduit.js";
 
@@ -25,7 +28,7 @@ export type Level = "viewer" | "editor" | "author";
 
 export const NOT_FOUND_CASE = { error: "investigation_not_found" };
 export const LINK_NOT_FOUND = { error: "link_not_found" };
-export const RIGHT_REQUIRED = { detail: { error: "right_required", right: "investigate" } };
+export const RIGHT_REQUIRED = { detail: { error: "right_required", right: "work_graph" } };
 
 export interface InspectorReader {
   token: string;
@@ -136,6 +139,12 @@ export interface InspectorWorld {
   answers?: { path: string; status: number; body: unknown }[];
   /** GG3d2: the case reads a composite (`composite_read_only` on every change). */
   composite?: boolean;
+  /** 0.7.7 W8 control 6: each reader's answer to adding a pair, by `"<node>|<other>"`: what the route adds, or the refusal it gives
+   * (`too-many`: 409 `too_many_matches`; `cap`: 409 `limit_exceeded`; `unseen`: 404 `node_not_found`; `ended`: 401, the sign-in is over; `no-right`: 403 `right_required`). A pair not here is `unseen`. */
+  pairs?: Record<string, { nodes: number; links: number } | "too-many" | "cap" | "unseen" | "composite" | "ended" | "no-right">[];
+  /** 0.7.7 W8 control 7: each reader's answer to confirming an item, by node: it was `inferred` (done), is `asserted` already (409
+   * `provenance_transition_invalid`), `unseen` (404 `node_not_found`) or in a `composite` case (409 `composite_read_only`). Not here: `unseen`. */
+  confirmable?: Record<string, "inferred" | "asserted" | "unseen" | "composite">[];
   /** GG3d3: each reader's neighbourhood risk by node, as the route works it out from that reader's own visible graph; `"too-large"`
    * for one past `MAX_NEIGHBOURHOOD`. A node not here is one the reader may not see, or none: the one 404. */
   risk?: Record<string, ReturnType<typeof riskOf> | "too-large">[];
@@ -160,6 +169,7 @@ export interface Written {
   path: string;
   token: string;
   body: unknown;
+  query?: Record<string, string>;
 }
 
 export interface Recorded {
@@ -181,6 +191,8 @@ const intIn = (value: string | undefined, low: number, high: number, fallback: n
   return n >= low && n <= high ? n : null;
 };
 
+const PAIR = /^\/v1\/investigations\/([^/]+)\/nodes\/([^/]+)\/shared-contacts\/([^/]+)\/canvas$/;
+const CONFIRM = /^\/v1\/investigations\/([^/]+)\/nodes\/([^/]+)\/confirm$/;
 const NOTES = /^\/v1\/investigations\/([^/]+)\/links\/([^/]+)\/notes(?:\/([^/]+))?$/;
 const CHANGE = /^\/v1\/investigations\/([^/]+)\/links\/([^/]+)\/change$/;
 const LINK_TYPES = /^\/v1\/investigations\/([^/]+)\/link-types$/;
@@ -211,7 +223,7 @@ function writeAnswer(
   if (path === "/v1/handling-scheme") return method === "GET" ? [200, SCHEME] : [405, { detail: "Method Not Allowed" }];
   if (linkTypes) {
     if (method !== "GET") return [405, { detail: "Method Not Allowed" }];
-    if (!(reader.rights ?? ["investigate"]).includes("investigate")) return [403, RIGHT_REQUIRED];
+    if (!withParts(reader.rights ?? INVESTIGATE_PARTS).includes("work_matches")) return [403, { detail: { error: "right_required", right: "work_matches" } }];
     if (linkTypes[1] !== options.caseId || reader.level === undefined) return [404, NOT_FOUND_CASE];
     return [200, { types: CASE_LINK_TYPES.map((definition) => ({ definition, proposal_id: null })) }];
   }
@@ -219,7 +231,7 @@ function writeAnswer(
   const change = CHANGE.exec(path);
   const allowed = notes ? (notes[3] === undefined ? ["POST"] : ["PUT", "DELETE"]) : ["POST"];
   if (!allowed.includes(method)) return [405, { detail: "Method Not Allowed" }];
-  if (!(reader.rights ?? ["investigate"]).includes("edit_graph")) return [403, { detail: { error: "right_required", right: "edit_graph" } }];
+  if (!(reader.rights ?? INVESTIGATE_PARTS).includes("edit_graph")) return [403, { detail: { error: "right_required", right: "edit_graph" } }];
   const caseId = (notes ?? change)?.[1];
   if (caseId !== options.caseId || reader.level === undefined) return [404, NOT_FOUND_CASE];
   if (RANK[reader.level] < RANK.editor) return [403, { detail: "This needs Editor access to the case." }];
@@ -293,6 +305,47 @@ function writeAnswer(
   return [200, { edge: newEdge, delta: { op: "replace_edge", old_edge_id: linkId, edge: newEdge }, change: entry }];
 }
 
+/**
+ * 0.7.7 W8: `POST …/nodes/{n}/shared-contacts/{o}/canvas` (control 6) and `POST …/nodes/{n}/confirm` (control 7), **in the routes' order**
+ * (`services/api/app.py`): POST alone (405); the bearer (401); the route-level rights, in the order the dependencies are listed (the pair:
+ * `work_graph`; the confirm: `confirm_inferred`, then `work_graph`; each 403 `right_required` naming the right); the case's gate at the
+ * Editor level (another case or no level: one 404 `investigation_not_found`; below Editor: 403); then for the pair the query's `edge_type`
+ * (missing: 422; not the ontology's own, or a system type: 422), the nodes (one the reader may not see: 404 `node_not_found`), the cap on
+ * what is shared (409 `too_many_matches`) and the working set's own (409 `limit_exceeded`, nothing added); for the confirm the case's
+ * composite (409 `composite_read_only`), the node (404 `node_not_found`) and its state (409 `provenance_transition_invalid` once asserted).
+ */
+function pairOrConfirmAnswer(options: { caseId: string; readers: InspectorReader[]; world: InspectorWorld }, method: string, path: string, query: URLSearchParams, token: string): [number, unknown] {
+  if (method !== "POST") return [405, { detail: "Method Not Allowed" }];
+  const place = options.readers.findIndex((r) => r.token === token);
+  const reader = options.readers[place];
+  if (!reader) return [401, { detail: "Not authenticated" }];
+  const pair = PAIR.exec(path);
+  const confirm = CONFIRM.exec(path);
+  const held = withParts(reader.rights ?? INVESTIGATE_PARTS);
+  for (const right of pair ? ["work_graph"] : ["confirm_inferred", "work_graph"]) if (!held.includes(right)) return [403, { detail: { error: "right_required", right } }];
+  const caseId = (pair ?? confirm)?.[1];
+  if (caseId !== options.caseId || reader.level === undefined) return [404, NOT_FOUND_CASE];
+  if (RANK[reader.level] < RANK.editor) return [403, { detail: "This needs Editor access to the case." }];
+  if (pair) {
+    const edgeType = query.get("edge_type");
+    if (edgeType === null) return [422, { detail: [{ loc: ["query", "edge_type"], msg: "Field required" }] }];
+    if (!EDGE_TYPES.some((e) => e.name === edgeType && e.name !== "SAME_AS")) return [422, { detail: "edge_type is not a link type of the ontology" }];
+    const found = options.world.pairs?.[place]?.[`${pair[2]}|${pair[3]}`] ?? "unseen";
+    if (found === "ended") return [401, { detail: "Not authenticated" }];
+    if (found === "no-right") return [403, { detail: { error: "right_required", right: "work_graph" } }];
+    if (found === "unseen") return [404, { error: "node_not_found" }];
+    if (found === "too-many") return [409, { error: "too_many_matches", at_least: 500 }];
+    if (found === "cap") return [409, { error: "limit_exceeded", cap_kind: "nodes", cap: 50000, would_be: 50012, options: ["filter", "promote_to_batch"] }];
+    if (found === "composite") return [409, { error: "composite_read_only", detail: "This case reads a combined dataset, which cannot be changed yet. Nothing was written." }];
+    return [200, { delta: { op: "add", nodes: [], edges: [] }, added_nodes: found.nodes, added_links: found.links }];
+  }
+  const state = options.world.confirmable?.[place]?.[(confirm as RegExpExecArray)[2] as string] ?? "unseen";
+  if (state === "composite") return [409, { error: "composite_read_only", detail: "This case reads a combined dataset, which cannot be changed yet. Nothing was written." }];
+  if (state === "unseen") return [404, { error: "node_not_found" }];
+  if (state === "asserted") return [409, { error: "provenance_transition_invalid" }];
+  return [200, { node_id: `${(confirm as RegExpExecArray)[2]}-confirmed` }];
+}
+
 const RISK = /^\/v1\/investigations\/([^/]+)\/risk\/([^/]+)$/;
 
 /**
@@ -316,7 +369,7 @@ function riskAnswer(options: { caseId: string; readers: InspectorReader[]; world
 }
 
 const isWritePath = (method: string, path: string): boolean =>
-  RISK.test(path) ||
+  RISK.test(path) || PAIR.test(path) || CONFIRM.test(path) ||
   path === "/v1/handling-scheme" || LINK_TYPES.test(path) || CHANGE.test(path) || (NOTES.test(path) && method !== "GET");
 
 export function inspectorFixture(options: { caseId: string; readers: InspectorReader[]; world: InspectorWorld; push?: (frame: Record<string, unknown>) => void }): {
@@ -342,10 +395,10 @@ export function inspectorFixture(options: { caseId: string; readers: InspectorRe
         }
         const header = String(req.headers["authorization"] ?? "");
         const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-        if (req.method !== "GET") writes.push({ method: req.method ?? "", path, token, body });
+        if (req.method !== "GET") writes.push({ method: req.method ?? "", path, token, body, ...(PAIR.test(path) ? { query: Object.fromEntries(url.searchParams.entries()) } : {}) });
         // GG3d3: a risk read is recorded with the reads, with its bearer.
         if (req.method === "GET" && RISK.test(path)) calls.push({ method: "GET", path, query: Object.fromEntries(url.searchParams.entries()), token });
-        const [status, answer] = RISK.test(path) ? riskAnswer(options, req.method ?? "", path, token) : writeAnswer(options, req.method ?? "", path, token, body);
+        const [status, answer] = PAIR.test(path) || CONFIRM.test(path) ? pairOrConfirmAnswer(options, req.method ?? "", path, url.searchParams, token) : RISK.test(path) ? riskAnswer(options, req.method ?? "", path, token) : writeAnswer(options, req.method ?? "", path, token, body);
         res.writeHead(status, status === 204 ? {} : { "Content-Type": "application/json" });
         res.end(status === 204 ? undefined : JSON.stringify(answer));
       });
@@ -368,7 +421,7 @@ export function inspectorFixture(options: { caseId: string; readers: InspectorRe
     const place = options.readers.findIndex((r) => r.token === token);
     const reader = options.readers[place];
     if (!reader) return void send(401, { detail: "Not authenticated" }), true;
-    if (!(reader.rights ?? ["investigate"]).includes("investigate")) return void send(403, RIGHT_REQUIRED), true;
+    if (!withParts(reader.rights ?? INVESTIGATE_PARTS).includes("work_graph")) return void send(403, RIGHT_REQUIRED), true;
     const [, caseId, linkId, linkRead, nodeId] = route;
     if (caseId !== options.caseId || reader.level === undefined) return void send(404, NOT_FOUND_CASE), true;
     const canned = options.world.answers?.find((a) => (req.url ?? "").includes(a.path));

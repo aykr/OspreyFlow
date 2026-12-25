@@ -18,6 +18,10 @@ export const SUPER_USER: string[] = [...TABLE.super_user];
 export const ADMINISTRATION_RIGHTS: readonly string[] = TABLE.administration_rights;
 const ADMINISTRATION = new Set<string>(ADMINISTRATION_RIGHTS);
 
+/** The pairs no role may hold both of (`schemas.rights.FORBIDDEN_PAIRS`, ADR-145 decision 7), from the table: the first proposes, the
+ * second approves. Only the Super user preset, three roles given together, holds both halves of one. */
+export const FORBIDDEN_PAIRS: readonly (readonly [string, string])[] = TABLE.forbidden_pairs.map(([a, b]) => [a as string, b as string] as const);
+
 /** What the rule reads: the built-in roles' rights and the custom roles' (`GET /v1/admin/roles`), and the giver's own rights
  * (`GET /v1/me/rights`), `null` or absent while unknown. The React screen's context carries more, and is this shape too. */
 export interface RoleOfferContext {

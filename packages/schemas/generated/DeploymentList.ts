@@ -39,6 +39,7 @@ export type ScheduleWords = string | null;
 export type NextRefresh = string | null;
 export type CreatedBy = string;
 export type CreatedAt = string;
+export type Kind = "named_by_rules";
 
 /**
  * A deployment-wide screening list as Studio › Sources shows it.
@@ -64,6 +65,7 @@ export interface DeploymentList {
   next_refresh?: NextRefresh;
   created_by: CreatedBy;
   created_at: CreatedAt;
+  kind?: Kind;
   [k: string]: unknown;
 }
 /**

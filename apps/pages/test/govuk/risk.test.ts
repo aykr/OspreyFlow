@@ -13,7 +13,7 @@ import { INSPECTOR_WORDS, nodeInspection } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { RISK_WORDS } from "../../server/views/riskWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
@@ -25,6 +25,7 @@ import type { InspectorWorld } from "./inspectorConduit.js";
 import { CASE, PATH, getAs, signedIn, stopAll } from "./inspectorServer.js";
 import { savedViewConduit } from "./savedViewConduit.js";
 import type { SavedViewConduit } from "./savedViewConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const conduits: SavedViewConduit[] = [];
 afterEach(async () => {
@@ -33,7 +34,7 @@ afterEach(async () => {
 });
 
 const RISK = `/cases/risk?case=${CASE}&node=n-pier&name=${encodeURIComponent("Pier office")}`;
-const TRACER = { level: "viewer" as const, rights: ["investigate", "trace_ownership"] };
+const TRACER = { level: "viewer" as const, rights: [...INVESTIGATE_PARTS, "trace_ownership"] };
 const unescape = (s: string): string => s.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">");
 const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(html)?.[1] ?? "";
 const text = (html: string): string => unescape(textOf(html)).replace(/\s+/g, " ").trim();
@@ -90,7 +91,7 @@ describe("the risk page", () => {
   });
 
   it("IN37 (the page): a reader without trace_ownership who types the address is told so, a 403", async () => {
-    const [casey] = await signedIn(world(), [{ level: "viewer", rights: ["investigate"] }]);
+    const [casey] = await signedIn(world(), [{ level: "viewer", rights: [...INVESTIGATE_PARTS] }]);
     const res = await getAs(casey!, RISK);
     expect(res.status).toBe(403);
     expect(text(mainOf(res.text))).toContain("You need the right to trace ownership to see a neighbourhood's risk.");
@@ -98,7 +99,7 @@ describe("the risk page", () => {
   });
 
   it("IN38 and IN39: no level, a missing case, a node not visible, a missing node: the one 404 page, words and status", async () => {
-    const [none] = await signedIn(world(), [{ level: null, rights: ["investigate", "trace_ownership"] }]);
+    const [none] = await signedIn(world(), [{ level: null, rights: [...INVESTIGATE_PARTS, "trace_ownership"] }]);
     const nowhere = await getAs(none!, "/nothing-is-served-here");
     for (const path of [RISK, `/cases/risk?case=c-elsewhere&node=n-pier`]) {
       const res = await getAs(none!, path);
@@ -173,7 +174,7 @@ describe("the risk page", () => {
 
 describe("the link to it, offered only to a reader the route would answer", () => {
   it("IN37 (the inspector): a holder of trace_ownership is offered the link on &node=; another reader is not", async () => {
-    const [alex, casey] = await signedIn(world(), [TRACER, { level: "viewer", rights: ["investigate"] }]);
+    const [alex, casey] = await signedIn(world(), [TRACER, { level: "viewer", rights: [...INVESTIGATE_PARTS] }]);
     const a = await getAs(alex!, `${PATH}&node=n-pier`);
     expect(a.text).toContain(`href="/cases/risk?case=${CASE}&amp;node=n-pier"`);
     const c = await getAs(casey!, `${PATH}&node=n-pier`);
@@ -223,14 +224,14 @@ describe("the link to it, offered only to a reader the route would answer", () =
       const cookie = cookieFrom(await request(app).get("/session/sign-in"));
       return (await request(app).get(`/cases/views?case=${CASE}&view=v-pier`).set("Cookie", cookie)).text;
     };
-    const holder = await make(["investigate", "trace_ownership"]);
+    const holder = await make([...INVESTIGATE_PARTS, "trace_ownership"]);
     expect(holder).toContain(`href="/cases/risk?case=${CASE}&amp;node=n-pier&amp;name=Pier%20office"`);
     expect(holder).toContain(`href="/cases/risk?case=${CASE}&amp;node=n-yard&amp;name=North%20yard"`);
     expect(holder).toContain('aria-label="Neighbourhood risk of Pier office"');
-    expect(await make(["investigate"])).not.toContain("/cases/risk");
+    expect(await make([...INVESTIGATE_PARTS])).not.toContain("/cases/risk");
     expect(await make(undefined)).not.toContain("/cases/risk");
     // The rights could not be read: no link (the page stands).
-    const unread = await make(["investigate", "trace_ownership"], { status: 500, body: { detail: "Internal Server Error" } });
+    const unread = await make([...INVESTIGATE_PARTS, "trace_ownership"], { status: 500, body: { detail: "Internal Server Error" } });
     expect(unread).not.toContain("/cases/risk");
     expect(unread).toContain("Pier office");
   });
@@ -239,9 +240,9 @@ describe("the link to it, offered only to a reader the route would answer", () =
 describe("IN45: the fixture refuses as the route does", () => {
   it("IN45: right_required naming trace_ownership first, a 404 for a case or a node not held or not visible, the 409 with its sentence", async () => {
     const readers = [
-      { token: "t-tracer", level: "viewer" as const, rights: ["investigate", "trace_ownership"] },
-      { token: "t-plain", level: "viewer" as const, rights: ["investigate"] },
-      { token: "t-none", rights: ["investigate", "trace_ownership"] },
+      { token: "t-tracer", level: "viewer" as const, rights: [...INVESTIGATE_PARTS, "trace_ownership"] },
+      { token: "t-plain", level: "viewer" as const, rights: [...INVESTIGATE_PARTS] },
+      { token: "t-none", rights: [...INVESTIGATE_PARTS, "trace_ownership"] },
     ];
     const fixture = inspectorFixture({ caseId: CASE, readers, world: world({ links: [{}, {}, {}] }) });
     const { createServer } = await import("node:http");

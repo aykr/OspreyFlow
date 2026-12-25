@@ -1,0 +1,49 @@
+# Public money: each supplier invoice paid, from the council's account to the supplier's: a temporal TRANSACTED
+# link, so the structuring rule judges money between two accounts (a payment under the second-signature limit).
+# Next month's file loads through this same template.
+id: public-money-invoices
+version: 1
+label: "Public money: supplier invoices"
+connector:
+  profile: public-money-generic
+ontology_version: 18
+pack_versions: {fibo: 1}
+
+defaults:
+  legal_basis: Synthetic demonstration data
+  provenance: {state: asserted}
+  handling: {classification: OFFICIAL, handling_code: P, originator: fennmere-counter-fraud, owning_unit: public-money}
+
+
+row_template:
+  entities:
+    - ref: payer
+      pole_class: object
+      type: Account
+      match_on: account_number
+      on_match: reference
+      properties:
+        account_number: {field: payer_account}
+    - ref: payee
+      pole_class: object
+      type: Account
+      match_on: account_number
+      on_match: reference
+      properties:
+        account_number: {field: payee_account}
+  edges:
+    - type: TRANSACTED
+      from: payer
+      to: payee
+      temporal:
+        at: {field: paid_on, transform: datetime}
+      properties:
+        amount: {field: amount}
+        transaction_type: {literal: PAYMENT}
+
+unmapped_fields:
+  - {field: invoice_ref, action: ignore, note: "the invoice's reference"}
+  - {field: supplier_ref, action: ignore, note: "the supplier list's reference; the payee account finds the supplier"}
+  - {field: received_on, action: ignore, note: "the day it arrived"}
+  - {field: approver_1, action: ignore, note: "the first signature"}
+  - {field: approver_2, action: ignore, note: "the second signature, needed from the limit up"}

@@ -53,7 +53,7 @@ from ports.graph import GraphPort
 from schemas.domain import Handling, Principal
 from schemas.rights import Right, rights_for
 
-from .assessments import JudgementStore, judgement_visible_to
+from .assessments import JudgementStore, judgement_visible_to, rests_on_superseded_or_withdrawn
 from .audit import AuditWriteError
 from .investigations import grant_subjects, role_level
 from .working_set.service import WorkingSetService
@@ -581,7 +581,8 @@ class ExportLedgerStore:
         before: str | None = None,
         limit: int = MY_EXPORTS_PAGE_DEFAULT,
     ) -> MyExportsPage:
-        """`principal`'s own exports, newest first, a page at a time (`GET /v1/me/exports`).
+        """`principal`'s own exports, newest first, a page at a time (the read behind a person's own
+        exports list; its route left in 0.7.7).
         Every condition is in the query's own `WHERE` (rule 3; `MY_EXPORTS_WHERE` says what each
         is): the requester's id, and their reach now over what each row names. `datasets_read` is
         the datasets they reach now (the route's `unit_datasets`); an `administer_system` holder
@@ -617,7 +618,7 @@ class ExportLedgerStore:
     async def get_own_authorized(
         self, principal: Principal, export_id: str, *, datasets_read: Sequence[str]
     ) -> MyExportEntry | None:
-        """One of `principal`'s own exports (`GET /v1/me/exports/{export_id}`), under the same
+        """One of `principal`'s own exports (its route left in 0.7.7), under the same
         `WHERE` as the list. Another person's row, a row of a case or dataset the requester no
         longer reaches, and an id that names nothing are all `None`, alike: the route answers each
         with the one 404, so none can be told from another (rule 3)."""
@@ -770,14 +771,13 @@ async def submit_export(
     # live but does resolve as a superseded revision has been retracted or corrected since the
     # analyst selected it — `include_superseded=True` lifts only that exclusion, so this cannot
     # see anything `principal` could not already see.
-    rests_on_retracted = False
-    for item in request.items:
-        if await graph.get_node(item.id, principal) is not None:
-            continue
-        superseded = await graph.get_node(item.id, principal, include_superseded=True)
-        if superseded is not None and superseded.audit.superseded_by is not None:
-            rests_on_retracted = True
-            break
+    # ADR-046 Amendment 1 (item 0.28): a judgement exported with the items counts by its own
+    # supporting citations, and an item taken back since (an undone load) counts as a superseded
+    # one does, for this exporter alone (`rests_on_superseded_or_withdrawn`).
+    refs = [item.id for item in request.items]
+    for judgement_id in request.judgement_ids:
+        refs.extend((await judgements.get(judgement_id)).supporting)
+    rests_on_retracted = await rests_on_superseded_or_withdrawn(refs, principal, graph)
     mark = mark.model_copy(update={"rests_on_retracted_evidence": rests_on_retracted})
 
     # The withheld flag is never accepted from the client — `withheld_for` computes it

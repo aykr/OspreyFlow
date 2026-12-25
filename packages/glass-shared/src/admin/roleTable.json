@@ -17,17 +17,10 @@
      "delete"
     ],
     "export": [
-     "create",
-     "read"
+     "create"
     ],
     "export_override": [
      "create"
-    ],
-    "investigate": [
-     "create",
-     "delete",
-     "read",
-     "update"
     ],
     "edit_graph": [
      "create",
@@ -117,6 +110,52 @@
     "add_site_plans": [
      "create",
      "update"
+    ],
+    "work_dossiers": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "read_documents": [
+     "create",
+     "read",
+     "update"
+    ],
+    "write_case_reports": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "search_records": [
+     "read"
+    ],
+    "work_brief": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "watch_in_case": [
+     "create",
+     "read"
+    ],
+    "work_matches": [
+     "read",
+     "update"
+    ],
+    "work_graph": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "work_boards": [
+     "create",
+     "delete",
+     "read",
+     "update"
     ]
    }
   },
@@ -128,12 +167,6 @@
      "create"
     ],
     "work_cases": [
-     "create",
-     "delete",
-     "read",
-     "update"
-    ],
-    "investigate": [
      "create",
      "delete",
      "read",
@@ -240,6 +273,52 @@
     "add_site_plans": [
      "create",
      "update"
+    ],
+    "work_dossiers": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "read_documents": [
+     "create",
+     "read",
+     "update"
+    ],
+    "write_case_reports": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "search_records": [
+     "read"
+    ],
+    "work_brief": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "watch_in_case": [
+     "create",
+     "read"
+    ],
+    "work_matches": [
+     "read",
+     "update"
+    ],
+    "work_graph": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "work_boards": [
+     "create",
+     "delete",
+     "read",
+     "update"
     ]
    }
   },
@@ -288,18 +367,7 @@
      "read",
      "update"
     ],
-    "manage_dashboards": [
-     "create",
-     "delete",
-     "read",
-     "update"
-    ],
     "operate_schedules": [
-     "read",
-     "update"
-    ],
-    "manage_ontology": [
-     "delete",
      "read",
      "update"
     ],
@@ -318,6 +386,37 @@
     "manage_models": [
      "create",
      "delete",
+     "read",
+     "update"
+    ],
+    "manage_datasets": [
+     "delete",
+     "read",
+     "update"
+    ],
+    "manage_appearance": [
+     "delete",
+     "update"
+    ],
+    "manage_system": [
+     "read",
+     "update"
+    ],
+    "manage_connections": [
+     "create",
+     "read"
+    ],
+    "manage_markings": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "manage_private_rules": [
+     "read",
+     "update"
+    ],
+    "manage_cases": [
      "read",
      "update"
     ]
@@ -357,7 +456,6 @@
      "update"
     ],
     "author_rules": [
-     "create",
      "read",
      "update"
     ]
@@ -371,12 +469,17 @@
  ],
  "administration_rights": [
   "administer_system",
-  "manage_dashboards",
+  "manage_appearance",
+  "manage_cases",
+  "manage_connections",
+  "manage_datasets",
   "manage_geospatial",
+  "manage_markings",
   "manage_models",
-  "manage_ontology",
   "manage_organisation",
   "manage_people",
+  "manage_private_rules",
+  "manage_system",
   "operate_schedules",
   "read_audit",
   "read_export_ledger"
@@ -398,8 +501,7 @@
    "delete"
   ],
   "export": [
-   "create",
-   "read"
+   "create"
   ],
   "export_override": [
    "create"
@@ -490,7 +592,6 @@
    "update"
   ],
   "author_rules": [
-   "create",
    "read",
    "update"
   ],
@@ -593,18 +694,7 @@
    "read",
    "update"
   ],
-  "manage_dashboards": [
-   "create",
-   "delete",
-   "read",
-   "update"
-  ],
   "operate_schedules": [
-   "read",
-   "update"
-  ],
-  "manage_ontology": [
-   "delete",
    "read",
    "update"
   ],
@@ -635,6 +725,89 @@
   "add_site_plans": [
    "create",
    "update"
+  ],
+  "work_graph": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "search_records": [
+   "read"
+  ],
+  "work_boards": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "work_dossiers": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "write_case_reports": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "read_documents": [
+   "create",
+   "read",
+   "update"
+  ],
+  "work_brief": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "watch_in_case": [
+   "create",
+   "read"
+  ],
+  "work_matches": [
+   "read",
+   "update"
+  ],
+  "manage_markings": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "manage_datasets": [
+   "delete",
+   "read",
+   "update"
+  ],
+  "manage_cases": [
+   "read",
+   "update"
+  ],
+  "manage_connections": [
+   "create",
+   "read"
+  ],
+  "manage_appearance": [
+   "delete",
+   "update"
+  ],
+  "manage_private_rules": [
+   "read",
+   "update"
+  ],
+  "manage_system": [
+   "read",
+   "update"
   ]
- }
+ },
+ "forbidden_pairs": [
+  [
+   "propose_types",
+   "accept_types"
+  ]
+ ]
 }

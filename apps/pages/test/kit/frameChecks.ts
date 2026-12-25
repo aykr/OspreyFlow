@@ -201,7 +201,9 @@ export async function frameProblems(html: string, sheet: string, options: FrameO
         // The timeline's lane chart (D-209, D-210; d57d678db, drawn to v9's numbers) is a drawing too: its labels are the chart's.
         if (el.closest("[data-canvas], .canvas-zoom, .timeline-dock, .timeline-canvas") !== null) continue;
         const size = Math.round(parseFloat(getComputedStyle(el).fontSize) * 100) / 100;
-        if (!a.SIZES.includes(size) && !odd.has(size)) odd.set(size, where(el));
+        // 0.7.7 item 0.11 (p26, the owner): a side panel's heading is the prototype's 17px, the one size outside the list.
+        const panelTitle = size === 17 && el.closest(".panel-frames__side .panel-frames__header .panel-frames__title") !== null;
+        if (!a.SIZES.includes(size) && !panelTitle && !odd.has(size)) odd.set(size, where(el));
         if (window.innerWidth >= 641 && el.matches("p, li, label, dd") && el.closest("main") !== null && el.closest(DENSE) === null && el.closest(HEADING) === null && size !== 19) {
           say("C4", `reading text at ${size}px, not 19px: ${where(el)} "${own(el).slice(0, 40)}"`);
         }

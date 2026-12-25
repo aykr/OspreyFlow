@@ -88,10 +88,11 @@ from harness.backup import (
 from harness.render import (
     DEFAULT_CONFIG_PATH,
     DEFAULT_OUT_ROOT,
-    MART_READER,
     RECIPE_REPO_DIRNAME,
+    REPORTING_RETIRED_SQL,
+    RETIRED_REPORT_READER,
+    RETIRED_REPORT_SCHEMAS,
     load_config,
-    write_private,
 )
 from harness.site import (
     answer_localhost_with_loopback,
@@ -412,18 +413,19 @@ def _identifier(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def public_closing_command(database: str, *, mart: bool = False) -> str:
+def public_closing_command(database: str) -> str:
     """The SQL that closes a database the restore has just made to PUBLIC (AD1c round 11: every
     database the deployment makes on its server is closed the same way). PostgreSQL gives PUBLIC
     `CONNECT` and `TEMPORARY` on a new database, so the login that made it grants itself `CONNECT`
-    and, where the role exists, the role of the database's own name (Keycloak's, the gateway's)
-    and, for the Conduit's own database (`mart`), the report mart's reader; **the grants first**,
-    so a refused revoke never costs a service its connection; then PUBLIC loses both. The restored
-    roles are replayed before any database is made. The next `up` runs the steps that grant every
-    service by name again (and the gateway's token reader, which is granted there)."""
+    and, where the role exists, the role of the database's own name (Keycloak's, the gateway's);
+    **the grants first**, so a refused revoke never costs a service its connection; then PUBLIC
+    loses both. The restored roles are replayed before any database is made. The next `up` runs
+    the steps that grant every service by name again (and the gateway's token reader, which is
+    granted there). The report mart's reader, granted here until 0.7.7, is granted nothing: it is
+    dropped after the load (`drop_the_retired_reporting`)."""
     db = _identifier(database)
     literal = database.replace("'", "''")
-    roles = f"'{literal}', '{MART_READER}'" if mart else f"'{literal}'"
+    roles = f"'{literal}'"
     return (
         f"GRANT CONNECT ON DATABASE {db} TO CURRENT_USER; "
         f"DO $$ DECLARE r text; BEGIN FOREACH r IN ARRAY ARRAY[{roles}] LOOP "
@@ -444,12 +446,12 @@ def _public_still_holds(database: str) -> str:
     )
 
 
-def _close_to_public(compose_file: Path, database: str, *, mart: bool) -> None:
+def _close_to_public(compose_file: Path, database: str) -> None:
     """Close the database just made to PUBLIC. On a managed server the login may not own a
     database, and a refusal stops nothing: it is said in words on the error output, only when the
     catalogue says PUBLIC does still hold one (so the words are only ever true), and the dump is
     loaded."""
-    _psql(compose_file, "postgres", command=public_closing_command(database, mart=mart))
+    _psql(compose_file, "postgres", command=public_closing_command(database))
     asked = _psql(compose_file, "postgres", command=_public_still_holds(database))
     if asked.returncode != 0 or _text(asked.stdout).strip() != "f":
         print(
@@ -515,12 +517,51 @@ def restore_postgres_all(compose_file: Path, dumps: list[Path], roles: Path | No
                 raise BackupFailed(
                     "postgres", f"creating '{database}': {_text(made.stderr).strip()[:400]}"
                 )
-            _close_to_public(compose_file, database, mart=database == main_database)
+            _close_to_public(compose_file, database)
         loaded = _psql(compose_file, database, dump.read_bytes())
         if loaded.returncode != 0:
             raise BackupFailed(
                 "postgres", f"'{database}': {_text(loaded.stderr or loaded.stdout).strip()[:800]}"
             )
+        if database == main_database:
+            drop_the_retired_reporting(compose_file, database)
+
+
+#: What the drops' question prints when something of the report sync is left.
+REPORTING_LEFT = "the tables or the login of the report sync are left"
+
+
+def drop_the_retired_reporting(compose_file: Path, database: str) -> None:
+    """0.7.7 item 8.3 (D-372, D-380): a set taken before 0.7.7 brings back the report sync's
+    tables and its reader login (the roles are replayed, the dump holds the two schemas and the
+    grants), so they are dropped again once the deployment's own database is loaded, by the same
+    SQL the database steps run at every start (`harness.render.REPORTING_RETIRED_SQL`; a set
+    without them finds nothing to drop). A refusal stops nothing: nothing reads them, and the next
+    start's steps try again; it is said in words, only when the catalogue says one is left. The
+    same SQL's `lock_timeout` bounds it: a reader still holding the mart (or a step holding the
+    advisory lock) makes it wait 10 seconds a statement, then it is that refusal."""
+    schemas = ", ".join(f"'{schema}'" for schema in RETIRED_REPORT_SCHEMAS)
+    # The question is asked in the same run, of the same database: every `-c` command of the
+    # restore is the server's own, run against `postgres`.
+    asked = _psql(
+        compose_file,
+        database,
+        (
+            REPORTING_RETIRED_SQL
+            + f"SELECT '{REPORTING_LEFT}' WHERE EXISTS (SELECT FROM pg_namespace WHERE nspname "
+            f"IN ({schemas})) OR EXISTS (SELECT FROM pg_roles WHERE rolname = "
+            f"'{RETIRED_REPORT_READER}');\n"
+        ).encode(),
+        stop_on_error=False,
+    )
+    if asked.returncode != 0 or REPORTING_LEFT in _text(asked.stdout):
+        print(
+            "this login could not drop all the tables of the report sync (the schemas "
+            + " and ".join(RETIRED_REPORT_SCHEMAS)
+            + f") and their login {RETIRED_REPORT_READER} in the restored database {database}; "
+            "they left OspreyFlow in 0.7.7 and nothing reads them. The next start tries again.",
+            file=sys.stderr,
+        )
 
 
 def _text(value: str | bytes | None) -> str:
@@ -552,16 +593,6 @@ def _register_sign_in(env_path: Path) -> None:
     )
     if status != 0:
         raise BackupFailed("identity", "setting the demo accounts' passwords again was refused")
-
-
-def _set_env_line(env_path: Path, name: str, value: str) -> None:
-    lines = [
-        line
-        for line in env_path.read_text(encoding="utf-8").splitlines()
-        if not line.startswith(f"{name}=")
-    ]
-    # Whole or not at all, 600, through a link to its target (every writer of deployment.env).
-    write_private(env_path, "\n".join([*lines, f"{name}={value}"]) + "\n")
 
 
 def restart_identity_provider(compose_file: Path) -> None:
@@ -602,8 +633,11 @@ def _admin_token_when_ready(issuer: str, password: str) -> str:
 
 
 def restore_identity(compose_file: Path, held: Path) -> dict[str, int]:
-    """The people and dashboard identities, with their ids (`harness/identity.py`); the demo
-    accounts' passwords set again; report-sync's dashboards setting written back."""
+    """The people, with their ids (`harness/identity.py`); the demo accounts' passwords set
+    again. A dashboard account in a set from before 0.7.7 is not restored, and the restore says so
+    (item 8.3). A set taken before 0.7.7 also carries the report sync's
+    dashboards setting (`report_sync_dashboards`): it is read and ignored, as the sync is gone
+    (item 8.3), and `deployment.env` gains nothing."""
     env_path = compose_file.parent / "deployment.env"
     issuer = deployment_origins(env_path)[1]
     carried = json.loads(held.read_text(encoding="utf-8"))
@@ -617,9 +651,17 @@ def restore_identity(compose_file: Path, held: Path) -> dict[str, int]:
     except (keycloak_admin.RealmConfigurationFailed, identity.IdentityFailed) as error:
         raise BackupFailed("identity", str(error)) from error
     _register_sign_in(env_path)
-    if carried.get("report_sync_dashboards"):
-        _set_env_line(env_path, "REPORT_SYNC_DASHBOARDS", carried["report_sync_dashboards"])
+    if left_behind := summary.get("dashboards_not_restored", 0):
+        print(DASHBOARDS_NOT_RESTORED_WORDS.format(count=left_behind))
     return summary
+
+
+#: Item 8.3, step 5: what the restore says when the set held dashboard accounts (from before 0.7.7).
+DASHBOARDS_NOT_RESTORED_WORDS = (
+    "restore: this set held {count} dashboard account(s); dashboard accounts were removed in "
+    "0.7.7, so they were not restored; the access they held to cases is removed when the Conduit "
+    "next starts."
+)
 
 
 def restore_object_store(compose_file: Path, archive: Path, *, work_dir: Path) -> None:
@@ -1040,7 +1082,11 @@ def main(argv: list[str] | None = None) -> int:
         f"restore: {plan.file_count} file(s), {plan.total_bytes:,} bytes restored in "
         f"{time.monotonic() - started:.0f}s (projected {plan.projected_seconds:.0f}s)."
     )
-    print("  The Conduit must be restarted to pick up the restored analytics database.")
+    print(
+        "  The Conduit must be restarted to pick up the restored analytics database, and to "
+        "finish removing what 0.7.7 removed from a set taken before it (dashboard accounts' "
+        "access to cases)."
+    )
     return 0
 
 

@@ -11,7 +11,7 @@
  * as the person (`conduit.ts`) and the Conduit authorises each (rules 3 and 4). The table is drawn from the dataset's subscriptions
  * (`GET /v1/datasets/{d}/screening-subscriptions`: the right to add ingest files, the dataset's gate, the Source author role), which
  * never carry a list's file or its failure's words. The Manage column, and a failed import's own words, are drawn only when the
- * deployment read (`GET /v1/studio/screening-lists`, the right to load screening lists) answered this person 200: the read decides,
+ * deployment read (`GET /v1/screening-lists`, D1, whose `load_data_lists` only a loader of screening lists is given) answered: the read decides,
  * never a guess at the right. A refusal of the subscriptions is one sentence (`refusalWords`), with no list named and no count. A
  * subscription is changed by a form posted whatever the page guesses, with the anti-forgery token; its outcome is React's sentence in a
  * banner held in the session for the page's next view, never in the address. An unknown list is the route's own words, alike for one
@@ -24,7 +24,7 @@ import type { Conduit, Reply } from "./conduit.js";
 import type { PageModule } from "./pages.js";
 import { context, loadFrame, one } from "./studio.js";
 import type { Frame } from "./studio.js";
-import { SCREENING_WORDS, lastImport, readManaged, readSubscriptions, templateLabel } from "./views/screeningListsWords.js";
+import { KEPT_LOAD_DATA_READ, SCREENING_WORDS, lastImport, readKeptRead, readManaged, readSubscriptions, templateLabel } from "./views/screeningListsWords.js";
 import { MANAGE_WORDS } from "./views/screeningManageWords.js";
 import { manageGet, managePost } from "./screeningManage.js";
 import { refusalWords, whyNot, type Why } from "./views/studioWords.js";
@@ -106,7 +106,7 @@ async function show(req: Request, res: Response, frame: Frame, over: { problem?:
   }
   const [subsReply, managedReply] = await Promise.all([
     ask(frame.conduit, { path: v1("datasets", frame.datasetId, "screening-subscriptions") }),
-    ask(frame.conduit, { path: "/v1/studio/screening-lists" }),
+    ask(frame.conduit, { path: KEPT_LOAD_DATA_READ }),
   ]);
   if (subsReply?.status === 401 || subsReply?.status === 403 || subsReply?.status === 404) {
     render(req, res, frame, bare(frame, "refused", refusalWords(subsReply.status, undefined, SCREENING_WORDS.refusedWhat)), subsReply.status);
@@ -118,8 +118,9 @@ async function show(req: Request, res: Response, frame: Frame, over: { problem?:
     return;
   }
   // The deployment read decides the Manage column: answered 200 and whole, or not drawn. A refusal is no news; a failure is said.
-  const managed = managedReply?.status === 200 ? readManaged(managedReply.json) : undefined;
-  const refusedManaged = managedReply?.status === 401 || managedReply?.status === 403;
+  const kept = readKeptRead(managedReply?.status, managedReply?.json);
+  const managed = Array.isArray(kept) ? readManaged(kept) : undefined;
+  const refusedManaged = kept === "refused";
   const held = req.session.screeningChanged;
   if (held !== undefined) delete req.session.screeningChanged;
   const subscribed = new Set(subs.subscribed);

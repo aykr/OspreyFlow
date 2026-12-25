@@ -20,8 +20,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import { identifier } from "./plainName.js";
@@ -85,13 +85,13 @@ export async function ask(conduit: Conduit, call: Call): Promise<Reply | undefin
 }
 
 export async function open(req: Request, res: Response, settings: Settings): Promise<Conduit | undefined> {
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     unreadable(res, settings);
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     unreadable(res, settings);
@@ -229,6 +229,10 @@ export async function drawDraft(req: Request, res: Response, caseId: string, rul
       drawn: named?.drawn === undefined ? undefined : EDITOR_WORDS.drawnPattern(named.drawn),
       severity: SEVERITIES.find((s) => s.value === draft.version.severity)?.label ?? "Medium",
       said: req.query["done"] === "saved" ? { text: DRAFT_WORDS.savedAs(draft.frame.name), href: rulesHref(caseId) } : undefined,
+      // W6: the Pattern row (name and version), Change the pattern, and Last test (untested once the pattern was changed here).
+      pattern: named === undefined ? undefined : pinned === undefined ? named.name : EDITOR_WORDS.patternAtLatest(named.name, pinned),
+      changed: req.query["done"] === "pattern" ? { title: EDITOR_WORDS.patternSavedTitle, text: EDITOR_WORDS.patternSaved } : req.query["done"] === "same" ? { title: undefined, text: EDITOR_WORDS.patternUnchanged } : undefined,
+      lastTest: req.query["done"] === "pattern" ? EDITOR_WORDS.lastTestUntested : draft.version.tested ? EDITOR_WORDS.lastTestDone : EDITOR_WORDS.lastTestNever,
       back: rulesHref(caseId),
       editor: { ...editor, ...more },
     });

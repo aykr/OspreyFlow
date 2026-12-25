@@ -173,12 +173,21 @@ async def merge_submitted(
     # name and the label its links are written under. A chosen one not among them is missing.
     pending: dict[str, str] = {}
     new_types: dict[str, tuple[str, str]] = {}
+    #: ET-P (0.7.7): this case's pending entity types, by the name their nodes read as and by their
+    #: storage label: a node of one goes only with its type, as a link of a new type does.
+    pending_entities: dict[str, tuple[str, str]] = {}
     if link_types is not None:
         for name, offered in (await link_types.case_types(case_id, merger)).items():
             if offered.proposal_id is not None:
                 pending[offered.storage_name] = offered.proposal_id
                 if offered.proposal_id in types_chosen:
                     new_types[offered.proposal_id] = (name, offered.storage_name)
+        for name, entity in (await link_types.case_entity_types(case_id, merger)).items():
+            if entity.proposal_id is not None:
+                pending_entities[name] = (entity.proposal_id, entity.storage_name)
+                pending_entities[entity.storage_name] = (entity.proposal_id, entity.storage_name)
+                if entity.proposal_id in types_chosen:
+                    new_types[entity.proposal_id] = (name, entity.storage_name)
     if any(p not in new_types for p in types_chosen):
         raise MergeItemMissing
     model_from: int | None = None
@@ -229,6 +238,24 @@ async def merge_submitted(
     reads += [seen[p] for p in riding]
     # 7. New types first: a link of a new type goes only with its type (or after it).
     going = {storage for _name, storage in new_types.values()}
+    # ET-P: a node of a type this merge makes live reads as the type's name, so it is known by both.
+    going |= {name for name, _storage in new_types.values()}
+    for read in reads:
+        written_node = getattr(read.element, "type", None)
+        if read.item.kind == "node" and written_node in pending_entities:
+            proposal_id, storage = pending_entities[written_node]
+            if storage not in going:
+                viewable = {
+                    s.item_id for s in await submissions.of_case(case_id, merger, boards.scheme)
+                }
+                name = str(written_node).split("__")[0]
+                words = (
+                    f"{promotions._label(read)} waits for its new type, {name}, to be verified "
+                    "and merged with it: new types come first."
+                    if proposal_id in viewable
+                    else f"{promotions._label(read)} waits for its type: new types come first."
+                )
+                raise MergeRefused("type_waits", words, 422)
     for read in reads:
         written = getattr(read.element, "type", None)
         if read.item.kind != "node" and written in pending and written not in going:

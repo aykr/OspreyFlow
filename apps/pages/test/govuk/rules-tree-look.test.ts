@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { closeAll, openPage, recording } from "../kit/page.js";
 import type { Recording } from "../kit/page.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
@@ -116,9 +117,10 @@ describe("Rules and alerts' tree, as the walkthrough draws it", () => {
     // Closed alerts is this page's own filter, so a link; a leaf whose page needs a case is words until one is chosen.
     expect(nav(d)?.querySelector("a[href='/alert-queue?status=closed']")).not.toBeNull();
     expect(Array.from(nav(d)?.querySelectorAll("a") ?? []).every((a) => !(a.getAttribute("href") ?? "").includes("case="))).toBe(true);
-    // No leaf drawn as bare words that look like a destination and do nothing (S2): the tree is the Alerts group alone.
-    expect(groups(d)).toEqual(["Alerts"]);
-    expect(leaves(d)).toEqual(["Open alerts", "Closed alerts"]);
+    // No leaf drawn as bare words that look like a destination and do nothing (S2). Since the menu change (user guide 2.23; adviser 034)
+    // Alert rules and Reports are offered too, under "Choose a case first", each leaf a link to choose the case first; a leaf whose page asks a right this reader lacks is left out (R54).
+    expect(groups(d)).toEqual(["Alert rules", "Alerts", "Reports"]);
+    expect(leaves(d)).toEqual(["Several items", "Hotlists", "Screening lists", "All alert rules", "Open alerts", "Closed alerts", "Figures", "Trends", "Published", "Data feeds"]);
   });
 
   it("RT2: the tree is titled Rules and alerts and marks its current leaf; the page is captioned Rules and alerts over its heading, Alerts", async () => {
@@ -145,18 +147,18 @@ describe("Rules and alerts' tree, as the walkthrough draws it", () => {
   });
 
   it("RT4: on a page that reads no rights, the frame draws only the leaves the reader can open (hold review S4): no Several items or Hotlists without keep_watches", async () => {
-    const author = doc((await openPage("/rules?case=case-b9", { recording: withRights("b9-rules", ["author_rules", "read_alert_queue", "investigate"]) })).html);
+    const author = doc((await openPage("/rules?case=case-b9", { recording: withRights("b9-rules", ["author_rules", "read_alert_queue", ...INVESTIGATE_PARTS]) })).html);
     expect(current(author)).toBe("All alert rules");
     expect(leaves(author)).not.toContain("Several items");
     expect(leaves(author)).not.toContain("Hotlists");
     expect(leaves(author)).toEqual(expect.arrayContaining(["One kind of item", "Screening lists", "All alert rules", "Open alerts", "Closed alerts"]));
     // A gate holder with keep_watches: every leaf.
-    const keeper = doc((await openPage("/rules?case=case-b9", { recording: withRights("b9-rules", ["author_rules", "read_alert_queue", "investigate", "keep_watches"]) })).html);
+    const keeper = doc((await openPage("/rules?case=case-b9", { recording: withRights("b9-rules", ["author_rules", "read_alert_queue", ...INVESTIGATE_PARTS, "keep_watches"]) })).html);
     expect(leaves(keeper)).toEqual(["One kind of item", "Several items", "Hotlists", "Screening lists", "All alert rules", "Open alerts", "Closed alerts"]);
   });
 
   it("RT4b: a reader without the gate who reaches an alert by its address is drawn no tree: the alert is no leaf, and they can open no leaf's page", async () => {
-    const page = await openPage("/alerts?alert=alert-b9-s1", { recording: withRights("b9-alert", ["investigate", "read_alert_queue"]) });
+    const page = await openPage("/alerts?alert=alert-b9-s1", { recording: withRights("b9-alert", [...INVESTIGATE_PARTS, "read_alert_queue"]) });
     expect(page.status).toBe(200);
     expect(nav(doc(page.html))).toBeNull();
   });

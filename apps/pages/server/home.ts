@@ -6,7 +6,7 @@
  *   1. `GET /v1/me` (the clearance, and the subject an alert's assignee names) and `GET /v1/me/rights`, as the person;
  *   2. `loadHome` (`packages/glass-shared/src/home/homeData.ts`) with a `fetcher` that is this service's own Conduit call (the bearer
  *      only, `conduit.ts`): the cases list, and per case the alert queue, held rows, pipelines and counts, each only for the right
- *      that reads it, and the System status and the dashboards for theirs. **A 403 leaves that figure out**; any other failure is
+ *      that reads it, and the System status for theirs. **A 403 leaves that figure out**; any other failure is
  *      said as "could not be read" on its card alone. The Conduit decides every figure (rule 3); this page adds no rule;
  *   3. `summariseHome`, the same summary the React Home draws.
  *
@@ -21,10 +21,10 @@
  */
 import type { Request, Response } from "express";
 
-import { GUIDE_FOR_PLACE, HOME_CARD_WORDS, NEEDS_YOU_WORDS, PLACE_NAME, isOpenInQueue, loadHome, placesFor, summariseHome } from "@ospreyflow/glass-shared";
+import { GUIDE_FOR_PLACE, HOME_CARD_WORDS, NEEDS_YOU_WORDS, PLACE_NAME, loadHome, placesFor, summariseHome, withParts } from "@ospreyflow/glass-shared";
 import type { HomeInputs, HomeSummary, PlaceId } from "@ospreyflow/glass-shared";
 
-import { SessionEnded } from "./accessToken.js";
+import { SessionEnded } from "../areas/shell/server/accessToken.js";
 import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
 import { refusalWords } from "./views/studioWords.js";
 import { domainModelOf, typesMapped } from "./views/datasetMapDrawing.js";
@@ -43,18 +43,24 @@ interface Settings {
 export const HOME_WORDS = {
   /** The page's title and its crumb in the row ("Where you are: Home"), as v9 names it. */
   title: "Home",
-  /** v9's heading and lead, in words that are true of the search Home offers today: the frame's search, the case list, which finds your
-   * cases by their names and draws S.7's Help guides for the words (adviser 048 item 1). v9's "Find anyone or anything in your cases",
-   * "a name, a number, a place" and its Ask AI sentence wait for the everything search's page and an Ask outside a case (with the owner,
-   * 048 item 3). */
-  heading: "Search your cases",
+  /** v9's heading, lead and box (W15, hand-off 024): Home's search is the everything search (`server/searchEverything.ts`, `POST
+   * /v1/search`), which finds people, phones, vehicles, places and cases in every case the person may open, and draws S.7's Help guides
+   * for the words. v9's Ask AI sentence still waits for an Ask outside a case (with the owner, adviser 048 item 3). */
+  heading: "Find anyone or anything in your cases",
   leadSearch: "Search",
-  leadRest: "finds your cases by their names, and the help guides by their words.",
-  searchLandmark: "Your cases",
-  searchLabel: "Search your cases",
-  searchPlaceholder: "A case's name or a help topic",
+  leadRest: "finds things by their words: a name, a number, a place or a help topic.",
+  searchLandmark: "Everything you can open",
+  searchLabel: "Search everything you can open",
+  searchPlaceholder: "A name, number, registration, place, case or help topic",
   searchHint: "Across every case you can open, and the help guides. Only what you may open is ever found.",
   searchButton: "Search",
+  /** Hand-off 032 (answer 1): for a reader without `search_records`, or whose rights cannot be read, Home keeps the case list's search
+   * of names and the words that say so, as before W15: nobody loses what they had. */
+  headingNames: "Search your cases",
+  leadRestNames: "finds your cases by their names, and the help guides by their words.",
+  searchLandmarkNames: "Your cases",
+  searchLabelNames: "Search your cases",
+  searchPlaceholderNames: "A case's name or a help topic",
   noPlace: "Your account opens no place yet. Ask an administrator to give you a role.",
   rightsUnread: "What your account may open could not be read just now, so no place is offered. Sign in again, or try again shortly.",
   /** v9's one Recent line, the person's newest cases (v9's "Recent: Vance, Ryan · Fenwick Moor throw-overs · Seized handset"). */
@@ -69,14 +75,38 @@ export const HOME_WORDS = {
   needsYouUnread: "What needs you could not be read.",
 } as const;
 
-/** The search's words as the frame reads them (`homeSearch`), and HV1's names for them. */
+/** The search's words as the frame reads them (`homeSearch`), and HV1's names for them: the everything search (W15), a GET to Search
+ * results' `everything` scope, for a holder of `search_records`. */
 export const HOME_SEARCH = {
+  action: "/cases/search",
+  hidden: [{ name: "scope", value: "everything" }],
   landmark: HOME_WORDS.searchLandmark,
   label: HOME_WORDS.searchLabel,
   placeholder: HOME_WORDS.searchPlaceholder,
   hint: HOME_WORDS.searchHint,
   button: HOME_WORDS.searchButton,
 } as const;
+
+/** Hand-off 032 (answer 1): the case list's search of names (`GET /cases?q=`), for a reader without `search_records`, or whose rights
+ * could not be read (nothing is guessed): what Home offered everyone before W15. */
+export const HOME_SEARCH_NAMES = {
+  action: "/cases",
+  hidden: [],
+  landmark: HOME_WORDS.searchLandmarkNames,
+  label: HOME_WORDS.searchLabelNames,
+  placeholder: HOME_WORDS.searchPlaceholderNames,
+  hint: HOME_WORDS.searchHint,
+  button: HOME_WORDS.searchButton,
+} as const;
+
+/** Home's search and its heading and lead, from the rights Home has read (`GET /v1/me/rights`): the everything search only for a holder
+ * of `search_records` (the route's own right, a part of the whole `investigate`: `withParts`); the search of names otherwise. */
+export function homeSearchFor(rights: ReadonlySet<string> | null): { homeSearch: typeof HOME_SEARCH | typeof HOME_SEARCH_NAMES; words: Record<string, unknown> } {
+  const everything = rights !== null && withParts([...rights]).includes("search_records");
+  return everything
+    ? { homeSearch: HOME_SEARCH, words: HOME_WORDS }
+    : { homeSearch: HOME_SEARCH_NAMES, words: { ...HOME_WORDS, heading: HOME_WORDS.headingNames, leadRest: HOME_WORDS.leadRestNames } };
+}
 
 /** Where a *Needs you* row opens (slice NY1), each only once the tree serves the page: Admin's Operations section (AD3l) and the
  * Studio's Model step (its GOV.UK twin). Until then a row is its words, with no link: a link to a path nothing serves is a dead link. */
@@ -191,9 +221,10 @@ export const CARD_WORDS = {
   casesOpen: (n: number): string => `${n === 1 ? "case" : "cases"} open to you`,
   casesUnread: "Your cases could not be read just now.",
   continue: "Continue: ",
-  waiting: (n: number): string => `${n === 1 ? "alert" : "alerts"} waiting for you`,
+  // 063 (the owner's yes to 060's answer): "waiting for you" is said of nothing here; an alert is the person's once they claim it.
+  claimedByYou: "claimed by you",
+  openInTeam: (n: number): string => `${n} open in your team's queue`,
   openCounted: (n: number): string => `${n === 1 ? "alert" : "alerts"} open in your cases' queues`,
-  team: (inQueue: number, mine: number): string => `${inQueue} in your team's queue, ${mine} claimed by you`,
   queueUnread: (n: number): string => `The queue of ${n} ${n === 1 ? "case" : "cases"} could not be read.`,
   heldNone: "No rows held for review",
   held: (n: number): string => `${n} ${n === 1 ? "row" : "rows"} held for review`,
@@ -275,8 +306,7 @@ function rulesSummary(inputs: HomeInputs): { figure: HomeTile["figure"]; lines: 
   const queues = figures.filter((f) => f.alerts !== undefined);
   const counted = figures.filter((f) => f.alerts === undefined && f.alertCounts !== undefined);
   if (queues.length > 0) {
-    let waiting = 0;
-    let inQueue = 0;
+    let open = 0;
     let mine = 0;
     let unread = 0;
     for (const f of queues) {
@@ -286,14 +316,14 @@ function rulesSummary(inputs: HomeInputs): { figure: HomeTile["figure"]; lines: 
       }
       for (const { alert } of f.alerts) {
         const own = alert.status === "claimed" && alert.assignee === inputs.me;
-        if (isOpenInQueue(alert.status)) inQueue += 1;
         if (own) mine += 1;
-        if (alert.status === "open" || own) waiting += 1;
+        if (alert.status === "open") open += 1;
       }
     }
-    const lines: SummaryLine[] = [{ text: CARD_WORDS.team(inQueue, mine) }];
+    // With none claimed: the alerts open in the person's cases' queues. With some: what they hold, and what waits in the team's queue.
+    const lines: SummaryLine[] = mine > 0 ? [{ text: CARD_WORDS.openInTeam(open) }] : [];
     if (unread > 0) lines.push({ text: CARD_WORDS.queueUnread(unread) });
-    return { figure: { value: String(waiting), words: CARD_WORDS.waiting(waiting) }, lines };
+    return { figure: mine > 0 ? { value: String(mine), words: CARD_WORDS.claimedByYou } : { value: String(open), words: CARD_WORDS.openCounted(open) }, lines };
   }
   if (counted.length > 0) {
     let open = 0;
@@ -406,7 +436,8 @@ export function homeHandler(served: ReadonlySet<string>) {
     }
     const settings = req.app.locals["studio"] as Settings | undefined;
     // `homeSearch`: the frame's search is drawn in the page, under the heading, and not in the row (`views/frame-search.njk`).
-    const base = { title: HOME_WORDS.title, page: "home", words: HOME_WORDS, homeSearch: HOME_SEARCH, displayName: auth.displayName, csrfToken: auth.csrfToken };
+    // Hand-off 032 (answer 1): until the rights are read, nothing is guessed: the search of names (`homeSearchFor(null)`).
+    const base = { title: HOME_WORDS.title, page: "home", ...homeSearchFor(null), displayName: auth.displayName, csrfToken: auth.csrfToken };
     if (!settings?.forward) {
       res.render("home", { ...base, view: { cards: [], rightsUnread: true, recent: null } });
       return;
@@ -464,6 +495,7 @@ export function homeHandler(served: ReadonlySet<string>) {
           }));
     res.render("home", {
       ...base,
+      ...homeSearchFor(rights),
       view: {
         cards: cardsFor(places, summary, served),
         // 0.7.5 (slice H2; ruling R18): the tiles the pack draws, one per place (REQ-060), each with its live summary and guide, and

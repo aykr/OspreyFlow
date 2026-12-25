@@ -23,10 +23,11 @@ import { keepUndo } from "./boardsArrange.js";
 import type { Request, Response } from "express";
 
 import { v1 } from "./conduit.js";
+import { requestContext } from "./door.js";
 import type { Call } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { DrawContext } from "./boardsDraw.js";
-import { UploadRefusal, drainBody, readUploadForm } from "./upload.js";
+import { UploadRefusal, drainBody } from "./upload.js";
 import { BOARDS_WORDS, boardHref, boardsHref, cannotView } from "./views/boardsWords.js";
 import type { BoardView, OwnItem } from "./views/boardsWords.js";
 
@@ -88,7 +89,7 @@ export async function pictureGet(ctx: DrawContext, view: BoardView, itemId: stri
   const own = view.draw?.mine.find((m) => m.itemId === itemId);
   if (own === undefined) return ctx.notFound();
   if (!(await ctx.choose(view))) return;
-  ctx.req.session.picturing = { board: `${ctx.caseId}\n${ctx.boardId}`, node: own.elementId, label: own.label };
+  requestContext(ctx.req).pageState.set("picturing", { board: `${ctx.caseId}\n${ctx.boardId}`, node: own.elementId, label: own.label });
   const page = pictureView(ctx, view, own, {}, []);
   ctx.render(page.title, page);
 }
@@ -148,17 +149,17 @@ async function answered(ctx: DrawContext, call: Call, node: string, kept: Kept, 
   }
   if (reply.status !== 201) return ctx.unreadable();
   const key = `${ctx.caseId}\n${ctx.boardId}`;
-  const asked = ctx.req.session.picturing;
+  const asked = requestContext(ctx.req).pageState.get("picturing");
   // FE3 (R94): a file dropped on the board is sent by the board's own copy of this form, so no picture page named the item: the board's
   // last view kept its own items' names for it (`dropping`). Nothing is read back on the post.
-  const dropped = ctx.req.session.dropping;
+  const dropped = requestContext(ctx.req).pageState.get("dropping");
   const label = asked !== undefined && asked.board === key && asked.node === node ? asked.label : dropped !== undefined && dropped.board === key ? (dropped.labels[node] ?? "The item") : "The item";
-  ctx.req.session.boardSaid = { board: key, words: BOARDS_WORDS.pictureAdded(label) };
+  requestContext(ctx.req).pageState.set("boardSaid", { board: key, words: BOARDS_WORDS.pictureAdded(label) });
   // The last thing done on the board: Undo's step is forgotten (the Undo review's S1).
   keepUndo(ctx, undefined);
-  delete ctx.req.session.picturing;
+  requestContext(ctx.req).pageState.clear("picturing");
   // Used once, as `picturing` is: the board's next view keeps them again (the FE3 review's S8).
-  delete ctx.req.session.dropping;
+  requestContext(ctx.req).pageState.clear("dropping");
   ctx.res.redirect(303, boardHref(ctx.caseId, ctx.boardId));
 }
 
@@ -192,12 +193,11 @@ interface Settings {
  * is not this form is refused, before a byte of the file is read; the file is held in memory to the page service's own upload limit. */
 export async function uploadPost(req: Request, res: Response, context: (node: string) => Promise<DrawContext | undefined>, refused: (status: number, words: string) => void): Promise<void> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return refused(503, BOARDS_WORDS.unreadableBoard);
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return refused(503, BOARDS_WORDS.unreadableBoard);
   let form;
   try {
-    form = await readUploadForm(req, {
-      auth,
+    form = await door.readUploadForm({
       maxBytes: settings.forward.uploadMaxBytes,
       maxFiles: 1,
       stallMs: settings.bodyStallMs,

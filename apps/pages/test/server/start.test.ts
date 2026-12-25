@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { captureOutput } from "../support/capture.js";
 import { startFakeKeycloak } from "../support/fakeKeycloak.js";
 import { request } from "../support/http.js";

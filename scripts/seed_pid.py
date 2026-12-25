@@ -108,6 +108,7 @@ from typing import Any, Protocol, cast
 import yaml
 from scripts.case_seed import add_case_arguments, check_case_arguments, parse_grant, scope_for
 from scripts.revert_load import build_revert_deps
+from scripts.seed_support import say_if_graph_store_lost
 from services.api.audit import AuditWriter
 from services.api.case_brief import CaseBriefService, CaseBriefStore
 from services.api.config import ApiConfig, PostgresConfig
@@ -1001,6 +1002,10 @@ async def loaded_so_far(
     return await ledger.unreverted_loads(scope, sorted(ids))
 
 
+def _say_now(line: str) -> None:
+    print(line, flush=True)
+
+
 async def run_stages(
     resolved: Sequence[Resolved],
     loaded: Sequence[LoadRecord],
@@ -1008,14 +1013,20 @@ async def run_stages(
     run: Callable[[Resolved], Awaitable[LoadReport | PipelineRunReport]],
     clock: Callable[[], float] = time.perf_counter,
     standing_of: Callable[[LoadRecord], Awaitable[StandingRun | Interrupted | None]] | None = None,
+    say: Callable[[str], None] | None = None,
 ) -> list[StageResult]:
     """Runs each stage in the order given, unless the ledger holds its load (a record of the same
     recipe, version and source). The one place a stage is run, so the R17 guard cannot be skipped by
     a path that forgets it. A stage whose load stands is not read again, and `standing_of` is asked
-    what the run that made it read, so a reseed reports it (Amendment 30)."""
+    what the run that made it read, so a reseed reports it (Amendment 30).
+
+    `say`: given, each stage is said as it is done or found standing, "load 12 of 22 done: <file>",
+    which the install's screen counts (INS-1 point 5, `cli/ospreyflow/screen_steps.py`)."""
     standing = [(r.recipe_id, r.recipe_version, r.source) for r in loaded]
     results: list[StageResult] = []
-    for item in resolved:
+    for number, item in enumerate(resolved, 1):
+        if say is not None and number > 1:
+            say(f"load {number - 1} of {len(resolved)} done: {resolved[number - 2].stage.file}")
         key = (item.recipe_id, item.version, item.source)
         if key in standing:
             record = next(r for r in loaded if (r.recipe_id, r.recipe_version, r.source) == key)
@@ -1031,6 +1042,8 @@ async def run_stages(
         seconds = clock() - started
         standing.append(key)
         results.append(StageResult(item, False, report, seconds))
+    if say is not None and resolved:
+        say(f"load {len(resolved)} of {len(resolved)} done: {resolved[-1].stage.file}")
     return results
 
 
@@ -3105,7 +3118,7 @@ async def _seed_into(
                 peaks["after"] = peak_now()
             return report
 
-        results = await run_stages(stages, loaded, run=one, standing_of=standing_of)
+        results = await run_stages(stages, loaded, run=one, standing_of=standing_of, say=_say_now)
 
         async def present(source: str, link_type: str, target: str) -> bool:
             star = await resources.graph.expand(
@@ -3503,6 +3516,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    except Exception as error:
+        # 0.7.7 item 0.2 (hand-off 008): the graph store going away is said in words.
+        if say_if_graph_store_lost(error, "seed_pid"):
+            return 1
+        raise
 
 
 if __name__ == "__main__":

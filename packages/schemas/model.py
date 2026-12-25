@@ -97,8 +97,8 @@ class OfferedEngine(BaseModel):
 
 
 class OfferedEngines(BaseModel):
-    """`GET /v1/models/engines`, and `GET /v1/investigations/{id}/models/engines` (ADR-136), where
-    an engine the case's data may not reach is listed unavailable, with the reason."""
+    """`GET /v1/investigations/{id}/models/engines` (ADR-136), where an engine the case's data may
+    not reach is listed unavailable, with the reason."""
 
     engines: list[OfferedEngine]
     #: The owner's ruling D-157 (ADR-135 Amendment 20): true when no engine here may answer Ask

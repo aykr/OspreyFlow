@@ -149,27 +149,6 @@ async def readable_document(graph: GraphPort, document_id: str, principal: Princ
     return node
 
 
-async def readable_document_view(
-    candidates: ExtractionCandidateStore,
-    graph: GraphPort,
-    document_id: str,
-    principal: Principal,
-    *,
-    scheme: HandlingScheme,
-    placed_node: PlacedNode | None = None,
-) -> DocumentView:
-    """`GET .../dossier/documents/{document_id}` (A12, the owner's ruling (a) of 5 December 2026):
-    the document's text only where the caller can read a Document node for it in the case, read
-    through the graph adapter's own access step with the caller's case-scoped principal (rule 3),
-    as `item_documents` reads its cites. One above them, in data the case does not read, with no
-    node, or whose node is no Document is `DocumentNotFoundError` before any text is read: the
-    answer for a document that does not exist."""
-    await readable_document(graph, document_id, principal)
-    return await get_document_view(
-        candidates, graph, document_id, principal, scheme=scheme, placed_node=placed_node
-    )
-
-
 class ItemRef(BaseModel):
     id: NodeId
     label: str

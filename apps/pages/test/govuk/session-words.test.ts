@@ -24,7 +24,7 @@ import { CONDUIT_DISABLED_DETAIL, DISABLED_ACCOUNT_WORDS } from "@ospreyflow/gla
 
 import { SESSION_ENDED_PAGE, createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { SESSION_ENDED_WORDS, refusalWords } from "../../server/views/studioWords.js";
 import { captureOutput } from "../support/capture.js";

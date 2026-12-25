@@ -5,6 +5,7 @@
         "built_in": [
           {
             "gives": [],
+            "holders": 1,
             "id": "analyst",
             "label": "Analyst",
             "rights": [
@@ -18,27 +19,36 @@
               "export",
               "export_override",
               "extract_files",
-              "investigate",
               "keep_watches",
               "manage_strength_influencers",
               "propose_types",
               "read_alert_queue",
               "read_data_feeds",
+              "read_documents",
               "read_reports",
               "read_rule_audit",
               "record_assessment",
               "remove_case",
               "resolve_entities",
               "run_analysis",
+              "search_records",
               "submit_data",
               "trace_ownership",
               "triage_alerts",
               "verify_submitted",
-              "work_cases"
+              "watch_in_case",
+              "work_boards",
+              "work_brief",
+              "work_cases",
+              "work_dossiers",
+              "work_graph",
+              "work_matches",
+              "write_case_reports"
             ]
           },
           {
             "gives": [],
+            "holders": 1,
             "id": "data_engineer",
             "label": "Data Engineer",
             "rights": [
@@ -51,7 +61,6 @@
               "deploy_rules",
               "edit_pipelines",
               "edit_target_model",
-              "investigate",
               "load_screening_lists",
               "merge_datasets",
               "merge_submitted",
@@ -59,6 +68,7 @@
               "publish_pipelines",
               "read_alert_queue",
               "read_data_feeds",
+              "read_documents",
               "read_held_rows",
               "read_reports",
               "read_rule_audit",
@@ -67,24 +77,38 @@
               "run_analysis",
               "run_pipelines",
               "schedule_pipelines",
+              "search_records",
               "verify_pipelines",
-              "work_cases"
+              "watch_in_case",
+              "work_boards",
+              "work_brief",
+              "work_cases",
+              "work_dossiers",
+              "work_graph",
+              "work_matches",
+              "write_case_reports"
             ]
           },
           {
             "gives": [],
+            "holders": 1,
             "id": "osprey-admin",
             "label": "Admin",
             "rights": [
               "administer_system",
               "ask_model",
               "load_screening_lists",
-              "manage_dashboards",
+              "manage_appearance",
+              "manage_cases",
+              "manage_connections",
+              "manage_datasets",
               "manage_geospatial",
+              "manage_markings",
               "manage_models",
-              "manage_ontology",
               "manage_people",
+              "manage_private_rules",
               "manage_strength_influencers",
+              "manage_system",
               "operate_schedules",
               "read_audit",
               "read_export_ledger",
@@ -96,6 +120,7 @@
           },
           {
             "gives": [],
+            "holders": 0,
             "id": "reports_viewer",
             "label": "Reports Viewer",
             "rights": [
@@ -108,6 +133,7 @@
           },
           {
             "gives": [],
+            "holders": 0,
             "id": "rule_author",
             "label": "Rule author",
             "rights": [
@@ -122,6 +148,7 @@
               "data_engineer",
               "rule_author"
             ],
+            "holders": 0,
             "id": "super_user",
             "label": "Super user",
             "rights": [
@@ -140,7 +167,6 @@
               "export",
               "export_override",
               "extract_files",
-              "investigate",
               "keep_watches",
               "load_screening_lists",
               "manage_strength_influencers",
@@ -151,6 +177,7 @@
               "publish_pipelines",
               "read_alert_queue",
               "read_data_feeds",
+              "read_documents",
               "read_held_rows",
               "read_reports",
               "read_rule_audit",
@@ -162,12 +189,20 @@
               "run_analysis",
               "run_pipelines",
               "schedule_pipelines",
+              "search_records",
               "submit_data",
               "trace_ownership",
               "triage_alerts",
               "verify_pipelines",
               "verify_submitted",
-              "work_cases"
+              "watch_in_case",
+              "work_boards",
+              "work_brief",
+              "work_cases",
+              "work_dossiers",
+              "work_graph",
+              "work_matches",
+              "write_case_reports"
             ]
           }
         ],
@@ -179,8 +214,16 @@
             "id": "night-desk",
             "name": "Night desk",
             "rights": [
-              "investigate",
-              "read_reports"
+              "read_documents",
+              "read_reports",
+              "search_records",
+              "watch_in_case",
+              "work_boards",
+              "work_brief",
+              "work_dossiers",
+              "work_graph",
+              "work_matches",
+              "write_case_reports"
             ],
             "team": null,
             "version": 1

@@ -34,7 +34,7 @@ afterEach(closeAll);
 const at = (path: string): URL => new URL(`../../${path}`, import.meta.url);
 const classesIn = (path: string): string[] => [...readFileSync(at(path), "utf8").matchAll(/\bgovuk-[a-z0-9_-]+/g)].map((m) => m[0]);
 
-export const SECTIONS = ["people", "roles", "datasets", "connections", "operations", "system", "models", "maps", "grading-scheme", "audit", "demo-packs", "dashboards", "themes"] as const;
+export const SECTIONS = ["people", "roles", "datasets", "connections", "operations", "system", "models", "maps", "grading-scheme", "audit", "demo-packs", "themes"] as const;
 
 /** The pages a section's recording was captured from: its "Pages opened". */
 export function pagesOf(section: string): string[] {

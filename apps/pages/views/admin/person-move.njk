@@ -1,0 +1,28 @@
+{#- Admin › People › a person › What moving them would change (0.7.7 W12; prototype_admin_077, `R.movesee`): a plain GET form to choose the unit
+    (the units the person is not in), then the route's table. It changes nothing and holds no form that posts. No script. The words are
+    `server/views/adminPersonOwnsWords.ts`'s. -#}
+{% extends "admin/frame.njk" %}
+{% from "ui/button.njk" import button %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/select.njk" import select %}
+{% from "ui/summaryList.njk" import summaryList %}
+{% block section %}
+{% if view.kind == "choose" %}
+<p>{{ words.moveLede(view.name, view.first) }}</p>
+{% if view.noUnits %}<p>{{ view.noUnits }}</p>
+{% else %}<form method="get" action="{{ view.form.action }}">
+<input type="hidden" name="section" value="people">
+<input type="hidden" name="person" value="{{ view.person.id }}">
+<input type="hidden" name="move" value="see">
+{% set items = [] %}{% for u in view.others %}{% set items = (items.push({ value: u.value, text: u.text, checked: u.checked, selected: u.checked }), items) %}{% endfor %}
+{% if items | length < 7 %}{{ radios({ name: "to", legend: words.moveTo, items: items }) }}{% else %}{{ select({ name: "to", label: words.moveTo, items: items }) }}{% endif %}
+{{ button({ text: words.moveShow }) }}
+</form>
+{% endif %}{% if view.table %}<h2>{{ view.table.heading }}</h2>
+{{ summaryList({ rows: view.table.rows }) }}
+{% endif %}<p><a href="{{ parent.href }}">{{ words.moveBack(parent.label) }}</a></p>
+{% else %}
+<p role="alert">{{ view.words }}</p>
+<p><a href="{{ parent.href }}">{{ words.moveBack(parent.label) }}</a></p>
+{% endif %}
+{% endblock %}

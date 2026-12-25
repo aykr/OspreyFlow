@@ -84,9 +84,10 @@ describe("a refusal for want of a right says the right (REQ-044)", { timeout: 60
     const { page } = await open(LIST, []);
     expect(page.status).toBe(403);
     expect(h1(page.html)).toBe("You cannot see this case's sketches");
-    expect(mainText(page.html)).toContain(`You need the right to investigate. ${ASK}`);
+    // S1-P: the boards' reads ask the sketches' part, which the refusal names (rule 15) and the page names as Admin does.
+    expect(mainText(page.html)).toContain(`You need the right “Work boards”. ${ASK}`);
     expect(page.text).not.toContain(NOT_FOUND);
-    expect(page.html).not.toMatch(/right_required|"investigate"/);
+    expect(page.html).not.toMatch(/right_required|"work_boards"/);
     await checkPage(page);
     // The route checks the right before the case: a case that does not exist is refused alike, so the page tells nothing of a case.
     const none = await open("/cases/boards?case=c-no-such-case", []);
@@ -98,7 +99,8 @@ describe("a refusal for want of a right says the right (REQ-044)", { timeout: 60
     const { page } = await open(BOARD, []);
     expect(page.status).toBe(403);
     expect(h1(page.html)).toBe("You cannot see this case's sketches");
-    expect(mainText(page.html)).toContain(`You need the right to investigate. ${ASK}`);
+    // S1-P: the boards' reads ask the sketches' part, which the refusal names (rule 15) and the page names as Admin does.
+    expect(mainText(page.html)).toContain(`You need the right “Work boards”. ${ASK}`);
     await checkPage(page);
   });
 

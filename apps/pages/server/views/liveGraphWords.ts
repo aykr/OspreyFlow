@@ -43,10 +43,10 @@ export const LIVE_WORDS = {
     risk: "Neighbourhood risk of an item",
     strength: "Connection strength",
   },
-  // The R54 fixes' review (N1, REQ-044) and the sweep (B8S1): the tools that need the right to investigate, named where they are not
-  // offered.
+  // The R54 fixes' review (N1, REQ-044) and the sweep (B8S1): the tools a reader's rights do not reach (S1-P: each asks its own part of
+  // `investigate`), said where they are not offered.
   toolsNeedRight:
-    "Where to start, the query builder, Explore the case, Find connections, Find paths, Add many items, Connection strength and History and restore need the right to investigate, which your account does not hold. Ask an administrator to give it to you.",
+    "Some of the graph's tools (the query builder, Find connections, Find paths and Connection strength) need rights your account does not hold, so they are not listed. Ask an administrator to give them to you.",
   toolsUnread:
     "Whether you may use Where to start, the query builder, Explore the case, Find connections, Find paths, Add many items, Connection strength and History and restore could not be read just now, so they are not offered.",
   // The graph that could not be read: open it again (the sweep, B8S1).

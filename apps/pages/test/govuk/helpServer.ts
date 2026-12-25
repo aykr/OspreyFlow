@@ -13,7 +13,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 // @ts-expect-error -- the pack's build step is a plain ES module with no declaration of its own (as `kit/contrast.ts` imports it).
 import { packStylesheet } from "../../../../packages/themes/govuk/pack.mjs";
 import { buildAssets } from "../../scripts/assets.mjs";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";

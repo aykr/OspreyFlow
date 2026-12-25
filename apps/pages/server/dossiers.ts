@@ -8,6 +8,8 @@
  *   GET  /cases/dossiers?case=<id>&dossier=<d>[&version=n]  one dossier, now or at a version
  *   GET  …&dossier=<d>&versions=1[&compare=n]               its versions, and one compared with now
  *   GET  …&dossier=<d>&add=item | add=dossier | question=1  choose an item, a dossier to cite, or the question it addresses
+ *   GET  …&dossier=<d>&comment=<entry>                      change the comment on one entry (0.7.7 W4): `PUT …/entries/{e}/comment`
+ *   GET  /cases/dossiers?case=<id>&result=<r>               one saved result (0.7.7 W4): `GET …/results/{r}`, with Cite it in a dossier
  *   POST /cases/dossiers                                    one form (`action`): one call, then a `303` back to a `GET`
  *
  * It reads and writes as the person (`conduit.ts`), with their bearer and nothing of the browser's. The Conduit decides what each reader
@@ -23,10 +25,11 @@
  * a 422; the route's own refusal: its sentence on the page the form was on, with its status; a 401: sign in again; a read or a write the
  * Conduit does not answer: could not be read, or nothing has changed (a 502).
  */
+import { withParts } from "@ospreyflow/glass-shared";
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -55,6 +58,7 @@ import {
   versionsOf,
 } from "./views/dossiersWords.js";
 import type { Done, Dossier, Purpose, Summary } from "./views/dossiersWords.js";
+import { resultOf } from "./views/dossiersWords.js";
 
 declare module "express-session" {
   interface SessionData {
@@ -90,7 +94,9 @@ type Mode =
   | { kind: "dossier"; dossier: string; version?: number }
   | { kind: "versions"; dossier: string; compare?: number }
   | { kind: "add"; dossier: string; what: "item" | "dossier" | "result" }
-  | { kind: "question"; dossier: string };
+  | { kind: "question"; dossier: string }
+  | { kind: "comment"; dossier: string; entry: string }
+  | { kind: "result"; result: string };
 
 class Answered extends Error {}
 
@@ -108,13 +114,13 @@ async function ask(conduit: Conduit, path: string, method: Verb = "GET", json?: 
 
 async function conduitAs(req: Request, unable: (status: number) => void): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     unable(503);
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: dossiers: the person's access could not be prepared (502)");
@@ -171,17 +177,22 @@ async function must(res: Response, conduit: Conduit, caseId: string, path: strin
 }
 
 /** The person's level on the case (the case list) and their rights: what the forms are offered by. Unread is no offer. */
-export async function offers(conduit: Conduit, caseId: string): Promise<{ change: boolean; answer: boolean; investigate: boolean }> {
+export async function offers(conduit: Conduit, caseId: string): Promise<{ change: boolean; answer: boolean; reports: boolean; dossiers: boolean }> {
   const list = await ask(conduit, v1("investigations"));
   const rights = await ask(conduit, v1("me", "rights"));
   const row = Array.isArray(list?.json) ? (list.json as unknown[]).find((r) => typeof r === "object" && r !== null && (r as Record<string, unknown>)["id"] === caseId) : undefined;
   const level = typeof row === "object" && row !== null ? (row as Record<string, unknown>)["level"] : undefined;
-  const held = rights?.status === 200 ? (rightsOf(rights.json) ?? []) : [];
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it.
+  const held = rights?.status === 200 ? withParts(rightsOf(rights.json) ?? []) : [];
   return {
     change: (level === "editor" || level === "author") && held.includes("record_assessment"),
     answer: level === "author" && held.includes("work_cases"),
-    // Whether the person may read a case's drafts at all (R155, Published 2 (a): Edit the draft is offered only with it).
-    investigate: held.includes("investigate"),
+    // Whether the person may read a case's report drafts at all (R155, Published 2 (a): Edit the draft is offered only with it; S1-P: the
+    // canvas's reads ask `write_case_reports`, `GET …/canvas-reports/{id}`).
+    reports: held.includes("write_case_reports"),
+    // S1-P: whether the person holds the dossiers' part (`work_dossiers`), which every dossier's write asks with `record_assessment`
+    // (`_CHANGE_DOSSIERS`): a published dossier's Withdraw is offered only with it.
+    dossiers: held.includes("work_dossiers"),
   };
 }
 
@@ -191,9 +202,9 @@ function caseNameOf(body: unknown): string | undefined {
 }
 
 function said(req: Request, caseId: string, problem: Problem | undefined): string | undefined {
-  const done = req.session.dossiersDone;
+  const done = requestContext(req).pageState.get("dossiersDone");
   if (done === undefined || done.caseId !== caseId || problem !== undefined) return undefined;
-  delete req.session.dossiersDone;
+  requestContext(req).pageState.clear("dossiersDone");
   return W.done[done.done];
 }
 
@@ -224,6 +235,8 @@ async function drawMode(req: Request, res: Response, conduit: Conduit, caseId: s
       title: problem !== undefined ? `${W.errorPrefix} ${title}` : title,
     });
     const status = problem?.status ?? 200;
+
+    if (mode.kind === "result") return await resultPage(res, conduit, caseId, mode.result, base, extra(W.resultCaption), status);
 
     if (mode.kind === "list" || mode.kind === "answer") {
       const purpose = purposeOf(await must(res, conduit, caseId, v1("investigations", caseId, "purpose")));
@@ -258,7 +271,8 @@ async function drawMode(req: Request, res: Response, conduit: Conduit, caseId: s
       const list = summariesOf(await must(res, conduit, caseId, v1("investigations", caseId, "dossiers")));
       if (list === undefined) return unreadable(res, caseId);
       const may = await offers(conduit, caseId);
-      const alert = req.session.fromAlert !== undefined && req.session.fromAlert.caseId === caseId ? req.session.fromAlert.alertId : undefined;
+      const fromAlert = requestContext(req).pageState.get("fromAlert");
+      const alert = fromAlert !== undefined && fromAlert.caseId === caseId ? fromAlert.alertId : undefined;
       return draw(res, caseId, status, {
         kind: "pick", ...base, mayChange: may.change, nodes: mode.nodes,
         choices: list.map((d) => ({ value: d.id, text: d.hypothesis, hint: STATUS_WORDS[d.status] ?? d.status, checked: problem?.typed?.["dossier"] === d.id })),
@@ -278,6 +292,20 @@ async function drawMode(req: Request, res: Response, conduit: Conduit, caseId: s
     if (dossier === undefined) return unreadable(res, caseId);
     const head = dossierHead(caseId, dossier);
 
+    if (mode.kind === "comment") {
+      const wanted = mode.entry;
+      const entry = dossier.entries.find((e) => e.id === wanted);
+      if (entry === undefined) {
+        // An address naming an entry the dossier does not show this reader is a path nothing serves; a refusal of the route's own is said on the dossier.
+        if (problem === undefined) return notFound(res);
+        return await drawMode(req, res, conduit, caseId, { kind: "dossier", dossier: mode.dossier }, problem);
+      }
+      const may = await offers(conduit, caseId);
+      return draw(res, caseId, status, {
+        kind: "comment", ...base, ...head, mayChange: may.change && dossier.status === "working" && dossier.version === dossier.latest_version,
+        entry: { id: entry.id, title: entry.title }, typedComment: problem?.typed?.["comment"] ?? entry.comment,
+      }, extra(W.commentOn(entry.title)));
+    }
     if (mode.kind === "versions") {
       const versions = versionsOf(await must(res, conduit, caseId, `${dossierPath}/versions`));
       if (versions === undefined) return unreadable(res, caseId);
@@ -354,8 +382,9 @@ async function drawMode(req: Request, res: Response, conduit: Conduit, caseId: s
         caption: W.evidence(side, dossier.entries.filter((e) => e.side === side && e.kind !== "result" && e.kind !== "answer").length),
         entries: dossier.entries.filter((e) => e.side === side && e.kind !== "result" && e.kind !== "answer").map((e) => ({
           ...e,
-          href: e.kind === "dossier" ? dossierHref(caseId, e.ref) : `/cases/graph?case=${encodeURIComponent(caseId)}&node=${encodeURIComponent(e.ref)}`,
-          detailLine: e.kind === "dossier" ? W.dossierDetail(e.version ?? 1, e.detail, e.marking) : `${e.detail} · ${e.marking}`,
+          // Item 0.28: a withdrawn item's place is its words alone, never a link and never its kind or marking.
+          href: e.withdrawn ? undefined : e.kind === "dossier" ? dossierHref(caseId, e.ref) : `/cases/graph?case=${encodeURIComponent(caseId)}&node=${encodeURIComponent(e.ref)}`,
+          detailLine: e.withdrawn ? undefined : e.kind === "dossier" ? W.dossierDetail(e.version ?? 1, e.detail, e.marking) : `${e.detail} · ${e.marking}`,
           newer: e.kind === "dossier" && e.latest_version !== null && e.version !== null && e.latest_version > e.version ? e.latest_version : undefined,
         })),
       })),
@@ -376,6 +405,45 @@ async function drawMode(req: Request, res: Response, conduit: Conduit, caseId: s
     if (error instanceof Answered) return;
     throw error;
   }
+}
+
+/**
+ * One saved result (0.7.7 W4): `GET …/results/{id}` as the person, then the page. The route decides who is answered (`investigate`, the
+ * case, and a result the reader may read in full: rule 3), and says one 404 for a result not in the case and one it leaves out; the page
+ * says it in the route's words and names nothing of the result. Cite it in a dossier is drawn only to a reader who may change dossiers.
+ */
+async function resultPage(
+  res: Response, conduit: Conduit, caseId: string, resultId: string, base: Record<string, unknown>,
+  extra: Record<string, unknown>, status: number,
+): Promise<void> {
+  const reply = await ask(conduit, v1("investigations", caseId, "results", resultId));
+  if (reply === undefined) return unreadable(res, caseId);
+  if (reply.status === 401) return ended(res, caseId);
+  if (reply.status === 403) {
+    const right = rightRequired(reply.json);
+    if (right !== undefined) return draw(res, caseId, 403, { kind: "right", said: W.rightNeeded(right) }, { title: W.rightTitle });
+    return notFound(res);
+  }
+  if (reply.status === 404) {
+    if (routeSentence(reply.json)?.error === "result_not_found") return draw(res, caseId, 404, { kind: "result-gone", said: W.resultGone }, { title: W.resultGoneTitle });
+    return notFound(res);
+  }
+  if (reply.status !== 200) return unreadable(res, caseId);
+  const result = resultOf(reply.json);
+  if (result === undefined) return unreadable(res, caseId);
+  const may = await offers(conduit, caseId);
+  const typed = (extra["problem"] as Problem | undefined)?.typed;
+  let choices: { value: string; text: string; checked?: boolean }[] = [];
+  if (may.change) {
+    const list = summariesOf(await must(res, conduit, caseId, v1("investigations", caseId, "dossiers")));
+    if (list === undefined) return unreadable(res, caseId);
+    choices = list.filter((d) => d.status === "working").map((d) => ({ value: d.id, text: d.hypothesis, checked: typed?.["dossier"] === d.id }));
+  }
+  const sides = [{ value: "for", text: W.sideFor, checked: typed?.["side"] === "for" }, { value: "against", text: W.sideAgainst, checked: typed?.["side"] === "against" }];
+  return draw(res, caseId, status, {
+    kind: "result", ...base, result, mayCite: may.change, choices, sides, typedComment: typed?.["comment"] ?? "",
+    savedBy: W.savedByLine(result.savedBy, result.savedWhen.day, result.savedWhen.time), graphHref: caseGraphHref(caseId),
+  }, { ...extra, title: (extra["problem"] === undefined ? "" : `${W.errorPrefix} `) + result.title });
 }
 
 function dossierHead(caseId: string, d: Dossier): Record<string, unknown> {
@@ -402,6 +470,7 @@ function modeOf(query: Record<string, unknown>): Mode | undefined {
     return nodes.length >= 1 && nodes.length <= PICK_MOST && new Set(nodes).size === nodes.length && nodes.every((n) => plain(n)) ? { kind: "pick", nodes } : undefined;
   }
   if (keys === "answer") return plain(q["answer"]) ? { kind: "answer", question: q["answer"] } : undefined;
+  if (keys === "result") return plain(q["result"]) ? { kind: "result", result: q["result"] } : undefined;
   if (!plain(q["dossier"])) return undefined;
   const dossier = q["dossier"];
   if (keys === "dossier") return { kind: "dossier", dossier };
@@ -410,6 +479,7 @@ function modeOf(query: Record<string, unknown>): Mode | undefined {
   if (keys === "compare,dossier,versions") return q["versions"] === "1" && whole(q["compare"]) ? { kind: "versions", dossier, compare: Number(q["compare"]) } : undefined;
   if (keys === "add,dossier") return q["add"] === "item" || q["add"] === "dossier" || q["add"] === "result" ? { kind: "add", dossier, what: q["add"] } : undefined;
   if (keys === "dossier,question") return q["question"] === "1" ? { kind: "question", dossier } : undefined;
+  if (keys === "comment,dossier") return plain(q["comment"]) ? { kind: "comment", dossier, entry: q["comment"] } : undefined;
   return undefined;
 }
 
@@ -463,6 +533,17 @@ async function callOf(conduit: Conduit, caseId: string, body: Record<string, unk
     if (dossiers.length === 0) return { status: 422, field: "dossiers", text: W.chooseDossier };
     return { method: "PUT", path, json: { status: "answered", dossiers }, done: "answered", from: { kind: "answer", question }, back: () => dossiersHref(caseId) };
   }
+  if (action === "result-cite") {
+    // The result's page: the dossier is chosen there, so it is the form's own field and may be missing.
+    const result = field(body, "result");
+    const side = field(body, "side");
+    const typed = { dossier, side, comment: field(body, "comment"), result };
+    if (!plain(result)) return undefined;
+    if (!plain(dossier)) return { status: 422, field: "dossier", text: W.chooseCiteDossier, typed };
+    if (side !== "for" && side !== "against") return { status: 422, field: "side", text: W.chooseSide, typed };
+    if (typed.comment.length > MAX_TEXT) return { status: 422, field: "comment", text: W.tooLong("comment"), typed };
+    return { method: "POST", path: `${base}/${encodeURIComponent(dossier)}/results`, json: { result_id: result, side, comment: typed.comment.trim() }, done: "resultCited", from: { kind: "result", result }, back: () => page(dossier) };
+  }
   if (!plain(dossier)) return undefined;
   const one = `${base}/${encodeURIComponent(dossier)}`;
   const at: Mode = { kind: "dossier", dossier };
@@ -503,6 +584,15 @@ async function callOf(conduit: Conduit, caseId: string, body: Record<string, unk
     case "dossier-take-out": {
       const entry = field(body, "entry");
       return plain(entry) ? { method: "DELETE", path: `${one}/entries/${encodeURIComponent(entry)}`, done: "takenOut", from: at, back: to } : undefined;
+    }
+    case "dossier-comment": {
+      const entry = field(body, "entry");
+      if (!plain(entry)) return undefined;
+      const typed = { comment: field(body, "comment") };
+      // The route allows an empty comment; the drawing's form does not offer one ("Enter a comment"), so the page says so before sending.
+      if (typed.comment.trim() === "") return { status: 422, field: "comment", text: W.commentEnter, typed };
+      if (typed.comment.trim().length > MAX_TEXT) return { status: 422, field: "comment", text: W.tooLong("comment"), typed };
+      return { method: "PUT", path: `${one}/entries/${encodeURIComponent(entry)}/comment`, json: { comment: typed.comment.trim() }, done: "commented", from: { kind: "comment", dossier, entry }, back: to };
     }
     case "dossier-pin": {
       const entry = field(body, "entry");
@@ -554,6 +644,8 @@ function fromOf(body: Record<string, unknown>, caseId: string): Mode {
   if (action === "dossier-item") return { kind: "add", dossier, what: "item" };
   if (action === "dossier-cite") return { kind: "add", dossier, what: "dossier" };
   if (action === "dossier-cite-result") return { kind: "add", dossier, what: "result" };
+  if (action === "dossier-comment" && plain(field(body, "entry"))) return { kind: "comment", dossier, entry: field(body, "entry") };
+  if (action === "result-cite") return { kind: "result", result: field(body, "result") };
   return plain(dossier) ? { kind: "dossier", dossier } : (void caseId, { kind: "list" });
 }
 
@@ -579,7 +671,7 @@ async function itemsPost(req: Request, res: Response, conduit: Conduit, caseId: 
     if (reply.status === 404) return notFound(res);
     if (reply.status < 200 || reply.status >= 300) return drawMode(req, res, conduit, caseId, from, { status: reply.status, field: "main-content", text: routeSentence(reply.json)?.detail ?? W.refused, typed });
   }
-  req.session.dossiersDone = { caseId, done: "items" };
+  requestContext(req).pageState.set("dossiersDone", { caseId, done: "items" });
   res.redirect(303, dossierHref(caseId, dossier));
 }
 
@@ -598,7 +690,10 @@ async function dossiersPost(req: Request, res: Response): Promise<void> {
   if (reply === undefined || reply.status >= 500) return draw(res, caseId, 502, { kind: "write-failed" }, { title: W.writeFailedTitle });
   if (reply.status === 401) return ended(res, caseId);
   if (reply.status >= 200 && reply.status < 300) {
-    req.session.dossiersDone = { caseId, done: call.done };
+    // Item 0.28 (adviser 036 point 2): a restore that left out entries whose items have been withdrawn says so.
+    const answer = typeof reply.json === "object" && reply.json !== null ? (reply.json as Record<string, unknown>) : {};
+    const leftOut = call.done === "restored" && typeof answer["notice"] === "string";
+    requestContext(req).pageState.set("dossiersDone", { caseId, done: leftOut ? "restoredLeftOut" : call.done });
     res.redirect(303, call.back(reply));
     return;
   }
@@ -612,7 +707,7 @@ async function dossiersPost(req: Request, res: Response): Promise<void> {
   // result not there is said on the page the form was on.
   if (reply.status === 404 && (sentence === undefined || sentence.error === "dossier_not_found" || sentence.error === "investigation_not_found")) return notFound(res);
   const typed: Record<string, string> = {};
-  for (const name of ["hypothesis", "node", "cited", "result", "side", "comment", "confidence"]) typed[name] = field(body, name);
+  for (const name of ["hypothesis", "node", "cited", "result", "side", "comment", "confidence", "dossier"]) typed[name] = field(body, name);
   typed["judgement"] = field(body, "text");
   typed["gap"] = field(body, "text");
   typed["dossiers"] = many(body, "dossiers").join(",");

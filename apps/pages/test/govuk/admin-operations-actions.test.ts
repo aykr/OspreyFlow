@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ADMIN_OPERATIONS_WORDS } from "../../server/views/adminOperationsWords.js";
 import { testClock } from "../support/clock.js";
 import { FRAME_READS } from "../support/frameRead.js";
@@ -106,9 +106,9 @@ describe("Admin › Operations, the actions (the govuk tree)", () => {
 
   it("OP14: pause, resume and run now are one POST each, pause with an empty body, then a 303 and a banner said once", async () => {
     for (const [action, call, said] of [
-      ["pause", "POST /v1/admin/schedules/pl-harbour/pause {}", "Harbour nightly is paused."],
-      ["resume", "POST /v1/admin/schedules/pl-harbour/resume ", "Harbour nightly runs on its schedule again."],
-      ["run", "POST /v1/admin/schedules/pl-harbour/run ", "Harbour nightly was run now."],
+      ["pause", "POST /v1/datasets/ds-harbour/ingest/recipes/pl-harbour/schedule/pause?via=operations {}", "Harbour nightly is paused."],
+      ["resume", "POST /v1/datasets/ds-harbour/ingest/recipes/pl-harbour/schedule/resume?via=operations ", "Harbour nightly runs on its schedule again."],
+      ["run", "POST /v1/datasets/ds-harbour/ingest/recipes/pl-harbour/run?via=operations {}", "Harbour nightly was run now."],
     ] as const) {
       const w = await world();
       const sent = await post(w, { action, schedule: "pl-harbour" });
@@ -144,7 +144,7 @@ describe("Admin › Operations, the actions (the govuk tree)", () => {
     expect(textOf(main)).toContain("would run more often than every 15 minutes");
     expect(main).toContain('value="*/5 * * * *"');
     expect(main).toMatch(/id="cron-error"/);
-    expect(writes(w.conduit)).toEqual(['PUT /v1/admin/schedules/pl-harbour {"cron":"*/5 * * * *","timezone":"Europe/London"}']);
+    expect(writes(w.conduit)).toEqual(['PATCH /v1/datasets/ds-harbour/ingest/recipes/pl-harbour/schedule?via=operations {"schedule_cron":"*/5 * * * *","schedule_timezone":"Europe/London"}']);
     // A good one: one PUT, a 303 and the banner.
     const good = await post(w, { action: "change", schedule: "pl-harbour", cron: "0 7 * * 1-5", timezone: "Europe/London" });
     expect(good.status).toBe(303);

@@ -8,7 +8,7 @@ import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { MANAGE_PEOPLE, account, adminConduit } from "../adminPeopleConduit.js";
 import type { AdminConduit, AdminConduitOptions } from "../adminPeopleConduit.js";
-import { MemorySessionStore } from "../../../server/sessionStore.js";
+import { MemorySessionStore } from "../../../areas/shell/server/sessionStore.js";
 import { main } from "../../../server/start.js";
 import type { Running } from "../../../server/start.js";
 import { generateSecret } from "../../support/secret.js";
@@ -279,8 +279,8 @@ test.describe("the Admin People page with scripts switched off", () => {
         await expect(page.getByRole("alert").filter({ hasText: "Moorland is removed. It is kept for 30 days." })).toHaveCount(1);
         await focusThenEnter(page, page.getByRole("button", { name: "Restore Moorland" }));
         await expect(page.getByRole("alert").filter({ hasText: "Moorland is restored." })).toHaveCount(1);
-        expect(conduit.calls.filter((call) => call.method !== "GET" && call.url.startsWith("/v1/admin")).map((call) => `${call.method} ${call.url}`)).toEqual([
-          "DELETE /v1/admin/cases/case-moorland",
+        expect(conduit.calls.filter((call) => call.method !== "GET" && (call.url.startsWith("/v1/admin") || call.url.startsWith("/v1/investigations"))).map((call) => `${call.method} ${call.url}`)).toEqual([
+          "DELETE /v1/investigations/case-moorland",
           "POST /v1/admin/cases/case-moorland/restore",
         ]);
       },

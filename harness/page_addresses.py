@@ -98,10 +98,10 @@ class PageServiceNeedsAnotherPort(ValueError):
 
 
 class PageServiceNotOnThisShape(ValueError):
-    """The page service would run on the cloud-platform shape, which has no sign-in for it yet (the
-    owner's ruling of 23 November 2026, PL7a2b case C: ADR-148 Amendment 23 item 1 needs the chart's
-    egress to the identity provider and the page service's own Entra registration, a part of its
-    own, PL7e)."""
+    """Addresses asked for the cloud-platform shape, which this module never works out: they are
+    Keycloak's, and that shape signs the page service in with Entra ID through its chart (PL7e,
+    `harness.cloud_platform._pages_signs_in_with_entra`; until PL7e, the owner's ruling of 23
+    November 2026 refused the shape here)."""
 
 
 #: A refusal's key (as the table of cases names it) and the error it is raised as.
@@ -175,11 +175,9 @@ class PageAddresses:
 # ---- the words ----------------------------------------------------------------------------------
 
 NEEDS_SIGN_IN_ON_CLOUD_PLATFORM = (
-    "the page service, the front end of every deployment, cannot run on the cloud-platform shape "
-    "yet: people would have no way to sign in to it there (the chart gives it no egress to the "
-    "identity provider, and it has no registration with the organisation's Entra ID: ADR-148 "
-    "Amendment 23). The cloud-platform shape is not offered in this release: install as small or "
-    "cluster"
+    "the page service's addresses on the cloud-platform shape are not worked out here: its chart "
+    "signs it in with the organisation's Entra ID (render the shape with its own renderer, "
+    "harness.cloud_platform)"
 )
 
 NEEDS_HTTPS = (
@@ -312,11 +310,10 @@ def _sites(config: OspreyConfig) -> Sites:
 
 
 def _on_cloud_platform(config: OspreyConfig) -> Refusal | None:
-    """The page service is not rendered for the cloud-platform shape (development or the proof of
-    concept) with the setting on: it would hold none of its three sign-in variables, and the chart
-    has no egress to the identity provider for it. No sign-in is built here, no egress is added and
-    the chart's policy is untouched; the part that gives the page service its Entra sign-in (PL7e)
-    lifts this."""
+    """No address is worked out here for the cloud-platform shape (development or the proof of
+    concept): the addresses below are Keycloak's, and that shape runs none. Its chart gives the page
+    service Entra ID's issuer, client, secret and scope (PL7e); the shape's renderer no longer asks
+    this module, so this refuses only a caller that asks it directly."""
     if config.profile is Profile.CLOUD_PLATFORM:
         return Refusal("cloud_platform", NEEDS_SIGN_IN_ON_CLOUD_PLATFORM)
     return None

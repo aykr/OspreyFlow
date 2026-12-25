@@ -96,7 +96,7 @@ export const system: AdminSection = {
   label: "System",
   group: "Running the service",
   order: 0,
-  right: "administer_system",
+  right: "manage_system",  // S1 (0.7.7): administer_system's part for this section
   get: systemGet,
   post: systemPost,
 };

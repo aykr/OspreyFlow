@@ -142,6 +142,24 @@
       }
     },
     {
+      "request": "GET /v1/admin/people/p-alex/ownership",
+      "status": 200,
+      "body": {
+        "person": "p-alex",
+        "items": [],
+        "counts": {},
+        "withheld": false,
+        "not_yet_listed": [
+          "promotions waiting for review"
+        ],
+        "only_author_cases": 0,
+        "only_author_home_cases": 0,
+        "pipeline_schedules": 0,
+        "list_schedules": 0,
+        "other_unit": false
+      }
+    },
+    {
       "request": "GET /v1/admin/people/p-alex/reach",
       "status": 200,
       "body": {
@@ -163,6 +181,24 @@
       }
     },
     {
+      "request": "GET /v1/admin/people/p-blake/ownership",
+      "status": 200,
+      "body": {
+        "person": "p-blake",
+        "items": [],
+        "counts": {},
+        "withheld": false,
+        "not_yet_listed": [
+          "promotions waiting for review"
+        ],
+        "only_author_cases": 0,
+        "only_author_home_cases": 0,
+        "pipeline_schedules": 0,
+        "list_schedules": 0,
+        "other_unit": false
+      }
+    },
+    {
       "request": "GET /v1/admin/people/p-blake/reach",
       "status": 200,
       "body": {
@@ -172,6 +208,24 @@
         "cases": "none",
         "clearance": null,
         "handling_codes": []
+      }
+    },
+    {
+      "request": "GET /v1/admin/people/p-drew/ownership",
+      "status": 200,
+      "body": {
+        "person": "p-drew",
+        "items": [],
+        "counts": {},
+        "withheld": false,
+        "not_yet_listed": [
+          "promotions waiting for review"
+        ],
+        "only_author_cases": 0,
+        "only_author_home_cases": 0,
+        "pipeline_schedules": 0,
+        "list_schedules": 0,
+        "other_unit": false
       }
     },
     {
@@ -342,12 +396,16 @@
       "body": {
         "rights": [
           "administer_system",
-          "manage_dashboards",
+          "manage_appearance",
+          "manage_cases",
+          "manage_connections",
+          "manage_datasets",
           "manage_geospatial",
+          "manage_markings",
           "manage_models",
-          "manage_ontology",
           "manage_people",
-          "manage_people",
+          "manage_private_rules",
+          "manage_system",
           "operate_schedules",
           "read_audit",
           "read_export_ledger"

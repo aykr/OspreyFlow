@@ -11,7 +11,7 @@ import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { MANAGE_PEOPLE, account, adminConduit } from "../adminPeopleConduit.js";
 import type { AdminConduit, AdminConduitOptions } from "../adminPeopleConduit.js";
-import { MemorySessionStore } from "../../../server/sessionStore.js";
+import { MemorySessionStore } from "../../../areas/shell/server/sessionStore.js";
 import { main } from "../../../server/start.js";
 import type { Running } from "../../../server/start.js";
 import { generateSecret } from "../../support/secret.js";
@@ -300,7 +300,7 @@ test.describe("the Admin People page with scripts", () => {
         await page.keyboard.press("Enter");
         await expect(page).toHaveURL(`${base}/admin?section=cases`);
         await expect(page.getByRole("alert").filter({ hasText: "Moorland is removed. It is kept for 30 days." })).toHaveCount(1);
-        expect(conduit.calls.filter((call) => call.method !== "GET" && call.url.startsWith("/v1/admin")).map((call) => `${call.method} ${call.url}`)).toEqual(["DELETE /v1/admin/cases/case-moorland"]);
+        expect(conduit.calls.filter((call) => call.method !== "GET" && (call.url.startsWith("/v1/admin") || call.url.startsWith("/v1/investigations"))).map((call) => `${call.method} ${call.url}`)).toEqual(["DELETE /v1/investigations/case-moorland"]);
         const restore = page.getByRole("button", { name: "Restore Moorland" });
         await restore.focus();
         await page.keyboard.press("Enter");
@@ -316,6 +316,46 @@ test.describe("the Admin People page with scripts", () => {
     );
   });
 
+  // 0.7.7 W11 (rule 13): Admin › Cases › Private rules by keyboard alone: the grey button by Enter, Pause's link by Enter, the question's
+  // button by Enter and its Cancel, then Resume by Enter.
+  test("PV1: Private rules by keyboard: the button by Enter, Pause by Enter, the question's button by Enter, Cancel, then Resume by Enter", async ({ page }) => {
+    await withPeople(
+      async (base, conduit) => {
+        await page.goto(`${base}/session/sign-in`);
+        await page.goto(`${base}/admin?section=cases`);
+        await page.getByRole("button", { name: "Private rules: see or pause" }).focus();
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(`${base}/admin?section=cases&private-rules=1`);
+        await page.getByRole("link", { name: "Pause k-owner's rule in Moorland" }).focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("heading", { name: "Pause k-owner's private rule in Moorland?" })).toHaveCount(1);
+        const pause = page.getByRole("button", { name: "Pause the rule" });
+        await pause.focus();
+        await page.keyboard.press("Tab");
+        await expect(page.getByRole("link", { name: "Cancel" })).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(`${base}/admin?section=cases&private-rules=1`);
+        expect(conduit.calls.filter((call) => call.method !== "GET" && call.url.startsWith("/v1/admin"))).toEqual([]);
+        await page.getByRole("link", { name: "Pause k-owner's rule in Moorland" }).focus();
+        await page.keyboard.press("Enter");
+        await pause.focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("alert").filter({ hasText: "k-owner's rule in Moorland is paused." })).toHaveCount(1);
+        const resume = page.getByRole("button", { name: "Resume k-owner's rule in Moorland" });
+        await resume.focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("alert").filter({ hasText: "k-owner's rule in Moorland is running again." })).toHaveCount(1);
+        expect(conduit.calls.filter((call) => call.method !== "GET" && call.url.startsWith("/v1/admin")).map((call) => `${call.method} ${call.url}`)).toEqual(["POST /v1/admin/private-rules/k-rule/pause", "POST /v1/admin/private-rules/k-rule/resume"]);
+      },
+      [],
+      {
+        readers_rights: [MANAGE_PEOPLE, "administer_system"],
+        cases: [{ id: "case-moorland", name: "Moorland", unit: "unit-north", dataset: null, authors: [], no_author: true }],
+        private_rules: [{ rule_id: "k-rule", investigation_id: "case-moorland", case_name: "Moorland", owner_id: "k-owner", status: "active", paused_at: null, unit: "unit-north", name: "secret", sentence: "secret" }],
+      },
+    );
+  });
+
   test("CR2: Cancel on the question by keyboard goes back to the case's page and removes nothing", async ({ page }) => {
     await withPeople(
       async (base, conduit) => {
@@ -324,7 +364,7 @@ test.describe("the Admin People page with scripts", () => {
         await page.getByRole("link", { name: "Cancel" }).focus();
         await page.keyboard.press("Enter");
         await expect(page).toHaveURL(`${base}/admin?section=cases&case=case-moorland`);
-        expect(conduit.calls.filter((call) => call.method !== "GET" && call.url.startsWith("/v1/admin"))).toEqual([]);
+        expect(conduit.calls.filter((call) => call.method !== "GET" && (call.url.startsWith("/v1/admin") || call.url.startsWith("/v1/investigations")))).toEqual([]);
       },
       [],
       {
@@ -414,5 +454,42 @@ test.describe("the Admin People page with scripts", () => {
       [],
       { sign_in_kind: "entra" },
     );
+  });
+});
+
+const OWNS_ALEX = { person: "k-alex", items: [{ kind: "view", id: "v-1", investigation_id: "c-1", label: "A private view of the case Fenwick Moor" }], counts: { view: 1 }, withheld: false, not_yet_listed: ["promotions waiting for review"], only_author_cases: 1, only_author_home_cases: 0, pipeline_schedules: 2, list_schedules: 0, other_unit: false };
+const WITH_OWNS = { readers_rights: [MANAGE_PEOPLE, "manage_organisation"], ownership: { "k-alex": OWNS_ALEX }, move_numbers: { "k-alex": { grants_ending: 3, cases_needing_new_author: 1 } } };
+
+/** 0.7.7 W12: what a person owns, and the page of what a move would change, reached and used with the keyboard or with no script. */
+async function ownsAndMove(page: import("@playwright/test").Page, base: string, conduit: AdminConduit): Promise<void> {
+  await page.goto(`${base}/session/sign-in`);
+  await page.goto(`${base}/admin?section=people&person=k-alex`);
+  await expect(page.getByRole("heading", { level: 2, name: "What Alex owns" })).toHaveCount(1);
+  await expect(page.locator("main .govuk-summary-list__row", { hasText: "Schedules that run as them" })).toContainText("2");
+  await expect(page.locator("main .govuk-summary-list__row", { hasText: "Cases with no other Author" })).toContainText("1");
+  await page.getByRole("link", { name: "See what moving Alex to another unit would change" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("What moving Alex Example would change");
+  await expect(page.getByRole("radio", { name: "unit-north", exact: true })).toHaveCount(0);
+  await page.getByRole("radio", { name: "unit-south", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await page.getByRole("button", { name: "Show what would change" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main .govuk-summary-list__row", { hasText: "Needs a new owner first" })).toContainText("1 case with no other Author.");
+  await expect(page.locator("main .govuk-summary-list__row", { hasText: "Loses" })).toContainText("3 cases");
+  expect(conduit.calls.filter((c) => c.method !== "GET" && c.url.startsWith("/v1/admin"))).toEqual([]);
+  expect(conduit.calls.some((c) => c.url === "/v1/admin/people/k-alex/move?to=unit-south")).toBe(true);
+}
+
+test.describe("what a person owns and what a move would change, with scripts", () => {
+  test("OW6: the owns section, the link under Save access by Enter, the unit chosen by Space and Show by Enter, the table; nothing written", async ({ page }) => {
+    await withPeople(async (base, conduit) => ownsAndMove(page, base, conduit), [], WITH_OWNS);
+  });
+});
+
+test.describe("what a person owns and what a move would change, with scripts off", () => {
+  test.use({ javaScriptEnabled: false });
+  test("OW7: the same, with no script: the plain GET form chosen and sent, the table, nothing written", async ({ page }) => {
+    await withPeople(async (base, conduit) => ownsAndMove(page, base, conduit), [], WITH_OWNS);
   });
 });

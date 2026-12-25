@@ -16,7 +16,7 @@
       "body": {
         "detail": {
           "error": "right_required",
-          "right": "investigate"
+          "right": "watch_in_case"
         }
       },
       "method": "GET",

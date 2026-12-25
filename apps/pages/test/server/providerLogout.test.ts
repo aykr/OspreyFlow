@@ -26,8 +26,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SignJWT, generateKeyPair } from "jose";
 
-import { IdentityProviderUnavailable } from "../../server/identity.js";
-import { SESSION_KEY_PREFIX, STAGED_KEY_PREFIX } from "../../server/sessionStore.js";
+import { IdentityProviderUnavailable } from "../../areas/shell/server/identity.js";
+import { SESSION_KEY_PREFIX, STAGED_KEY_PREFIX } from "../../areas/shell/server/sessionStore.js";
 import { captureOutput } from "../support/capture.js";
 import { BACKCHANNEL_EVENT } from "../support/fakeKeycloak.js";
 import type { LogoutTokenPlant } from "../support/fakeKeycloak.js";

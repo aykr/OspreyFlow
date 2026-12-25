@@ -87,21 +87,6 @@ export async function saveJudgement(
   return (await response.json()) as Judgement;
 }
 
-export async function listJudgements(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-): Promise<Judgement[]> {
-  const response = await fetch(
-    `${apiBaseUrl}/v1/investigations/${investigationId}/judgements`,
-    { headers: authHeaders(bearerToken) },
-  );
-  if (!response.ok) {
-    throw new Error(`GET .../judgements failed: ${response.status}`);
-  }
-  const body = (await response.json()) as { judgements: Judgement[] };
-  return body.judgements;
-}
 
 export interface SaveGapRequest {
   investigation_id: string;
@@ -127,20 +112,6 @@ export async function saveGap(
   return (await response.json()) as IntelligenceGap;
 }
 
-export async function listGaps(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-): Promise<IntelligenceGap[]> {
-  const response = await fetch(`${apiBaseUrl}/v1/investigations/${investigationId}/gaps`, {
-    headers: authHeaders(bearerToken),
-  });
-  if (!response.ok) {
-    throw new Error(`GET .../gaps failed: ${response.status}`);
-  }
-  const body = (await response.json()) as { gaps: IntelligenceGap[] };
-  return body.gaps;
-}
 
 export interface SaveAssumptionRequest {
   investigation_id: string;
@@ -169,26 +140,4 @@ export async function saveAssumption(
   return (await response.json()) as Assumption;
 }
 
-export async function listAssumptions(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-): Promise<Assumption[]> {
-  const response = await fetch(
-    `${apiBaseUrl}/v1/investigations/${investigationId}/assumptions`,
-    { headers: authHeaders(bearerToken) },
-  );
-  if (!response.ok) {
-    throw new Error(`GET .../assumptions failed: ${response.status}`);
-  }
-  const body = (await response.json()) as { assumptions: Assumption[] };
-  return body.assumptions;
-}
 
-export async function getYardstick(apiBaseUrl: string, bearerToken: string): Promise<Yardstick> {
-  const response = await fetch(`${apiBaseUrl}/v1/yardstick`, { headers: authHeaders(bearerToken) });
-  if (!response.ok) {
-    throw new Error(`GET /v1/yardstick failed: ${response.status}`);
-  }
-  return (await response.json()) as Yardstick;
-}

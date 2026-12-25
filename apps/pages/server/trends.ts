@@ -3,6 +3,8 @@
  * row `reports-trends`; scenario TB; the reports and alerts briefs of 28 November 2026, every question answered (a)):
  *
  *   GET  /reports/trends?case={case id}[&done=deleted]           the case's saved trends, each a link
+ *                                                                (0.7.7 p43: the first eight as cards with their charts, each one
+ *                                                                figures read as the person; the others by name)
  *   GET  /reports/trends?case={case id}&trend={trend id}         one trend's figures: a plain SVG chart and the table of the same figures
  *   GET  /reports/trends?case={case id}&trend={trend id}&delete=1  Delete's confirmation (Q1 (a))
  *   POST /reports/trends?case={case id}                          action=delete (`DELETE …/trends/{id}`) or action=cite (FC7, R98: `POST …/results`, then
@@ -17,15 +19,15 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { identifier } from "./plainName.js";
-import type { Place } from "./views/alertMonitoringWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { RIGHT_HELP, createOffer, placesFor, rightsOf } from "./views/reportsNav.js";
+import type { Place } from "./views/reportsNav.js";
 import { RIGHT_NEEDED_WORDS, rightNeeded, rightRequired } from "./views/rightNeededWords.js";
 import { refusalWords } from "./views/studioWords.js";
 import { BUILD_WORDS, TRENDS_WORDS, readDossiers, readFigures, readLimit, readOptions, readSaved } from "./views/trendsWords.js";
@@ -72,10 +74,13 @@ const servedPaths = (req: Request): ReadonlySet<string> => (req.app.locals["page
 
 async function open(req: Request, res: Response): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return void unreadable(res, 503);
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return void unreadable(res, 503);
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    const conduit = await door.conduit({ log: settings.log });
+    // Unreachable after the check above (nothing is awaited between them); if it were reached, the page's own 503, not a crash.
+    if (conduit === undefined) unreadable(res, 503);
+    return conduit;
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: trends: the person's access could not be prepared (502)");
@@ -106,18 +111,48 @@ async function rightsAndPlaces(req: Request, conduit: Conduit, caseId: string): 
   return { rights, places: placesFor(servedPaths(req), rights, caseId, "trends", await createOffer(conduit, caseId)) };
 }
 
+/** 0.7.7 p43 (D-323; the owner's approval of 23 December 2026): the list draws a chart for this many saved trends at most, and lists the
+ * others by name. Each is one figures read, as the person, made together; the cap bounds what opening the list costs. */
+export const CHARTS_AT_MOST = 8;
+
+/** One card's body from its own figures read: the figures drawn, the limit said (409, rule 2), or that they are not drawn here. Any
+ * other answer (a refusal, a fault, a body not read) is said on the card alone, in the page's words, and the trend's own page says why. */
+function cardOf(id: string, title: string, reply: Reply | undefined): Record<string, unknown> {
+  if (reply?.status === 200) {
+    const trend = readFigures(id, reply.json);
+    if (trend !== undefined) return { trend };
+  }
+  if (reply?.status === 409) {
+    const limit = readLimit(reply.json);
+    if (limit !== undefined) return { limit: TRENDS_WORDS.limit(title, limit.kind, limit.wouldBe, limit.cap) };
+  }
+  return { notDrawn: true };
+}
+
 async function listGet(req: Request, res: Response, conduit: Conduit, caseId: string): Promise<void> {
   const reply = await needed(conduit, res, v1("investigations", caseId, "trends"));
   if (reply === undefined) return;
   const saved = reply.status === 200 ? readSaved(reply.json) : undefined;
   if (saved === undefined) return unreadable(res);
-  const { places } = await rightsAndPlaces(req, conduit, caseId);
+  const charted = saved.slice(0, CHARTS_AT_MOST);
+  const answers = await Promise.all(charted.map((t) => ask(conduit, { path: v1("investigations", caseId, "trends", t.id, "figures") })));
+  if (answers.some((a) => a?.status === 401)) return draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") });
+  const { rights, places } = await rightsAndPlaces(req, conduit, caseId);
+  // C.1 (058), the drawing's card: Cite in a dossier and Delete under each chart, offered as the trend's page offers them (an Editor or
+  // Author of the case who holds the right, never the right alone), and read only when there is a card to put them under.
+  const editor = charted.length > 0 ? await isEditorOf(conduit, caseId) : false;
+  const mayCite = editor && rights?.has("record_assessment") === true;
+  const mayDelete = editor && rights?.has("run_analysis") === true;
+  const rest = saved.slice(CHARTS_AT_MOST);
   draw(res, 200, {
     kind: "list",
     places,
     done: req.query["done"] === "deleted" ? TRENDS_WORDS.deleted : undefined,
     newHref: listHref(caseId, "&new=1"),
     trends: saved.map((t) => ({ href: trendHref(caseId, t.id), title: t.title, outside: t.outside })),
+    cards: charted.map((t, n) => ({ href: trendHref(caseId, t.id), title: t.title, outside: t.outside, savedOn: t.savedOn, chartId: `trend-chart-${n + 1}`, citeHref: mayCite ? trendHref(caseId, t.id, "#cite") : undefined, deleteHref: mayDelete ? trendHref(caseId, t.id, "&delete=1") : undefined, ...cardOf(t.id, t.title, answers[n]) })),
+    rest: rest.map((t) => ({ href: trendHref(caseId, t.id), title: t.title, outside: t.outside })),
+    restLine: rest.length > 0 ? TRENDS_WORDS.rest(CHARTS_AT_MOST, rest.length) : undefined,
   });
 }
 

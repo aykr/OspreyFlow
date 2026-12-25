@@ -73,6 +73,7 @@ import type { AddressInfo } from "node:net";
 
 import { answerFor, readRequest } from "./searchConduit.js";
 import type { Hit } from "./searchConduit.js";
+import { withParts } from "@ospreyflow/glass-shared";
 
 /** The markings of the fixture's scheme, lowest first: a reader sees what is at or below their clearance. */
 export const MARKINGS = ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"] as const;
@@ -183,7 +184,7 @@ export interface Call {
 
 /** One audit row of a write the fixture carried out, as the route records one. */
 export interface Audit {
-  action: "make_board" | "share_board" | "delete_board" | "draw_item" | "draw_link" | "edit_drawn_item" | "withdraw_drawn_item" | "decide_board_match" | "set_drawn_picture" | "choose_drawn_picture" | "promote_drawn_items" | "board_same_as" | "link_type_propose" | "place_on_board" | "attach_evidence";
+  action: "make_board" | "share_board" | "delete_board" | "draw_item" | "draw_link" | "edit_drawn_item" | "withdraw_drawn_item" | "decide_board_match" | "set_drawn_picture" | "choose_drawn_picture" | "promote_drawn_items" | "board_same_as" | "link_type_propose" | "entity_type_propose" | "place_on_board" | "attach_evidence" | "expand_on_board" | "take_off_board";
   board_id?: string;
   start?: string;
   item_id?: string;
@@ -206,6 +207,9 @@ export interface Canned {
 }
 
 export interface BoardsConduitOptions {
+  /** ET-S (0.7.7): the entity types proposed in the case so far, by name, with their class (`BoardOpened.proposed_node_types`); each is
+   * offered among the case's node types too, as `Boards.case_node_types` offers it. A new item's `new_type` adds one. */
+  proposedTypes?: Record<string, string>;
   /** GG4e2: the layout route's answer in place of its own (after the gates and the body), and each body it was sent, as text. */
   layout_answer?: Canned;
   layout_calls?: string[];
@@ -263,6 +267,13 @@ export interface BoardsConduitOptions {
   matchesMore?: boolean;
   matches_answer?: Canned;
   matches_no_answer?: boolean;
+  /** 0.7.7 W7: `POST …/boards/{b}/references/{n}/expand`'s world. `neighbours` are each item's linked items one link away (the route reads
+   * them as the reader, so one above their clearance is never placed or counted); `limit` is `EXPAND_LIMIT` (50 when not given); `answer`
+   * is a canned answer after the gates, and `calls` each node it was asked for. */
+  expand?: { neighbours: Record<string, string[]>; limit?: number; answer?: Canned; calls?: string[] };
+  /** 0.7.7 W7 (seat 2 030; D-379): `POST …/boards/{b}/references/take-off`'s world. `answer` is a canned answer after the gates and the
+   * body's check; `calls` each body it was sent. Otherwise it answers as the route does (`Boards.take_off`). */
+  takeOff?: { answer?: Canned; calls?: unknown[] };
   /** The drawn items, by element id, whose watch has ended: no live watch is sent for them. */
   unwatched?: string[];
   watches_answer?: Canned;
@@ -460,7 +471,7 @@ export function drawingBodyRefusal(kind: "item" | "link" | "edit", contentType: 
   }
   const given = body as Record<string, unknown>;
   const asserted = ["label", "marking", "grading", "source_note", "source_document"];
-  const fields = kind === "item" ? [...asserted, "type", "properties", "icon", "x", "y"] : kind === "link" ? [...asserted, "type", "source", "target", "new_type"] : [...asserted, "properties", "icon"];
+  const fields = kind === "item" ? [...asserted, "type", "properties", "icon", "x", "y", "new_type"] : kind === "link" ? [...asserted, "type", "source", "target", "new_type"] : [...asserted, "properties", "icon"];
   const extra = Object.keys(given).find((key) => !fields.includes(key));
   if (extra !== undefined) return fastApi("extra_forbidden", [extra], "Extra inputs are not permitted");
   const edit = kind === "edit";
@@ -485,6 +496,18 @@ export function drawingBodyRefusal(kind: "item" | "link" | "edit", contentType: 
     if (extraNew !== undefined) return fastApi("extra_forbidden", ["new_type", extraNew], "Extra inputs are not permitted");
     if (typeof n["name"] !== "string" || n["name"] === "" || n["name"].length > 48) return fastApi("string_too_short", ["new_type", "name"], "String should have at least 1 character");
     if (typeof n["reason"] !== "string" || n["reason"].length > 2000) return fastApi("string_type", ["new_type", "reason"], "Input should be a valid string");
+  }
+  // ET-S (0.7.7): `NewEntityType` (name 1 to 48, pole_class 1 to 20, reason at most 2000; nothing else), then
+  // `DrawnItemInput._type_is_the_new_type`.
+  if (kind === "item" && given["new_type"] !== undefined && given["new_type"] !== null) {
+    const n = given["new_type"] as Record<string, unknown>;
+    if (typeof n !== "object" || Array.isArray(n)) return fastApi("model_attributes_type", ["new_type"], "Input should be a valid dictionary or object to extract fields from");
+    const extraNew = Object.keys(n).find((key) => !["name", "pole_class", "reason"].includes(key));
+    if (extraNew !== undefined) return fastApi("extra_forbidden", ["new_type", extraNew], "Extra inputs are not permitted");
+    if (typeof n["name"] !== "string" || n["name"] === "" || n["name"].length > 48) return fastApi("string_too_short", ["new_type", "name"], "String should have at least 1 character");
+    if (typeof n["pole_class"] !== "string" || n["pole_class"] === "" || n["pole_class"].length > 20) return fastApi("string_too_short", ["new_type", "pole_class"], "String should have at least 1 character");
+    if (typeof n["reason"] !== "string" || n["reason"].length > 2000) return fastApi("string_type", ["new_type", "reason"], "Input should be a valid string");
+    if (given["type"] !== n["name"]) return fastApi("value_error", [], "Value error, an item naming a new type takes that type");
   }
   // `_Asserted._has_a_source_note` (ADR-143 Amendment 8 item 7): a model validator, after the fields.
   if (!edit) {
@@ -619,13 +642,14 @@ export function openedOf(board: Board, reader: Reader, options: BoardsConduitOpt
       }),
     ),
     missing,
-    node_types: ["Person", "Vessel", "Organisation"],
+    node_types: ["Person", "Vessel", "Organisation", ...Object.keys(options.proposedTypes ?? {})],
+    proposed_node_types: { ...(options.proposedTypes ?? {}) },
     link_types: ["KNOWS", "OWNS"],
     markings: within,
     ceiling: within.at(-1) ?? null,
     grading_scheme: (options.grading ?? GRADES_5X5X5).scheme,
     grading_grades: options.grading ?? GRADES_5X5X5,
-    may_draw: board.created_by === reader.id && reader.rights.includes("submit_data"),
+    may_draw: board.created_by === reader.id && withParts(reader.rights).includes("submit_data"),
   };
 }
 
@@ -656,7 +680,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
     const caseId = match[1] ?? "";
     const boardId = match[2] ?? "";
     // `_READS_BOARDS` (`investigate`) and the Viewer gate: the list of promotions is the one promotion route left (FC8).
-    for (const right of ["investigate"]) if (!reader.rights.includes(right)) return { status: 403, body: rightRefusal(right) };
+    for (const right of ["work_boards"]) if (!withParts(reader.rights).includes(right)) return { status: 403, body: rightRefusal(right) };
     const found = options.cases.find((c) => c.id === caseId);
     if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return { status: 404, body: NOT_FOUND_CASE };
     const board = options.boards.find((b) => b.id === boardId);
@@ -679,7 +703,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
     const boardId = match[2] ?? "";
     const nodeId = match[3];
     const writing = method !== "GET";
-    for (const right of writing ? ["submit_data", "investigate"] : ["investigate"]) if (!reader.rights.includes(right)) return { status: 403, body: rightRefusal(right) };
+    for (const right of writing ? ["submit_data", "work_boards"] : ["work_boards"]) if (!withParts(reader.rights).includes(right)) return { status: 403, body: rightRefusal(right) };
     const found = options.cases.find((c) => c.id === caseId);
     if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return { status: 404, body: NOT_FOUND_CASE };
     if (writing && reader.viewerCases?.includes(found.id) === true) return { status: 403, body: LEVEL_REFUSAL };
@@ -782,7 +806,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
     const boardId = match[2];
     const deciding = method === "POST";
     // `_READS_BOARDS` for the reads (`investigate`), `_DRAWS` for a decision (`submit_data`, then `investigate`).
-    for (const right of deciding ? ["submit_data", "investigate"] : ["investigate"]) if (!reader.rights.includes(right)) return { status: 403, body: rightRefusal(right) };
+    for (const right of deciding ? ["submit_data", "work_boards"] : ["work_boards"]) if (!withParts(reader.rights).includes(right)) return { status: 403, body: rightRefusal(right) };
     const found = options.cases.find((c) => c.id === caseId);
     if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return { status: 404, body: NOT_FOUND_CASE };
     if (deciding && reader.viewerCases?.includes(found.id) === true) return { status: 403, body: LEVEL_REFUSAL };
@@ -873,7 +897,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
     const itemId = match[4];
     const withdrawing = match[5] !== undefined;
     // `_DRAWS`: `submit_data`, then `investigate`.
-    for (const right of ["submit_data", "investigate"]) if (!reader.rights.includes(right)) return { status: 403, body: rightRefusal(right) };
+    for (const right of ["submit_data", "work_boards"]) if (!withParts(reader.rights).includes(right)) return { status: 403, body: rightRefusal(right) };
     const found = options.cases.find((c) => c.id === caseId);
     if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return { status: 404, body: NOT_FOUND_CASE };
     if (reader.viewerCases?.includes(found.id) === true) return { status: 403, body: LEVEL_REFUSAL };
@@ -924,7 +948,27 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
       const opened = openedOf(board, reader, options, found.owning_unit) as { node_types: string[]; link_types: string[] };
       const type = given["type"] as string;
       if (onBoard === "items") {
-        if (!opened.node_types.includes(type)) return drawingRefused("not_in_the_model", `${type} is not a type of this case's model: ask a data engineer to add it`, 422);
+        // ET-S (0.7.7): a new entity type, proposed as `declare_drawn_item` proposes it: `propose_types` asked (403 naming it), then
+        // `LinkTypeService.propose_entity`'s refusals in its own words (`proposal_refused`), then the item drawn under it.
+        const newEntity = given["new_type"] as { name?: unknown; pole_class?: unknown; reason?: unknown } | undefined;
+        let proposing: { name: string; pole_class: string } | undefined;
+        if (newEntity !== undefined) {
+          if (!reader.rights.includes("propose_types")) return { status: 403, body: { detail: { error: "right_required", right: "propose_types" } } };
+          const name = typeof newEntity.name === "string" ? newEntity.name.trim() : "";
+          if (!/^[A-Z][A-Za-z0-9]{1,47}$/.test(name)) {
+            return drawingRefused("proposal_refused", "A type name is a capital letter, then letters and digits, such as Drone or PatrolBoat, at most 48 characters.", 422);
+          }
+          const listedName = ONTOLOGY.entity_types.find((t) => t.name.toLowerCase() === name.toLowerCase())?.name;
+          if (listedName !== undefined) return drawingRefused("proposal_refused", `${listedName} is already a type in the ontology: use it instead.`, 422);
+          const why = typeof newEntity.reason === "string" ? newEntity.reason.trim() : "";
+          if (why === "" || why.length > 2000) return drawingRefused("proposal_refused", "Say why a new type is needed: a reason of at most 2000 characters.", 422);
+          if (!["person", "object", "location", "event", "organisation"].includes(newEntity.pole_class as string)) {
+            return drawingRefused("proposal_refused", "Choose what kind of thing it is: a person, an object, a location, an event or an organisation.", 422);
+          }
+          if (name in (options.proposedTypes ?? {})) return drawingRefused("proposal_refused", `${name} is already offered in this case: use it instead.`, 422);
+          proposing = { name, pole_class: newEntity.pole_class as string };
+        }
+        if (!opened.node_types.includes(type) && type !== proposing?.name) return drawingRefused("not_in_the_model", `${type} is not a type of this case's model: ask a data engineer to add it`, 422);
         const entity = ONTOLOGY.entity_types.find((t) => t.name === type);
         const properties = (given["properties"] ?? {}) as Record<string, unknown>;
         const known = new Set(entity?.properties.map((p) => p.name));
@@ -936,6 +980,11 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
         if (given["source_document"]) return drawingRefused("no_such_document", "that document is not one this case holds", 422);
         return {
           carry: () => {
+            // ET-S: the proposal is kept with its item alone (the route undoes one whose item is refused).
+            if (proposing !== undefined) {
+              options.proposedTypes = { ...(options.proposedTypes ?? {}), [proposing.name]: proposing.pole_class };
+              audits.push({ action: "entity_type_propose", board_id: board.id, type: proposing.name, classification: "" });
+            }
             drawnCount += 1;
             const id = `d-drawn-${drawnCount}`;
             const item = `i-drawn-${drawnCount}`;
@@ -1087,7 +1136,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
       if (token === undefined) return send(401, { detail: "Not authenticated" });
       const reader = options.readers.find((r) => r.token === token);
       if (!reader) return send(401, { detail: UNKNOWN_BEARER });
-      for (const right of ["submit_data", "investigate"]) if (!reader.rights.includes(right)) return send(403, rightRefusal(right));
+      for (const right of ["submit_data", "work_boards"]) if (!withParts(reader.rights).includes(right)) return send(403, rightRefusal(right));
       const found = options.cases.find((c) => c.id === layoutMatch[1]);
       if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return send(404, NOT_FOUND_CASE);
       if (reader.viewerCases?.includes(found.id) === true) return send(403, LEVEL_REFUSAL);
@@ -1147,7 +1196,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
       if (token === undefined) return send(401, { detail: "Not authenticated" });
       const reader = options.readers.find((r) => r.token === token);
       if (!reader) return send(401, { detail: UNKNOWN_BEARER });
-      for (const right of ["submit_data", "investigate"]) if (!reader.rights.includes(right)) return send(403, rightRefusal(right));
+      for (const right of ["submit_data", "work_boards"]) if (!withParts(reader.rights).includes(right)) return send(403, rightRefusal(right));
       const found = options.cases.find((c) => c.id === sameAsMatch[1]);
       if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return send(404, NOT_FOUND_CASE);
       if (reader.viewerCases?.includes(found.id) === true) return send(403, LEVEL_REFUSAL);
@@ -1174,6 +1223,99 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
       audits.push({ action: "board_same_as", board_id: board.id });
       return send(201, { edge_id: edgeId });
     }
+    // 0.7.7 W7: *Expand* (`expand_on_board`), in its route's order: the bearer, `_DRAWS` (submit_data, then investigate), the case's Editor
+    // gate, the board and its creator, then the item (on the board and seen: else the one 404 `item_not_found`), the canned answer, then
+    // more than the limit placing nothing (409 `too_many_to_place`, its words in `detail.message`), then the neighbours the reader may see.
+    const expandMatch = /^\/v1\/investigations\/([^/]+)\/boards\/([^/]+)\/references\/([^/]+)\/expand$/.exec(path);
+    if (expandMatch) {
+      if (method !== "POST") return send(405, { detail: "Method Not Allowed" });
+      const header = req.headers["authorization"];
+      const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+      if (token === undefined) return send(401, { detail: "Not authenticated" });
+      const reader = options.readers.find((r) => r.token === token);
+      if (!reader) return send(401, { detail: UNKNOWN_BEARER });
+      for (const right of ["submit_data", "work_boards"]) if (!withParts(reader.rights).includes(right)) return send(403, rightRefusal(right));
+      const found = options.cases.find((c) => c.id === expandMatch[1]);
+      if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return send(404, NOT_FOUND_CASE);
+      if (reader.viewerCases?.includes(found.id) === true) return send(403, LEVEL_REFUSAL);
+      const board = options.boards.find((x) => x.id === expandMatch[2]);
+      if (!board || board.case_id !== found.id || !(board.shared || board.created_by === reader.id)) return send(404, NOT_FOUND_BOARD);
+      if (board.created_by !== reader.id) return send(403, NOT_CREATOR);
+      const world = options.expand ?? { neighbours: {} };
+      const node = decodeURIComponent(expandMatch[3] as string);
+      world.calls?.push(node);
+      const seen = (id: string): boolean => options.items.some((i) => i.id === id && i.withdrawn !== true && clears(reader, i.marking));
+      if (!(board.drawn.includes(node) || board.references.includes(node)) || !seen(node)) return send(404, { error: "item_not_found" });
+      if (world.answer !== undefined) return send(world.answer.status, world.answer.body);
+      const near = [...new Set((world.neighbours[node] ?? []).filter((id) => id !== node && seen(id)))];
+      const limit = world.limit ?? 50;
+      if (near.length > limit) return send(409, { detail: { error: "too_many_to_place", message: `${near.length} items are linked to it, more than the ${limit} one expand places. Search the case and place the ones you want instead.` } });
+      const added = near.filter((id) => !board.references.includes(id) && !board.drawn.includes(id));
+      board.references.push(...added);
+      if (added.length > 0) audits.push({ action: "expand_on_board", board_id: board.id });
+      return send(200, { added });
+    }
+    // 0.7.7 W7 (seat 2 030; D-379): *Take off this sketch* (`take_off_board`), in its route's order: the bearer, `_DRAWS` (submit_data,
+    // then investigate), the case's Editor gate, the body (`BoardTakeOff`: 1 to 50 ids, `links_go`, `links_expected` (needed with `links_go`; only 0 without it), nothing else: 422), the board and its
+    // creator (`own_board`), then each id: a reference placed on this board that the reader sees, else the one 404 `not_a_placed_reference`
+    // (unseen and missing alike, rule 3); an item drawn on it, 409 `drawn_item`; links drawn on this board touching them that the reader
+    // sees, unless `links_go`, 409 `links_would_go` with the counts alone; then those links withdrawn and the references taken off.
+    const takeOffMatch = /^\/v1\/investigations\/([^/]+)\/boards\/([^/]+)\/references\/take-off$/.exec(path);
+    if (takeOffMatch) {
+      if (method !== "POST") return send(405, { detail: "Method Not Allowed" });
+      const header = req.headers["authorization"];
+      const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+      if (token === undefined) return send(401, { detail: "Not authenticated" });
+      const reader = options.readers.find((r) => r.token === token);
+      if (!reader) return send(401, { detail: UNKNOWN_BEARER });
+      for (const right of ["submit_data", "work_boards"]) if (!withParts(reader.rights).includes(right)) return send(403, rightRefusal(right));
+      const found = options.cases.find((c) => c.id === takeOffMatch[1]);
+      if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return send(404, NOT_FOUND_CASE);
+      if (reader.viewerCases?.includes(found.id) === true) return send(403, LEVEL_REFUSAL);
+      let given: unknown;
+      try {
+        given = JSON.parse(sent);
+      } catch {
+        return send(422, { detail: [{ type: "json_invalid", loc: ["body"], msg: "JSON decode error" }] });
+      }
+      if (typeof given !== "object" || given === null || Array.isArray(given)) return send(422, { detail: [{ type: "model_attributes_type", loc: ["body"], msg: "Input should be a valid dictionary or object to extract fields from" }] });
+      const body = given as Record<string, unknown>;
+      const extra = Object.keys(body).find((key) => key !== "node_ids" && key !== "links_go" && key !== "links_expected");
+      if (extra !== undefined) return send(422, { detail: [{ type: "extra_forbidden", loc: ["body", extra], msg: "Extra inputs are not permitted" }] });
+      const ids = body["node_ids"];
+      if (!Array.isArray(ids) || ids.length < 1 || ids.length > 50 || !ids.every((id) => typeof id === "string")) return send(422, { detail: [{ type: "list_type", loc: ["body", "node_ids"], msg: "Input should be a list of 1 to 50 ids" }] });
+      if (body["links_go"] !== undefined && typeof body["links_go"] !== "boolean") return send(422, { detail: [{ type: "bool_type", loc: ["body", "links_go"], msg: "Input should be a valid boolean" }] });
+      const expected = body["links_expected"];
+      if (expected !== undefined && expected !== null && (typeof expected !== "number" || !Number.isInteger(expected) || expected < 0)) return send(422, { detail: [{ type: "int_type", loc: ["body", "links_expected"], msg: "Input should be a whole number, 0 or more" }] });
+      if (body["links_go"] === true && (expected === undefined || expected === null)) return send(422, { detail: [{ type: "value_error", loc: ["body"], msg: "Value error, links_go needs links_expected: how many links the person was told go" }] });
+      if (body["links_go"] !== true && expected !== undefined && expected !== null && expected !== 0) return send(422, { detail: [{ type: "value_error", loc: ["body"], msg: "Value error, links_expected above 0 needs links_go" }] });
+      const board = options.boards.find((x) => x.id === takeOffMatch[2]);
+      if (!board || board.case_id !== found.id || !(board.shared || board.created_by === reader.id)) return send(404, NOT_FOUND_BOARD);
+      if (board.created_by !== reader.id) return send(403, NOT_CREATOR);
+      const world = options.takeOff ?? {};
+      world.calls?.push(body);
+      if (world.answer !== undefined) return send(world.answer.status, world.answer.body);
+      const wanted = [...new Set(ids as string[])];
+      const seen = (id: string): boolean => options.items.some((i) => i.id === id && i.withdrawn !== true && clears(reader, i.marking));
+      const drawnHere = (id: string): boolean => board.drawn.includes(id) && options.items.find((i) => i.id === id)?.withdrawn !== true;
+      if (wanted.some((id) => !seen(id) || !(board.references.includes(id) || drawnHere(id)))) {
+        return send(404, { error: "not_a_placed_reference", detail: "That item is not on this sketch as an item from the dataset, or you may not see it. Nothing was taken off." });
+      }
+      if (wanted.some(drawnHere)) return send(409, { error: "drawn_item", detail: "That item was drawn on this sketch: use Withdraw to take it off. Nothing was taken off." });
+      const going = options.links.filter((l) => l.drawn?.board_id === board.id && l.withdrawn !== true && clears(reader, l.marking) && (wanted.includes(l.source) || wanted.includes(l.target)));
+      if (going.length > 0 && body["links_go"] !== true) {
+        const said = going.length === 1 ? "1 link" : `${going.length} links`;
+        return send(409, { detail: { error: "links_would_go", links: going.length, items: wanted.length, message: `${said} drawn on this sketch would be withdrawn with it. Ask again with links_go to take it off with them. Nothing was taken off.` } });
+      }
+      if (body["links_go"] === true && expected !== going.length) {
+        const said = going.length === 1 ? "1 link" : `${going.length} links`;
+        return send(409, { detail: { error: "links_changed", links: going.length, message: `The links drawn to it on this sketch have changed: ${said} would be withdrawn with it now. Nothing was taken off.` } });
+      }
+      for (const link of going) link.withdrawn = true;
+      board.references = board.references.filter((id) => !wanted.includes(id));
+      audits.push({ action: "take_off_board", board_id: board.id });
+      return send(200, { taken_off: wanted, links_withdrawn: going.length });
+    }
     // FC9 (R94 (2)): *Add to the board* (`place_on_board`) and *Attach evidence* (`attach_evidence`), each in its route's own order:
     // the router, the bearer, `_DRAWS` (submit_data, then investigate), the case's Editor gate; then the route's own checks; then the
     // board and its creator; then the item (or link) read as the reader (rule 3: unseen and missing alike, the board's one 404).
@@ -1185,7 +1327,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
       if (token === undefined) return send(401, { detail: "Not authenticated" });
       const reader = options.readers.find((r) => r.token === token);
       if (!reader) return send(401, { detail: UNKNOWN_BEARER });
-      for (const right of ["submit_data", "investigate"]) if (!reader.rights.includes(right)) return send(403, rightRefusal(right));
+      for (const right of ["submit_data", "work_boards"]) if (!withParts(reader.rights).includes(right)) return send(403, rightRefusal(right));
       const found = options.cases.find((c) => c.id === fc9Match[1]);
       if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return send(404, NOT_FOUND_CASE);
       if (reader.viewerCases?.includes(found.id) === true) return send(403, LEVEL_REFUSAL);
@@ -1292,7 +1434,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
       if (token === undefined) return send(401, { detail: "Not authenticated" });
       const reader = options.readers.find((r) => r.token === token);
       if (!reader) return send(401, { detail: UNKNOWN_BEARER });
-      if (!reader.rights.includes("investigate")) return send(403, rightRefusal("investigate"));
+      if (!withParts(reader.rights).includes("search_records")) return send(403, rightRefusal("search_records"));
       const found = options.cases.find((c) => c.id === searchMatch[1]);
       if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return send(404, NOT_FOUND_CASE);
       let given: unknown;
@@ -1323,7 +1465,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
       if (token === undefined) return send(401, { detail: "Not authenticated" });
       const reader = options.readers.find((r) => r.token === token);
       if (!reader) return send(401, { detail: UNKNOWN_BEARER });
-      if (!reader.rights.includes("investigate")) return send(403, rightRefusal("investigate"));
+      if (!withParts(reader.rights).includes("work_graph")) return send(403, rightRefusal("work_graph"));
       const found = options.cases.find((c) => c.id === endsRead[1]);
       if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return send(404, NOT_FOUND_CASE);
       const visible = (id: string): Item | undefined => options.items.find((i) => i.id === id && i.withdrawn !== true && clears(reader, i.marking));
@@ -1342,7 +1484,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
       if (token === undefined) return send(401, { detail: "Not authenticated" });
       const reader = options.readers.find((r) => r.token === token);
       if (!reader) return send(401, { detail: UNKNOWN_BEARER });
-      if (!reader.rights.includes("investigate")) return send(403, rightRefusal("investigate"));
+      if (!withParts(reader.rights).includes("work_graph")) return send(403, rightRefusal("work_graph"));
       const found = options.cases.find((c) => c.id === itemRead[1]);
       if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return send(404, NOT_FOUND_CASE);
       const item = options.items.find((i) => i.id === itemRead[2] && i.withdrawn !== true && clears(reader, i.marking));
@@ -1362,8 +1504,8 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
       if (token === undefined) return send(401, { detail: "Not authenticated" });
       const reader = options.readers.find((r) => r.token === token);
       if (!reader) return send(401, { detail: UNKNOWN_BEARER });
-      const need = documentsMatch ? "investigate" : "extract_files";
-      if (!reader.rights.includes(need)) return send(403, rightRefusal(need));
+      const need = documentsMatch ? "read_documents" : "extract_files";
+      if (!withParts(reader.rights).includes(need)) return send(403, rightRefusal(need));
       const found = options.cases.find((c) => c.id === ((documentsMatch ?? findingsMatch)?.[1] ?? ""));
       if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return send(404, NOT_FOUND_CASE);
       const held = (options.documents ?? []).filter((d) => clears(reader, d.marking ?? "OFFICIAL"));
@@ -1394,7 +1536,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
       if (token === undefined) return send(401, { detail: "Not authenticated" });
       const reader = options.readers.find((r) => r.token === token);
       if (!reader) return send(401, { detail: UNKNOWN_BEARER });
-      if (!reader.rights.includes("investigate")) return send(403, rightRefusal("investigate"));
+      if (!withParts(reader.rights).includes("work_graph")) return send(403, rightRefusal("work_graph"));
       const found = options.cases.find((c) => c.id === submissionsMatch[1]);
       if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return send(404, NOT_FOUND_CASE);
       return canned(options.submissions_answer, options.submissions_no_answer, () => {
@@ -1563,9 +1705,10 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
     }
     if (route === "scheme") return canned(options.scheme_answer, options.scheme_no_answer, () => send(200, { name: "synthetic-scheme", classification: [...MARKINGS] }));
     if (route === "rights") return canned(options.rights_answer, options.rights_no_answer, () => send(200, { rights: [...reader.rights].sort() }));
-    // The route-level rights, before the case's gate: a write needs `submit_data` (listed first), and every route `investigate`.
-    const rights = method === "GET" ? ["investigate"] : ["submit_data", "investigate"];
-    for (const right of rights) if (!reader.rights.includes(right)) return send(403, rightRefusal(right));
+    // The route-level rights, before the case's gate: a write needs `submit_data` (listed first), and every route the sketches' part
+    // (S1: `work_boards`, the part `_READS_BOARDS` and `_DRAWS` are asked as; a holder of `investigate` holds it, `withParts`).
+    const rights = method === "GET" ? ["work_boards"] : ["submit_data", "work_boards"];
+    for (const right of rights) if (!withParts(reader.rights).includes(right)) return send(403, rightRefusal(right));
     // The case's gate: no such case, another unit, no level: one 404. Then, for a write, a level too low: 403.
     const found = options.cases.find((c) => c.id === caseId);
     if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return send(404, NOT_FOUND_CASE);

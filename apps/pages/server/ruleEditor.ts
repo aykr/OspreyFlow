@@ -11,10 +11,12 @@
  * condition or a count is never sent unless the page's own checks pass, and a route's refusal of a blank is said at its field. Preview
  * on the last 90 days (`POST …/rules/preview`) runs the saved draft within the rule's one dataset (Amendment 9); Test (`POST
  * …/rules/{id}/test`) over its last 30 days, as the person testing; Deploy (`POST …/rules/{id}/make-live`) is offered only to a holder of
- * Deploy alert rules who did not write the draft, once it is tested, and the route refuses the writer whatever the page draws.
+ * Deploy alert rules whose Deploy the draft's read says yes to (`may_deploy`, 0.7.7 item 0.20: they wrote no part of it, it is tested,
+ * and its owner reads its pattern), and the route decides whatever the page draws.
  *
- * **Access control is the Conduit's.** Each read and write is the person's (`conduit.ts`); who wrote the draft is the route's
- * `proposed_by`, compared with the person's own id (`GET /v1/me`) only to say what is offered. A draft never runs: the route keeps it
+ * **Access control is the Conduit's.** Each read and write is the person's (`conduit.ts`); whether they may deploy the draft is the
+ * route's `may_deploy`, a yes or no, never who wrote it; `proposed_by` is compared with the person's own id (`GET /v1/me`) only to
+ * show the writer their drawn pattern. A draft never runs: the route keeps it
  * off every run (`test_a_saved_draft_keeps_its_rule_files_and_never_runs`), and the page and the list say so.
  */
 import type { Request, Response } from "express";
@@ -24,7 +26,7 @@ import type { Conduit } from "./conduit.js";
 import { identifier } from "./plainName.js";
 import { ask, draftHref, draw, drawDraft, notFound, open, readDraft, readForm, unreadable } from "./ruleDraft.js";
 import type { Settings } from "./ruleDraft.js";
-import { DRAFT_WORDS, SEVERITIES, bodyOf, keptOf, problemOf } from "./views/ruleDraftWords.js";
+import { DRAFT_WORDS, SEVERITIES, bodyOf, keptOf, ownerProblem, problemOf } from "./views/ruleDraftWords.js";
 import { RIGHT_NEEDED_WORDS, rightRequired } from "./views/rightNeededWords.js";
 import type { Offer } from "./views/ruleDraftWords.js";
 import {
@@ -48,7 +50,10 @@ import {
 } from "./views/ruleEditorWords.js";
 import type { DraftVersion, HeldRule } from "./views/ruleEditorWords.js";
 import { RULES_PATH as RULES_BASE, rulesHref } from "./views/rulesWords.js";
-import { basemapOf } from "./views/caseMapWords.js";
+import { RULES_REFUSED_WORDS, personRefusal } from "./views/rulesRefusedWords.js";
+import { levelRequired } from "./views/rightNeededWords.js";
+import { answerRefusal } from "./rulesRefused.js";
+import { basemapBuiltOf, basemapOf } from "./views/caseMapWords.js";
 
 /** The case map's drawing words, said of an area (`modules/map/caseMapDraw.ts` reads them, `{n}` the corners so far). */
 const AREA_DRAW_WORDS = {
@@ -61,7 +66,8 @@ const AREA_DRAW_WORDS = {
   max: "64",
 } as const;
 import { readPatterns } from "./views/watchesWords.js";
-import { refusalWords } from "./views/studioWords.js";
+import { refusalWords, rightName } from "./views/studioWords.js";
+import { withParts } from "@ospreyflow/glass-shared";
 
 type Fields = Record<string, unknown>;
 const W = EDITOR_WORDS;
@@ -72,6 +78,10 @@ const countOfSentence = (sentence: Fields): Fields | undefined => {
   return typeof f === "object" && f !== null && (f as Fields)["kind"] === "count" ? (f as Fields) : undefined;
 };
 
+/** W6: the rights Change the pattern needs (the list `GET …/patterns`: the patterns' part, `watch_in_case` since S1; the save
+ * `PUT …/draft/pattern`: Author alert rules). */
+const mayChangePattern = (rights: ReadonlySet<string>): boolean => rights.has("watch_in_case") && rights.has("author_rules");
+
 /** The person's id alone (`GET /v1/me`), as `whoIs` reads it. */
 const whoIsId = async (conduit: Conduit): Promise<string | undefined> => (await whoIs(conduit)).id;
 
@@ -80,7 +90,8 @@ async function whoIs(conduit: Conduit): Promise<{ id: string | undefined; rights
   const [me, rights] = await Promise.all([ask(conduit, { path: v1("me") }), ask(conduit, { path: v1("me", "rights") })]);
   const id = me?.status === 200 && typeof (me.json as Fields | null)?.["id"] === "string" ? ((me.json as Fields)["id"] as string) : undefined;
   const list = rights?.status === 200 ? (rights.json as Fields | null)?.["rights"] : undefined;
-  return { id, rights: new Set(Array.isArray(list) ? (list.filter((r) => typeof r === "string") as string[]) : []) };
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it.
+  return { id, rights: new Set(withParts(Array.isArray(list) ? (list.filter((r) => typeof r === "string") as string[]) : [])) };
 }
 
 /**
@@ -105,13 +116,17 @@ export async function editorParts(conduit: Conduit, caseId: string, ruleId: stri
   const relationship = typeof sentence["relationship"] === "object" && sentence["relationship"] !== null ? (sentence["relationship"] as Fields) : undefined;
   const who = await whoIs(conduit);
   const writer = who.id !== undefined && who.id === version.proposedBy;
-  const mayDeploy = who.rights.has("deploy_rules");
+  const holdsRight = who.rights.has("deploy_rules");
   // FE13 (a), R208 (2): a private rule's owner makes it live alone while the draft keeps it private (no one else can read it); the
   // route still asks them Deploy alert rules and a tested draft.
   const alone = ownerAlone(held, version, who.id);
+  // 0.7.7 item 0.20 (ADR-146 Amendment 12): Deploy is offered only on the draft read's yes (`may_deploy`), which says, as Make live
+  // decides, whether this reader wrote any part of the draft (not only whether they saved it last), and why not in the words that
+  // exist; the right is the page's to name, as before.
+  const refusal = version.mayDeploy ? undefined : version.deployRefusal;
   const deploy = alone
-    ? !mayDeploy ? { said: W.needsRight } : !version.tested ? { said: W.ownerUntested } : { offered: true, said: W.ownerDeploys }
-    : writer ? { said: W.writer } : !mayDeploy ? { said: W.needsRight } : !version.tested ? { said: W.untested } : { offered: true };
+    ? !holdsRight ? { said: W.needsRight } : version.mayDeploy ? { offered: true, said: W.ownerDeploys } : { said: refusal === "rule_untested" ? W.ownerUntested : deployRefusalWords(refusal) }
+    : refusal === "rule_writer_cannot_deploy" ? { said: W.writer } : !holdsRight ? { said: W.needsRight } : version.mayDeploy ? { offered: true } : { said: deployRefusalWords(refusal) };
   // The rule as one sentence: the compile route's own words (it reads no store); a sentence it cannot say is said so.
   const sentenceWords = version.patternId === undefined ? await sentenceSaid(conduit, caseId, sentence) : undefined;
   return {
@@ -126,11 +141,23 @@ export async function editorParts(conduit: Conduit, caseId: string, ruleId: stri
     linkWords: relationship === undefined ? undefined : linkWords(relationship, offer.model, subject, offer.lists),
     linkHref: `${draftHref(caseId, ruleId)}&link=1`,
     tested: version.tested,
+    // W6: Change the pattern is offered to a person who may read the saved-patterns list (`watch_in_case`, read level) and save the
+    // draft's pattern (`author_rules`, the rules place, Author level). Rights are all the page can know; the routes decide the rest.
+    changePattern: version.patternId !== undefined && mayChangePattern(who.rights) ? `${draftHref(caseId, ruleId)}&pattern=1` : undefined,
     deploy,
     sentence: version.patternId === undefined ? (sentenceWords ?? W.sentenceUnsaid) : undefined,
-    // The S4 review's M3: the drawn pattern is the writer's own, which the query builder (at `investigate`) opens to no one else.
-    showPattern: version.drawnPatternId === undefined || !writer || !who.rights.has("investigate") ? undefined : `/cases/patterns?case=${encodeURIComponent(caseId)}&pattern=${encodeURIComponent(version.drawnPatternId)}${version.patternVersion === undefined ? "" : `&version=${version.patternVersion}`}`,
+    // The S4 review's M3: the drawn pattern is the writer's own, which the query builder (at `watch_in_case`) opens to no one else.
+    showPattern: version.drawnPatternId === undefined || !writer || !who.rights.has("watch_in_case") ? undefined : `/cases/patterns?case=${encodeURIComponent(caseId)}&pattern=${encodeURIComponent(version.drawnPatternId)}${version.patternVersion === undefined ? "" : `&version=${version.patternVersion}`}`,
   };
+}
+
+/** 0.7.7 item 0.20: the draft read's no to Deploy in the words the page already says for the route's refusal of it. */
+function deployRefusalWords(refusal: string | undefined): string {
+  return refusal === "rule_writer_cannot_deploy" ? W.writer
+    : refusal === "rule_untested" ? W.untested
+    : refusal === "rule_owner_cannot_read_pattern" ? W.ownerCannotRead(undefined)
+    : refusal === "private_rule_cannot_be_shared" ? (DRAFT_WORDS.problems["privateShared"] ?? W.deployRefused)
+    : W.deployRefused;
 }
 
 /** Saves the draft with `changes` to what it holds (its conditions or count), its frame as saved. */
@@ -177,7 +204,9 @@ async function afterSave(res: Response, o: Opened, caseId: string, sent: Awaited
   if (sent.status === 403) return draw(res, 403, { kind: "refused", message: DRAFT_WORDS.level, back: rulesHref(caseId) });
   const refused = sent.status === 422 ? refusedAt(sent.json) : undefined;
   if (refused !== undefined && refused.field !== "") return redraw({ [refused.field]: refused.words });
-  if (sent.status === 409) return void res.redirect(303, `${draftHref(caseId, o.ruleId)}&problem=${problemOf(409, sent.json) === "privateShared" ? "privateShared" : "changeRefused"}`);
+  const problem = sent.status === 409 ? problemOf(409, sent.json) : undefined;
+  // 0.7.7 item 0.19: the owner's refusal said as itself; any other 409 as before.
+  if (sent.status === 409) return void res.redirect(303, `${draftHref(caseId, o.ruleId)}&problem=${problem === "privateShared" || problem?.startsWith("owner") ? problem : "changeRefused"}`);
   if (sent.status >= 400 && sent.status < 500) return notFound(res);
   return unreadable(res, o.settings, DRAFT_WORDS.notSaved);
 }
@@ -358,6 +387,71 @@ export async function patternNewPage(req: Request, res: Response, caseId: string
   return unreadable(res, settings, DRAFT_WORDS.notSaved);
 }
 
+/**
+ * W6 (control 4; the owner's 016 and 017): `GET|POST /rules?case=…&draft=…&pattern=1`, change a pattern draft's saved pattern. Each saved
+ * pattern is offered once, at its latest version (the list's own answer), and the route saves that latest version. The draft's own
+ * `max_matches` and severity are sent back as they are. A draft already on the chosen pattern's latest version sends nothing, since the
+ * route clears a draft's test on any save: the page says nothing has changed. A refusal is said in the page's words.
+ */
+export async function patternChangePage(req: Request, res: Response, caseId: string): Promise<void> {
+  const o = await opened(req, res, caseId);
+  if (o === undefined) return;
+  const patternId = o.draft.version.patternId;
+  if (patternId === undefined) return notFound(res);
+  const back = draftHref(caseId, o.ruleId);
+  if (!mayChangePattern((await whoIs(o.conduit)).rights)) return draw(res, 403, { kind: "refused", message: W.changePatternNeeds(rightName("watch_in_case"), rightName("author_rules")), back });
+  const listed = await ask(o.conduit, { path: v1("investigations", caseId, "patterns") });
+  if (listed?.status === 401) return draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") });
+  if (listed !== undefined && listed.status >= 400 && listed.status < 500) return answerRefusal(res, listed.status, listed.json, { text: DRAFT_WORDS.back, href: back }, RULES_REFUSED_WORDS.doing["author_rules"] as string);
+  const patterns = listed?.status === 200 ? readPatterns(listed.json) : undefined;
+  if (patterns === undefined) return unreadable(res, o.settings);
+  const posted = req.method === "POST";
+  const chosen = posted ? field(req, "pattern_id") : patternId;
+  const page = (status: number, errors?: Record<string, string>): void =>
+    draw(res, status, {
+      kind: "pattern-change",
+      title: W.changePatternTitle,
+      action: `${back}&pattern=1`,
+      back,
+      name: o.draft.frame.name,
+      patterns: patterns.map((p) => ({ value: p.id, label: p.version === undefined ? p.name : W.patternAtLatest(p.name, p.version), hint: p.id === patternId ? W.patternInUse : undefined, checked: p.id === chosen })),
+      errors,
+    });
+  if (!posted) return page(200);
+  const picked = patterns.find((p) => p.id === chosen);
+  if (picked === undefined) return page(400, { pattern_id: W.errors.pattern });
+  // The route clears a draft's test on any save, so a draft already on this pattern's latest version is not saved again.
+  if (picked.id === patternId && picked.version !== undefined && picked.version === o.draft.version.patternVersion) return void res.redirect(303, `${back}&done=same`);
+  const body = { name: o.draft.frame.name, dataset_id: o.draft.datasetId, pattern_id: picked.id, ...(o.draft.version.maxMatches === undefined ? {} : { max_matches: o.draft.version.maxMatches }), severity: o.draft.version.severity ?? "medium" };
+  const sent = await ask(o.conduit, { method: "PUT", path: v1("investigations", caseId, "rules", o.ruleId, "draft", "pattern"), json: body });
+  if (sent === undefined || sent.status >= 500) return unreadable(res, o.settings, DRAFT_WORDS.notSaved);
+  if (sent.status === 401) return draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") });
+  if (sent.status === 200) return void res.redirect(303, `${back}&done=pattern`);
+  const code = (sent.json as Fields | null)?.["error"];
+  if (sent.status === 403) {
+    if (personRefusal(403, sent.json) !== undefined || levelRequired(403, sent.json) !== undefined) return answerRefusal(res, 403, sent.json, { text: DRAFT_WORDS.back, href: back }, RULES_REFUSED_WORDS.doing["author_rules"] as string);
+    return draw(res, 403, { kind: "refused", message: DRAFT_WORDS.level, back });
+  }
+  if (sent.status === 404 && code === "pattern_not_found") return page(400, { pattern_id: W.patternGone });
+  if (sent.status === 409 && code === "rule_dataset_fixed") return page(409, { pattern_id: DRAFT_WORDS.problems["datasetFixed"] as string });
+  if (sent.status === 409 && code === "private_rule_cannot_be_shared") return page(409, { pattern_id: DRAFT_WORDS.problems["privateShared"] as string });
+  if (sent.status === 409 && code === "rule_change_refused") return page(409, { pattern_id: DRAFT_WORDS.problems["changeRefused"] as string });
+  if (sent.status === 409 && code === "rule_owner_cannot_read_pattern") return page(409, { pattern_id: ownerRefusal(sent.json) });
+  if (sent.status === 422) return page(422, { pattern_id: W.patternInvalid });
+  return notFound(res);
+}
+
+/**
+ * 0.7.7 item 0.19: the route's `rule_owner_cannot_read_pattern` in the page's words: with the owner's name where it gives one (Change the
+ * pattern, Deploy), or why the owner could not be asked.
+ */
+function ownerRefusal(body: unknown): string {
+  const problem = ownerProblem(body);
+  if (problem !== "ownerPattern") return DRAFT_WORDS.problems[problem] as string;
+  const name = (body as Fields | null)?.["owner_name"];
+  return W.ownerCannotRead(typeof name === "string" && name !== "" ? name : undefined);
+}
+
 /** `GET|POST …&draft=…&link=1` (the kind, then on to its page) and `…&link={kind}` (its fields, saving the draft with it). */
 export async function linkPage(req: Request, res: Response, caseId: string): Promise<void> {
   const asked = req.query["link"];
@@ -415,6 +509,7 @@ export async function linkPage(req: Request, res: Response, caseId: string): Pro
       areaMap = {
         page: "rule-area",
         basemap: providers?.status === 200 ? basemapOf(providers.json) : null,
+        basemapBuilt: providers?.status === 200 ? basemapBuiltOf(providers.json) : true,
         worker: (res.locals["assetIfBuilt"] as (name: string) => string)("modules/map/worker.js"),
         words: W.mapWords,
         draw: { words: AREA_DRAW_WORDS },
@@ -486,7 +581,12 @@ export async function editorAct(req: Request, res: Response, caseId: string): Pr
     }
     if (sent !== undefined && (sent.status === 409 || sent.status === 403)) {
       const error = (sent.json as Fields | null)?.["error"];
-      const said = sent.status !== 409 ? W.deployRefused : error === "rule_writer_cannot_deploy" ? W.writer : error === "private_rule_cannot_be_shared" ? DRAFT_WORDS.problems["privateShared"] : W.deployRefused;
+      const said =
+        sent.status !== 409 ? W.deployRefused
+        : error === "rule_writer_cannot_deploy" ? W.writer
+        : error === "private_rule_cannot_be_shared" ? DRAFT_WORDS.problems["privateShared"]
+        : error === "rule_owner_cannot_read_pattern" ? ownerRefusal(sent.json)
+        : W.deployRefused;
       return drawDraft(req, res, caseId, o.ruleId, sent.status, { result: said });
     }
     if (sent !== undefined && sent.status >= 400 && sent.status < 500) return notFound(res);

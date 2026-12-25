@@ -97,7 +97,6 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Literal
 
-import jwt
 from pydantic import BaseModel, ConfigDict
 
 from conduit_common.valkey_compat import reply
@@ -160,17 +159,6 @@ class SessionEventResponse(BaseModel):
     recorded: bool
 
 
-def claims_of(token: str) -> dict[str, Any]:
-    """A token's claims, read without checking its signature. **Only for a token the resolver has
-    accepted just before**: it is how this module reads the session claim the resolver does not
-    return, and decides nothing about whether a token is valid."""
-    try:
-        claims = jwt.decode(token, options={"verify_signature": False})
-    except jwt.PyJWTError:
-        return {}
-    return claims if isinstance(claims, dict) else {}
-
-
 def pages_client_for(mapping: ClaimMapping, environ: Mapping[str, str] | None = None) -> str | None:
     """The client the page service signs a person in as, which is the only client whose token may
     report a sign-in or a sign-out; None where it cannot be known, and then no token is admitted.
@@ -200,7 +188,7 @@ def page_client_claims(mapping: ClaimMapping) -> tuple[str, ...]:
 
 
 def from_page_service(
-    claims: dict[str, Any],
+    claims: Mapping[str, Any],
     pages_client: str | None,
     client_claims: tuple[str, ...] = ("azp", "appid"),
 ) -> bool:
@@ -215,7 +203,7 @@ def from_page_service(
     return bool(named) and all(isinstance(c, str) and c == pages_client for c in named)
 
 
-def _session_claim(claims: dict[str, Any]) -> tuple[str, str] | None:
+def _session_claim(claims: Mapping[str, Any]) -> tuple[str, str] | None:
     """(basis, the claim's value as text) of the session, or None for a token that names none."""
     sid = claims.get("sid")
     if isinstance(sid, str) and _SID.match(sid):
@@ -227,7 +215,7 @@ def _session_claim(claims: dict[str, Any]) -> tuple[str, str] | None:
     return None
 
 
-def _channel(claims: dict[str, Any]) -> str:
+def _channel(claims: Mapping[str, Any]) -> str:
     for name in ("azp", "appid"):
         value = claims.get(name)
         if isinstance(value, str) and _CHANNEL.match(value):
@@ -235,7 +223,7 @@ def _channel(claims: dict[str, Any]) -> str:
     return "unknown"
 
 
-def _issuer(claims: dict[str, Any]) -> str:
+def _issuer(claims: Mapping[str, Any]) -> str:
     value = claims.get("iss")
     return value if isinstance(value, str) else ""
 
@@ -285,7 +273,11 @@ class SignInWatch:
         return held if isinstance(held, bytes) else str(held).encode()
 
     def _reference(
-        self, secret: bytes, principal: Principal, claims: dict[str, Any], session: tuple[str, str]
+        self,
+        secret: bytes,
+        principal: Principal,
+        claims: Mapping[str, Any],
+        session: tuple[str, str],
     ) -> str:
         basis, value = session
         message = b"\0".join(
@@ -294,7 +286,7 @@ class SignInWatch:
         )
         return hmac.new(secret, message, hashlib.sha256).hexdigest()[:32]
 
-    def _ttl(self, claims: dict[str, Any], basis: str) -> int:
+    def _ttl(self, claims: Mapping[str, Any], basis: str) -> int:
         exp = claims.get("exp")
         life = exp - self._clock() if isinstance(exp, int | float) else 0
         ttl = life + LEEWAY_SECONDS
@@ -337,19 +329,19 @@ class SignInWatch:
 
     # --- the Conduit sees a session -------------------------------------------------------------
 
-    async def note_seen(self, token: str, principal: Principal) -> None:
-        """Writes one `sign_in_seen` row the first time a session is seen by any replica. Never
-        raises: a store that cannot be asked, or an audit store that cannot be written, is a
-        miss."""
+    async def note_seen(self, token: str, principal: Principal, claims: Mapping[str, Any]) -> None:
+        """Writes one `sign_in_seen` row the first time a session is seen by any replica. `claims`
+        are the token's as the resolver checked them (`PrincipalResolver.resolve_checked`; ADR-163
+        step 5): this module never decodes a token. Never raises: a store that cannot be asked, or
+        an audit store that cannot be written, is a miss."""
         try:
-            await self._note_seen(token, principal)
+            await self._note_seen(token, principal, claims)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - fail open: a record's fault never locks anyone out
             self._miss("note a session", exc)
 
-    async def _note_seen(self, token: str, principal: Principal) -> None:
-        claims = claims_of(token)
+    async def _note_seen(self, token: str, principal: Principal, claims: Mapping[str, Any]) -> None:
         session = _session_claim(claims)
         if session is None:
             self.unidentified += 1
@@ -414,21 +406,23 @@ class SignInWatch:
         message = b"\0".join(part.encode() for part in ("osprey-report-v1", kind, token))
         return hmac.new(secret, message, hashlib.sha256).hexdigest()[:32]
 
-    def _report_ttl(self, claims: dict[str, Any]) -> int:
+    def _report_ttl(self, claims: Mapping[str, Any]) -> int:
         """A report is remembered as long as its token could still be accepted: its remaining life
         and the resolver's leeway, and never the session's twelve hours."""
         exp = claims.get("exp")
         life = exp - self._clock() if isinstance(exp, int | float) else 0
         return int(min(max(life + LEEWAY_SECONDS, LEEWAY_SECONDS), MAX_MEMORY_SECONDS))
 
-    async def record_event(self, token: str, principal: Principal, kind: EventKind) -> bool:
+    async def record_event(
+        self, token: str, principal: Principal, kind: EventKind, claims: Mapping[str, Any]
+    ) -> bool:
         """Writes the `sign_in` or `sign_out` row for the person of `token` and no one else; False
         only for a repeat of the same report (the same token, the same kind). Every sign-in and
         every sign-out of the page service is a row, whatever the identity provider's session: the
         row's `session` reference ties it to the Conduit's other rows for that session. Raises
         `AuditWriteError` when the row cannot be written (the route's 503), with the report
-        released so that a retry records it."""
-        claims = claims_of(token)
+        released so that a retry records it. `claims` are the token's as the resolver checked them
+        (ADR-163 step 5)."""
         session = _session_claim(claims)
         reference: str | None = None
         key: str | None = None

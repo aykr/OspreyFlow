@@ -19,13 +19,17 @@ test.beforeEach(async ({ context }) => {
 });
 
 /** The h1's size and every h2's in main, as drawn (px). */
-const sizes = (page: Page): Promise<{ h1: number[]; h2: number[] }> =>
+const sizes = (page: Page): Promise<{ h1: number[]; h2: number[]; legend: number[]; empty: number[] }> =>
   page.evaluate(() => {
     const px = (el: Element): number => Number.parseFloat(getComputedStyle(el).fontSize);
     return {
       h1: Array.from(document.querySelectorAll("main h1")).map(px),
       // The side column's panel titles (16px or 19px; Metrics' too) stay as they are (R223): not the page's own headings.
-      h2: Array.from(document.querySelectorAll("main h2:not(.panel-frames__title, .live-metrics > h2)")).map(px),
+      // ADR-155 (5c0c5b546; UX09b): the graph's canvas furniture keeps its own sizes, asserted apart in the test: the Key's heading is the
+      // compact legend's 14px, and the empty canvas's Welcome back and Where to start are 16px.
+      h2: Array.from(document.querySelectorAll("main h2:not(.panel-frames__title, .live-metrics > h2, .live-graph__legend h2, .live-graph__welcome h2, .live-graph__start h2)")).map(px),
+      legend: Array.from(document.querySelectorAll("main .live-graph__legend h2")).map(px),
+      empty: Array.from(document.querySelectorAll("main :is(.live-graph__welcome, .live-graph__start) h2")).map(px),
     };
   });
 
@@ -87,7 +91,12 @@ for (const width of [1440, 390]) {
       for (const [kind, paths] of [["view", VIEW_PATHS], ["ordinary", ORDINARY_PATHS]] as const) {
         for (const path of paths) {
           await openCases(page, base, path);
-          const { h1, h2 } = await sizes(page);
+          const { h1, h2, legend, empty } = await sizes(page);
+          if (kind === "view") {
+            expect(legend.length, `${path}: the legend's heading is drawn`).toBeGreaterThan(0);
+            expect(legend, `${path}: the compact legend's heading (ADR-155)`).toEqual(legend.map(() => 14));
+            expect(empty, `${path}: the empty canvas's headings (ADR-155)`).toEqual(empty.map(() => 16));
+          }
           const [size1, size2] = want[kind];
           expect(h1.length, `${path}: an h1`).toBeGreaterThan(0);
           expect(h1, `${path}: the h1s of a ${kind} page`).toEqual(h1.map(() => size1));

@@ -25,7 +25,7 @@ import type { Page } from "@playwright/test";
 
 import { buildIdentity } from "../../scripts/identity.mjs";
 import { buildSigninAssets } from "../../../../packages/themes/govuk/signinAssets.mjs";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";
 import { buildScratchAssets } from "./helpServer.js";

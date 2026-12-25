@@ -51,6 +51,7 @@ import {
   roleLabel,
   roleRefusalWords,
   savedOf,
+  startRights,
   versionsOf,
 } from "../views/adminRolesWords.js";
 import type { Catalogue, Custom } from "../views/adminRolesWords.js";
@@ -133,6 +134,7 @@ function catalogueView(req: Request, catalogue: Catalogue): SectionOutcome {
       preset: r.gives.length > 0 ? ADMIN_ROLES_WORDS.preset(r.gives.map(roleLabel)) : null,
       rights: rightsInWords(r.rights),
       rightsCount: ADMIN_ROLES_WORDS.rightsCount(r.rights.length),
+      holders: ADMIN_ROLES_WORDS.holders(r.holders),
       copy: { href: copyHref(r.id), words: ADMIN_ROLES_WORDS.copyLink(r.label), rest: ADMIN_ROLES_WORDS.copyRest(r.label) },
     })),
     custom: catalogue.custom.map((r) => ({
@@ -157,15 +159,18 @@ function catalogueView(req: Request, catalogue: Catalogue): SectionOutcome {
 interface Kept {
   name: string;
   rights: string[];
+  /** The rights the role started from holds, as the catalogue read them: drawn as boxes even where no built-in role gives them. */
+  held?: string[];
 }
 
-function formPage(status: number, catalogue: Catalogue, giver: string[], role: { id: string; name: string } | null, kept: Kept, errors: { field: string; words: string }[]): SectionOutcome {
+function formPage(status: number, catalogue: Catalogue, giver: string[], role: { id: string; name: string } | null, kept: Kept, errors: { field: string; words: string }[], notes: string[] = []): SectionOutcome {
   const held = new Set(giver);
   const view = {
     kind: "form",
     role: role?.id ?? null,
     name: kept.name,
-    groups: formGroups(catalogue, kept.rights, held),
+    notes,
+    groups: formGroups(catalogue, kept.rights, held, kept.held ?? []),
     errors,
     errorOn: Object.fromEntries(errors.map((e) => [e.field, e.words])),
   };
@@ -181,17 +186,22 @@ async function formGet(conduit: Conduit, roleId: string | null, copy: string | u
   const { catalogue } = read;
   let start: Kept = { name: "", rights: [] };
   let role: { id: string; name: string } | null = null;
+  // S1 (adviser 030 row 1): a role is read through its parts, and a copy leaves the second of a forbidden pair unticked, saying so.
+  let leftOut: (readonly [string, string])[] = [];
   if (roleId !== null) {
     const found = catalogue.custom.find((r) => r.id === roleId);
     if (!found) return { kind: "not-found" };
     role = { id: found.id, name: found.name };
-    start = { name: found.name, rights: found.rights };
+    const rights = startRights(found.rights, false).rights;
+    start = { name: found.name, rights, held: rights };
   } else if (copy !== undefined) {
     const built = catalogue.builtIn.find((r) => r.id === copy);
     const custom = catalogue.custom.find((r) => r.id === copy);
-    if (built) start = { name: ADMIN_ROLES_WORDS.copyName(built.label), rights: built.rights };
-    else if (custom) start = { name: ADMIN_ROLES_WORDS.copyName(custom.name), rights: custom.rights };
-    else return { kind: "not-found" };
+    const from = built ? { name: built.label, rights: built.rights } : custom ? { name: custom.name, rights: custom.rights } : undefined;
+    if (from === undefined) return { kind: "not-found" };
+    const read = startRights(from.rights, true);
+    start = { name: ADMIN_ROLES_WORDS.copyName(from.name), rights: read.rights, held: startRights(from.rights, false).rights };
+    leftOut = read.leftOut;
   }
   const giverRead = await giverFor(conduit);
   if (stops(giverRead)) return giverRead;
@@ -201,7 +211,8 @@ async function formGet(conduit: Conduit, roleId: string | null, copy: string | u
       return page(200, ADMIN_ROLES_WORDS.editTitle(role.name), { kind: "cannot", words: ADMIN_ROLES_WORDS.cannotChange(listed(cannot.map((r) => rightsInWords([r])))) }, true, giverRead.giver);
     }
   }
-  return formPage(200, catalogue, giverRead.giver, role, start, []);
+  const notes = leftOut.map(([a, b]) => ADMIN_ROLES_WORDS.pairLeftOut(rightsInWords([a]), rightsInWords([b])));
+  return formPage(200, catalogue, giverRead.giver, role, start, [], notes);
 }
 
 async function savePost(req: Request, conduit: Conduit, body: Record<string, unknown>): Promise<SectionOutcome> {
@@ -215,7 +226,7 @@ async function savePost(req: Request, conduit: Conduit, body: Record<string, unk
   const found = roleId === null ? undefined : catalogue.custom.find((r) => r.id === roleId);
   if (roleId !== null && !found) return { kind: "not-found" };
   const role = found ? { id: found.id, name: found.name } : null;
-  const kept: Kept = { name: typeof body["name"] === "string" ? body["name"].trim() : "", rights: ticked(body, "rights") };
+  const kept: Kept = { name: typeof body["name"] === "string" ? body["name"].trim() : "", rights: ticked(body, "rights"), held: found ? startRights(found.rights, false).rights : [] };
   const again = async (status: number, errors: { field: string; words: string }[]): Promise<SectionOutcome> => {
     const giverRead = await giverFor(conduit);
     return stops(giverRead) ? giverRead : formPage(status, catalogue, giverRead.giver, role, kept, errors);

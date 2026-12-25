@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: 07 ready</title>
+<desc id="d">The end of a cloud server install: the address, who to sign in as, the one-time code hidden until S, what to do next, and to keep the folder private. The screen, line by line:
+OspreyFlow install
+
+  Your answers   &gt;   Plan   &gt;   Install   &gt;   [ Ready ]
+  ██████████████████████████  All 4 steps done
+  ────────────────────────────────────────────────────────────
+
+  OspreyFlow is ready
+
+    Open it          https://osprey.example.org
+    Sign in as       admin
+    One-time code    ••••-••••-••••     press S to show it, once
+                     It is not kept in any file, or in the log.
+                     They choose a password at first sign-in.
+
+    Keep the folder .cloud/small-aws, and keep it private: it is needed to
+    change or remove this server.
+
+    Next             invite people in Admin &gt; People
+    Back it up       ospreyflow backup
+
+  ────────────────────────────────────────────────────────────
+  S  show the code   Enter  I have passed it on, finish</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  Your answers   &gt;   Plan   &gt;   Install   &gt;   [ Ready ]</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  ██████████████████████████  All 4 steps done</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  OspreyFlow is ready</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">    Open it          https://osprey.example.org</text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">    Sign in as       admin</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">    One-time code    ••••-••••-••••     press S to show it, once</text>
+<text x="18" y="229" xml:space="preserve" style="white-space:pre">                     It is not kept in any file, or in the log.</text>
+<text x="18" y="247" xml:space="preserve" style="white-space:pre">                     They choose a password at first sign-in.</text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">    Keep the folder .cloud/small-aws, and keep it private: it is needed to</text>
+<text x="18" y="301" xml:space="preserve" style="white-space:pre">    change or remove this server.</text>
+<text x="18" y="337" xml:space="preserve" style="white-space:pre">    Next             invite people in Admin &gt; People</text>
+<text x="18" y="355" xml:space="preserve" style="white-space:pre">    Back it up       ospreyflow backup</text>
+<text x="18" y="391" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="409" xml:space="preserve" style="white-space:pre">  S  show the code   Enter  I have passed it on, finish</text>
+</g>
+</svg>

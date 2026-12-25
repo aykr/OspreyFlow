@@ -24,6 +24,8 @@ export const ALERT_QUEUE_WORDS = {
   title: "Alerts",
   queueLede: "The alerts the service sends you for this case. This page only shows them.",
   casesLede: "Choose a case to see its alert queue.",
+  /** 0.7.7 (seat5 007, 009): the same choice, reached from a menu leaf that needs a case. */
+  chooseFor: (leaf: string): string => `Choose a case to open ${leaf}.`,
   columns: ["Alert", "Kind", "Severity", "State", "When", "Case", "Graph"],
   /** The journey (group 5): each row offers Show on the graph, the page that says what it brings first; the alert's name says which. */
   showOnGraph: "Show on the graph",
@@ -241,7 +243,8 @@ export function alertHref(id: string): string {
 
 /** A link to a case's queue: the case's id as one encoded piece, keeping the closed choice made before a case was chosen (the tree's
  * Closed alerts on the no-case page: hold review M1). */
-export function caseLinks(cases: { id: string; name: string }[], closed = false, mine = false): CaseLink[] {
+export function caseLinks(cases: { id: string; name: string }[], closed = false, mine = false, to?: (caseId: string) => string): CaseLink[] {
+  if (to !== undefined) return cases.map((item) => ({ name: item.name, href: to(item.id) }));
   return cases.map((item) => ({ name: item.name, href: `${QUEUE_PATH}?case=${encodeURIComponent(item.id)}${closed ? "&status=closed" : ""}${mine ? "&show=mine" : ""}` }));
 }
 

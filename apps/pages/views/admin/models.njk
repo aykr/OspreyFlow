@@ -45,6 +45,7 @@
 {% if view.addable %}<p><a href="{{ view.newHref }}">{{ words.addEngine }}</a></p>
 {% endif %}{% if view.checks | length %}{% set rows = [] %}{% for c in view.checks %}{% set rows = (rows.push([{ text: c.name + " " + words.checkedNote }, { text: c.before }]), rows) %}{% endfor %}
 {% call(head) heads(words.checkedColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.checked, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
+{% endif %}{#- 0.7.7 W13: the answers marked wrong are on Audit now; the line is offered to a holder of both rights its part needs. -#}{% if mayDo(["read_audit", "manage_models"]) %}<p>{{ words.wrongMoved }} <a href="/admin?section=audit">{{ words.wrongMovedLink }}</a>.</p>
 {% endif %}<h2>{{ words.jobsHeading }}</h2>
 <ul>{% for d in view.defaults %}<li>{{ d }}</li>{% endfor %}</ul>
 <p><a href="{{ view.askHref }}">{{ words.chooseAskLink }}</a></p>

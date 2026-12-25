@@ -21,13 +21,12 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { identifier } from "./plainName.js";
-import type { Place } from "./views/alertMonitoringWords.js";
 import { offers } from "./dossiers.js";
 import { SIDE_WORDS, dossierOf, dossiersHref } from "./views/dossiersWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
@@ -38,6 +37,7 @@ import {
 import type { Publication, ReportPublication } from "./views/publishedWords.js";
 import { CANVAS_WORDS, reportOf } from "./views/reportCanvasWords.js";
 import { RIGHT_HELP, createOffer, placesFor, rightsOf } from "./views/reportsNav.js";
+import type { Place } from "./views/reportsNav.js";
 import { refusalWords } from "./views/studioWords.js";
 import { RIGHT_NEEDED_WORDS, rightNeeded, rightRequired } from "./views/rightNeededWords.js";
 
@@ -80,13 +80,16 @@ async function ask(conduit: Conduit, path: string, json?: unknown): Promise<Repl
 
 async function conduitAs(req: Request, res: Response): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     unreadable(res, 503);
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    const conduit = await door.conduit({ log: settings.log });
+    // Unreachable after the check above (nothing is awaited between them); if it were reached, the page's own 503, not a crash.
+    if (conduit === undefined) unreadable(res, 503);
+    return conduit;
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: published: the person's access could not be prepared (502)");
@@ -182,7 +185,7 @@ const reportRow = (caseId: string, p: ReportPublication, mayWithdraw: boolean): 
 /** Both lists, each read strictly, as rows, newest first (each is sent newest first; a tie keeps the dossier first). `undefined` when the
  * page has answered in their place: a refusal, or either list unreadable, which is the whole page's "could not be read", never half a
  * list (rule 2). */
-async function rowsOf(res: Response, conduit: Conduit, caseId: string, mayWithdraw: boolean): Promise<Row[] | undefined> {
+async function rowsOf(res: Response, conduit: Conduit, caseId: string, mayWithdraw: { dossier: boolean; report: boolean }): Promise<Row[] | undefined> {
   const dossierBody = await read(res, conduit, listPath(caseId, "dossier"));
   if (dossierBody === undefined) return undefined;
   const dossiers = publicationsOf(dossierBody);
@@ -191,12 +194,14 @@ async function rowsOf(res: Response, conduit: Conduit, caseId: string, mayWithdr
   if (reportBody === undefined) return undefined;
   const reports = reportPublicationsOf(reportBody);
   if (reports === undefined) return void unreadable(res);
-  const rows = [...dossiers.map((p) => dossierRow(caseId, p, mayWithdraw)), ...reports.map((p) => reportRow(caseId, p, mayWithdraw))];
+  const rows = [...dossiers.map((p) => dossierRow(caseId, p, mayWithdraw.dossier)), ...reports.map((p) => reportRow(caseId, p, mayWithdraw.report))];
   return rows.map((r, i) => ({ r, i, t: new Date(r.at).getTime() })).sort((a, z) => z.t - a.t || a.i - z.i).map(({ r }) => r);
 }
 
 async function listPage(req: Request, res: Response, conduit: Conduit, caseId: string): Promise<void> {
-  const rows = await rowsOf(res, conduit, caseId, (await offers(conduit, caseId)).change);
+  // S1-P: a withdraw asks `record_assessment` and its kind's part, a dossier's `work_dossiers`, a report's `write_case_reports`.
+  const may = await offers(conduit, caseId);
+  const rows = await rowsOf(res, conduit, caseId, { dossier: may.change && may.dossiers, report: may.change && may.reports });
   if (rows === undefined) return;
   const rights = await rightsOf_(conduit);
   const places: Place = placesFor(servedPaths(req), rights, caseId, "published", await createOffer(conduit, caseId));
@@ -238,7 +243,7 @@ async function reportPage(res: Response, conduit: Conduit, caseId: string, repor
   // The owner's R155, Published 2 (a): an editor who may read and change the draft is offered it on the canvas. Published itself still
   // reads only what was published (R100); the link is no gate, the canvas's routes decide.
   const may = await offers(conduit, caseId);
-  const editHref = may.change && may.investigate
+  const editHref = may.change && may.reports
     ? `/reports/canvas?case=${encodeURIComponent(caseId)}&report=${encodeURIComponent(reportId)}&edit=1`
     : undefined;
   draw(res, 200, {
@@ -254,7 +259,7 @@ async function reportPage(res: Response, conduit: Conduit, caseId: string, repor
 
 /** The withdrawal's form, for a publication in the list this reader is sent; anything else is the unknown path's page. */
 async function withdrawForm(res: Response, conduit: Conduit, where: Full, status = 200, typed = "", problem?: string): Promise<void> {
-  const rows = await rowsOf(res, conduit, where.caseId, false);
+  const rows = await rowsOf(res, conduit, where.caseId, { dossier: false, report: false });
   if (rows === undefined) return;
   const shown = rows.find((r) => r.kind === where.target.kind && r.id === where.target.id && r.version === where.withdraw);
   if (shown === undefined) return notFound(res);

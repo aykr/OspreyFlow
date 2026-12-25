@@ -35,7 +35,7 @@ import { createApp } from "../server/app.js";
 import type { PagesTree } from "../server/config.js";
 import { PAGES } from "../server/pageList.js";
 import type { PageModule } from "../server/pages.js";
-import { MemorySessionStore } from "../server/sessionStore.js";
+import { MemorySessionStore } from "../areas/shell/server/sessionStore.js";
 import { generateSecret } from "../test/support/secret.js";
 
 // ------------------------------------------------------------------------------------------------------- the fixture page

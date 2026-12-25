@@ -25,8 +25,8 @@
  * **GR3c.** A drawn page also asks `GET /v1/me/rights`, once, for two things that are presentation and never a gate: the Reports
  * places (`views/reportsNav.ts`) and the *Download the figures (CSV)* link, drawn for a holder of `read_report_feed` (React's
  * `canDownloadFeed`). The link is the page's own address with `format=csv`: that request makes one call,
- * `GET /v1/investigations/{id}/reports/feed?weeks=…&format=csv`, as the person, and sends the route's CSV as it came, byte for byte,
- * named as React names it. The feed route asks its own right and level: a refusal for the right names it, one for the level is the page's
+ * `GET /v1/investigations/{id}/reports?weeks=…&format=csv` (the feed's CSV until 0.7.7 item 8.3), as the person, and sends the CSV as it came, byte for byte,
+ * named as React names it. The route asks the download's own right and the level: a refusal for the right names it, one for the level is the page's
  * one 404, a report past its bound the
  * page's words for it, and a body that is not the route's CSV the 502 page; the page never makes a CSV of its own.
  *
@@ -38,16 +38,17 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
-import { safeReturnTo } from "./loginState.js";
+import { safeReturnTo } from "./safeReturnTo.js";
 import type { PageModule } from "./pages.js";
 import { ALERT_MONITORING_WORDS, CSV_HEADER, TABLE_IDS, csvName, limitView, monitoringView, pageParam, periodOf, readLimit, readReport } from "./views/alertMonitoringWords.js";
 import type { MonitoringView, Place } from "./views/alertMonitoringWords.js";
 import { refusalWords } from "./views/studioWords.js";
-import { RIGHT_HELP, createOffer, placesFor, rightsOf } from "./views/reportsNav.js";
+import { RIGHT_HELP, createOffer, placesFor } from "./views/reportsNav.js";
+import { rightsOf } from "./views/rightsBody.js";
 import { pageOpens } from "./navSections.js";
 import { RIGHT_NEEDED_WORDS, rightNeeded, rightRequired } from "./views/rightNeededWords.js";
 import { identifier } from "./plainName.js";
@@ -140,11 +141,11 @@ async function newestFor(conduit: Conduit, caseId: string): Promise<Newest> {
   }
 }
 
-/** The CSV branch: one feed read as the person, its body sent as it came, or one of the page's own answers. */
+/** The CSV branch: one read of the figures' CSV as the person, its body sent as it came, or one of the page's own answers. */
 async function sendCsv(res: Response, settings: Settings, conduit: Conduit, asked: string, weeks: number): Promise<void> {
   let reply: Reply;
   try {
-    reply = await conduit({ path: v1("investigations", asked, "reports", "feed"), query: { weeks, format: "csv" } });
+    reply = await conduit({ path: v1("investigations", asked, "reports"), query: { weeks, format: "csv" } });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     unreadable(res);
@@ -170,14 +171,14 @@ async function sendCsv(res: Response, settings: Settings, conduit: Conduit, aske
 
 async function alertMonitoringGet(req: Request, res: Response): Promise<void> {
   const settings = req.app.locals["studio"] as Settings | undefined;
-  const auth = req.session.auth;
+  const door = requestContext(req);
   const asked = one(req.query["case"]);
   // No case named, or a name that cannot be one: the page for a case that cannot be opened, with no call made.
   if (asked === undefined || asked === "" || asked.length > MAX_ID_CHARS) {
     notFound(res);
     return;
   }
-  if (!auth || !settings?.forward) {
+  if (!door.signedIn || !settings?.forward) {
     unreadable(res);
     return;
   }
@@ -194,9 +195,14 @@ async function alertMonitoringGet(req: Request, res: Response): Promise<void> {
   }
   const rule = one(req.query["rule"]);
   let reply: Reply;
-  let conduit: Conduit;
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
+    // Signed in and a Conduit set: checked above, with nothing awaited since.
+    if (conduit === undefined) {
+      unreadable(res);
+      return;
+    }
     if (one(req.query["format"]) === "csv") {
       await sendCsv(res, settings, conduit, asked, weeks);
       return;
@@ -218,7 +224,7 @@ async function alertMonitoringGet(req: Request, res: Response): Promise<void> {
     }
     const rights = await rightsFor(conduit);
     // R121: a Reports viewer's case opens here, so drawing it counts as opening the case, as the graph does for anyone else (R54).
-    if (opensOnReports(rights ?? null)) req.session.lastCaseId = asked;
+    if (opensOnReports(rights ?? null)) door.pageState.set("lastCaseId", asked);
     const newest = await newestFor(conduit, asked);
     draw(res, 200, asked, monitoringView(report, asked, {
       download: rights?.has("read_report_feed") === true,

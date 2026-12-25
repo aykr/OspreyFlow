@@ -45,6 +45,7 @@
             "entity_types": [
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -73,6 +74,7 @@
               },
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -93,6 +95,7 @@
               },
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -163,6 +166,7 @@
             "entity_types": [
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -191,6 +195,7 @@
               },
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -211,6 +216,7 @@
               },
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -306,6 +312,11 @@
         "id": "rule-drafted-1",
         "investigation_id": "case-drafting",
         "just_me": false,
+        "may_approve": null,
+        "may_start_again": null,
+        "may_stop": null,
+        "may_turn_down": null,
+        "may_withdraw": null,
         "name": "Payments to new payees",
         "owner_id": "analyst-draft-author",
         "params": {
@@ -375,6 +386,11 @@
           "id": "rule-drafted-1",
           "investigation_id": "case-drafting",
           "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": true,
+          "may_turn_down": false,
+          "may_withdraw": false,
           "name": "Payments to new payees",
           "owner_id": "analyst-draft-author",
           "params": {
@@ -419,6 +435,11 @@
           "id": "rule-seeded",
           "investigation_id": "case-drafting",
           "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": true,
+          "may_turn_down": false,
+          "may_withdraw": false,
           "name": "A rule saved before",
           "owner_id": "robin-rules",
           "params": {
@@ -465,6 +486,8 @@
         "decided_at": null,
         "decided_by": null,
         "decided_by_name": null,
+        "deploy_refusal": "rule_writer_cannot_deploy",
+        "may_deploy": false,
         "name": "Payments to new payees",
         "params": {
           "max_matches": 200,
@@ -553,6 +576,7 @@
             "entity_types": [
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -581,6 +605,7 @@
               },
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -601,6 +626,7 @@
               },
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -671,6 +697,7 @@
             "entity_types": [
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -699,6 +726,7 @@
               },
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -719,6 +747,7 @@
               },
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -823,6 +852,11 @@
         "id": "rule-drafted-1",
         "investigation_id": "case-drafting",
         "just_me": false,
+        "may_approve": null,
+        "may_start_again": null,
+        "may_stop": null,
+        "may_turn_down": null,
+        "may_withdraw": null,
         "name": "Payments to new payees",
         "owner_id": "analyst-draft-author",
         "params": {
@@ -892,6 +926,11 @@
           "id": "rule-drafted-1",
           "investigation_id": "case-drafting",
           "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": true,
+          "may_turn_down": false,
+          "may_withdraw": false,
           "name": "Payments to new payees",
           "owner_id": "analyst-draft-author",
           "params": {
@@ -936,6 +975,11 @@
           "id": "rule-seeded",
           "investigation_id": "case-drafting",
           "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": true,
+          "may_turn_down": false,
+          "may_withdraw": false,
           "name": "A rule saved before",
           "owner_id": "robin-rules",
           "params": {
@@ -982,6 +1026,8 @@
         "decided_at": null,
         "decided_by": null,
         "decided_by_name": null,
+        "deploy_refusal": "rule_writer_cannot_deploy",
+        "may_deploy": false,
         "name": "Payments to new payees",
         "params": {
           "max_matches": 200,
@@ -1070,6 +1116,7 @@
             "entity_types": [
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -1098,6 +1145,7 @@
               },
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -1118,6 +1166,7 @@
               },
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -1188,6 +1237,7 @@
             "entity_types": [
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -1216,6 +1266,7 @@
               },
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],
@@ -1236,6 +1287,7 @@
               },
               {
                 "channel": "core",
+                "hidden": false,
                 "icon": null,
                 "icon_by_value": null,
                 "identifiers": [],

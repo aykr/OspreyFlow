@@ -14,6 +14,7 @@
  * picker's `people`. The fixture holds 120 stream entries, so paging shows on three pages.
  */
 import { createServer } from "node:http";
+import { withParts } from "@ospreyflow/glass-shared";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -57,7 +58,27 @@ export function streamEntries(): Record<string, unknown>[] {
   }));
 }
 
-export async function auditConduit(options: { readers: Reader[]; stream?: Record<string, unknown>[]; answer?: Canned }): Promise<AuditConduit> {
+/** 0.7.7 W13 and W10: the answers marked wrong, by model (`WrongByModel`), and whether anyone holds `watch_ask` (`AskWatchHeld`). */
+export const WRONG_BY_MODEL = {
+  start: "2026-11-29",
+  end: "2026-12-28",
+  models: [
+    { engine: "local", model: "Synthetic local model", answers: 212, marked_wrong: 9 },
+    { engine: "provider", model: "Synthetic subscribed model", answers: 38, marked_wrong: 2 },
+  ],
+};
+export const ADMINISTER_SYSTEM = "administer_system";
+/** S1 (0.7.7): the part of `administer_system` the watch line's route asks, as the Conduit asks it. */
+export const MANAGE_SYSTEM = "manage_system";
+
+export async function auditConduit(options: {
+  readers: Reader[];
+  stream?: Record<string, unknown>[];
+  answer?: Canned;
+  /** W13: the wrong route's answer (the real shape by default); W10: whether the right is held (true by default). */
+  wrong?: Canned;
+  watch?: Canned;
+}): Promise<AuditConduit> {
   const calls: string[] = [];
   const stream = options.stream ?? streamEntries();
   const server: Server = createServer((req, res) => {
@@ -68,14 +89,23 @@ export async function auditConduit(options: { readers: Reader[]; stream?: Record
       res.end(JSON.stringify(json));
     };
     const url = new URL(req.url ?? "/", "http://fixture");
-    const routes = ["/v1/admin/audit", "/v1/admin/audit/rules", "/v1/admin/audit/models", "/v1/me/rights"];
+    const routes = ["/v1/admin/audit", "/v1/admin/audit/rules", "/v1/admin/audit/models", "/v1/me/rights", "/v1/admin/models/wrong", "/v1/admin/system/ask-watch"];
     if (!routes.includes(url.pathname)) return send(404, { detail: "Not Found" });
     if (req.method !== "GET") return send(405, { detail: "Method Not Allowed" });
     const header = req.headers["authorization"];
     const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
     const reader = options.readers.find((r) => r.token === token);
     if (!reader) return send(401, { detail: "Not authenticated" });
-    if (url.pathname === "/v1/me/rights") return send(200, { rights: [...reader.rights].sort() });
+    // S1: `GET /v1/me/rights` answers as `rights_for` reads the roles: each split whole as its parts (`withParts`).
+    if (url.pathname === "/v1/me/rights") return send(200, { rights: withParts(reader.rights).sort() });
+    if (url.pathname === "/v1/admin/models/wrong" || url.pathname === "/v1/admin/system/ask-watch") {
+      const right = url.pathname === "/v1/admin/models/wrong" ? MANAGE_MODELS : MANAGE_SYSTEM;
+      // S1: the reader's rights as the Conduit reads them, each split whole as its parts (`rights_for`).
+      if (!withParts(reader.rights).includes(right)) return send(403, { detail: { error: "right_required", right } });
+      const canned = url.pathname === "/v1/admin/models/wrong" ? options.wrong : options.watch;
+      if (canned) return send(canned.status, canned.body);
+      return send(200, url.pathname === "/v1/admin/models/wrong" ? WRONG_BY_MODEL : { held: true, holders: 2 });
+    }
     const need = (right: string): boolean => {
       if (reader.rights.includes(right)) return false;
       send(403, { detail: { error: "right_required", right } });

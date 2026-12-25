@@ -173,4 +173,8 @@ export const OFFERED_BOARD_ACTIONS = [
   // The owner's ruling of 6 December: BM8 and BM9.
   "undo-the-last-arrange-or-add-by-ctrl-z",
   "withdraw-an-own-item-by-the-delete-key",
+  // 0.7.7 W7 (control 5): BM14.
+  "show-what-is-linked-to-an-item-by-keyboard",
+  // 0.7.7 W7 (seat 2 030): BM15.
+  "take-an-item-off-the-sketch-by-keyboard",
 ] as const;

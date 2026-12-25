@@ -17,8 +17,8 @@ import { CANVAS_ACTIONS, MATRIX_ACTIONS, createWorkingSet } from "@ospreyflow/gl
 import { LIVE_ACTION_WORDS, NOT_OFFERED_LIVE_ACTIONS, OFFERED_LIVE_ACTIONS, READ_ONLY_LIVE_ACTIONS, OFFERED_LIVE_MATRIX_ACTIONS, legendOf, linkStep, linkSaid, nodeSaid } from "../../modules/graph/liveActions.js";
 import { matrixOf, selectionOf, sortController } from "../../modules/graph/liveMatrix.js";
 import { askSort } from "../../modules/graph/sortClient.js";
-import { CSRF_REFUSED } from "../../server/csrf.js";
-import { SIGNED_OUT_WORDS } from "../../server/v1.js";
+import { CSRF_REFUSED } from "../../areas/shell/server/csrf.js";
+import { SIGNED_OUT_WORDS } from "../../areas/shell/server/v1.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CORE = join(PAGES_DIR, "..", "..");

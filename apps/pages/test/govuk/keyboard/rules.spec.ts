@@ -101,7 +101,7 @@ test.describe("what raises alerts with scripts", () => {
         "a: Watched pattern",
         // The final prototype's links under the table; the screening lists are a view of their own, linked here rather than repeated.
         "a: Changes to rules",
-        "a: Held rows",
+        // 075/RTB3: the Held rows link is gone (held rows are Load data's).
         "a: Screening lists",
         "a: Back to Home",
         ...FOOTER_TAB_STOPS,
@@ -187,6 +187,8 @@ test.describe("one rule and its changes with scripts (RM2a2)", () => {
           "a: AI Ask AI about this case",
           // Batch 9: Rules and alerts' tree, beside the rule, no leaf current.
           ...treeStops("case-rulebook", null, undefined, RULE_AUTHOR_RIGHTS, true),
+          // 0.7.7 W14: Stop this rule, offered to this reader before the downloads.
+          "a: Stop this rule",
           "a: Download as BPMN",
           "a: Download as DMN",
           "a: Show its alerts",

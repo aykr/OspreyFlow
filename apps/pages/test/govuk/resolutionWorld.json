@@ -173,11 +173,36 @@
       "classification": "OFFICIAL",
       "state": "inferred",
       "score": 0.97,
-      "model_version": "supplier-match-v3",
+      "model_version": "splink-3.9.9-config-1",
       "comparison_vector": {
-        "given_name": 4.2,
-        "family_name": 2.9,
-        "postcode": 3.1
+        "match_weight": 10.2,
+        "gamma_family_name": 1,
+        "gamma_given_name": 2,
+        "gamma_postcode": 2
+      },
+      "match_provenance": {
+        "where": "resolution_engine",
+        "library": "Splink 3.9.9",
+        "weights": "default",
+        "trained_version": null,
+        "rules": "the ontology's rules",
+        "fields": {
+          "family_name": {
+            "level": 1,
+            "top": 2,
+            "weight": 2.9
+          },
+          "given_name": {
+            "level": 2,
+            "top": 2,
+            "weight": 4.2
+          },
+          "postcode": {
+            "level": 2,
+            "top": 2,
+            "weight": 3.1
+          }
+        }
       }
     },
     {
@@ -197,11 +222,12 @@
       "classification": "SECRET",
       "state": "inferred",
       "score": 0.96,
-      "model_version": "supplier-match-v3",
+      "model_version": "splink-3.9.9-config-1",
       "comparison_vector": {
-        "given_name": 4.2,
-        "family_name": 4.0,
-        "postcode": -1.3
+        "match_weight": 6.9,
+        "gamma_family_name": 2,
+        "gamma_given_name": 2,
+        "gamma_postcode": 0
       }
     },
     {
@@ -212,11 +238,12 @@
       "classification": "OFFICIAL",
       "state": "inferred",
       "score": 0.85,
-      "model_version": "supplier-match-v3",
+      "model_version": "splink-3.9.9-config-1",
       "comparison_vector": {
-        "given_name": 0.6,
-        "family_name": 1.8,
-        "postcode": 3.1
+        "match_weight": 5.5,
+        "gamma_family_name": 1,
+        "gamma_given_name": 1,
+        "gamma_postcode": 2
       }
     }
   ],
@@ -234,23 +261,31 @@
           "export",
           "export_override",
           "extract_files",
-          "investigate",
           "keep_watches",
           "manage_strength_influencers",
           "propose_types",
           "read_alert_queue",
           "read_data_feeds",
+          "read_documents",
           "read_reports",
           "read_rule_audit",
           "record_assessment",
           "remove_case",
           "resolve_entities",
           "run_analysis",
+          "search_records",
           "submit_data",
           "trace_ownership",
           "triage_alerts",
           "verify_submitted",
-          "work_cases"
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_cases",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
         ],
         "place_order": [
           "glass",
@@ -271,23 +306,31 @@
           "export",
           "export_override",
           "extract_files",
-          "investigate",
           "keep_watches",
           "manage_strength_influencers",
           "propose_types",
           "read_alert_queue",
           "read_data_feeds",
+          "read_documents",
           "read_reports",
           "read_rule_audit",
           "record_assessment",
           "remove_case",
           "resolve_entities",
           "run_analysis",
+          "search_records",
           "submit_data",
           "trace_ownership",
           "triage_alerts",
           "verify_submitted",
-          "work_cases"
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_cases",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
         ],
         "place_order": [
           "glass",
@@ -298,13 +341,21 @@
       },
       "viewer": {
         "rights": [
-          "investigate",
           "read_alert_queue",
           "read_cases",
           "read_data_feeds",
+          "read_documents",
           "read_report_feed",
           "read_reports",
-          "resolve_entities"
+          "resolve_entities",
+          "search_records",
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
         ],
         "place_order": [
           "glass",
@@ -338,23 +389,31 @@
           "export",
           "export_override",
           "extract_files",
-          "investigate",
           "keep_watches",
           "manage_strength_influencers",
           "propose_types",
           "read_alert_queue",
           "read_data_feeds",
+          "read_documents",
           "read_reports",
           "read_rule_audit",
           "record_assessment",
           "remove_case",
           "resolve_entities",
           "run_analysis",
+          "search_records",
           "submit_data",
           "trace_ownership",
           "triage_alerts",
           "verify_submitted",
-          "work_cases"
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_cases",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
         ],
         "place_order": [
           "glass",
@@ -375,23 +434,31 @@
           "export",
           "export_override",
           "extract_files",
-          "investigate",
           "keep_watches",
           "manage_strength_influencers",
           "propose_types",
           "read_alert_queue",
           "read_data_feeds",
+          "read_documents",
           "read_reports",
           "read_rule_audit",
           "record_assessment",
           "remove_case",
           "resolve_entities",
           "run_analysis",
+          "search_records",
           "submit_data",
           "trace_ownership",
           "triage_alerts",
           "verify_submitted",
-          "work_cases"
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_cases",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
         ],
         "place_order": [
           "glass",
@@ -447,8 +514,8 @@
           "reason": "resolution_threshold",
           "affected_cluster_ids": {
             "p-dana-1": "p-dana-1",
-            "p-dana-2": "p-dana-1",
-            "p-dana-3": "p-dana-1"
+            "p-dana-3": "p-dana-1",
+            "p-dana-2": "p-dana-1"
           }
         },
         "merged": 1,
@@ -462,8 +529,8 @@
           "reason": "resolution_threshold",
           "affected_cluster_ids": {
             "p-dana-1": "p-dana-1",
-            "p-dana-2": "p-dana-1",
             "p-dana-3": "p-dana-1",
+            "p-dana-2": "p-dana-1",
             "p-dana-s": "p-dana-1"
           }
         },
@@ -478,9 +545,9 @@
           "reason": "resolution_threshold",
           "affected_cluster_ids": {
             "p-dana-1": "p-dana-1",
-            "p-dana-2": "p-dana-1",
+            "p-dara": "p-dana-1",
             "p-dana-3": "p-dana-1",
-            "p-dara": "p-dana-1"
+            "p-dana-2": "p-dana-1"
           }
         },
         "merged": 1,
@@ -494,8 +561,8 @@
           "reason": "resolution_threshold",
           "affected_cluster_ids": {
             "p-dana-1": "p-dana-1",
-            "p-dana-2": "p-dana-2",
-            "p-dana-3": "p-dana-2"
+            "p-dana-3": "p-dana-2",
+            "p-dana-2": "p-dana-2"
           }
         },
         "merged": 0,
@@ -520,9 +587,9 @@
           "reason": "resolution_threshold",
           "affected_cluster_ids": {
             "p-dana-1": "p-dana-1",
-            "p-dana-2": "p-dana-2",
+            "p-dara": "p-dara",
             "p-dana-3": "p-dana-2",
-            "p-dara": "p-dara"
+            "p-dana-2": "p-dana-2"
           }
         },
         "merged": 0,
@@ -7874,210 +7941,528 @@
         "withheld": true
       }
     },
-    "explain": {
+    "explained": {
       "analyst|0.95|p-dana-1": {
         "cluster_id": "p-dana-1",
-        "member_node_ids": [
-          "p-dana-1",
-          "p-dana-2",
-          "p-dana-3"
-        ],
-        "pairs": [
+        "records": [
           {
-            "node_a": "p-dana-1",
-            "node_b": "p-dana-2",
-            "edge_type": "SAME_AS",
-            "score": 0.97,
-            "model_version": "supplier-match-v3",
-            "comparison_vector": {
-              "given_name": 4.2,
-              "family_name": 2.9,
-              "postcode": 3.1
-            },
-            "manually_asserted": false,
-            "meets_threshold": true
+            "number": 1,
+            "label": "R-1",
+            "node_id": "p-dana-1",
+            "type": "Person",
+            "name": "Dana Whitlock",
+            "sources": [],
+            "score": 0.97
           },
           {
-            "node_a": "p-dana-2",
-            "node_b": "p-dana-3",
-            "edge_type": "SAME_AS",
-            "score": 1.0,
-            "model_version": null,
-            "comparison_vector": null,
-            "manually_asserted": true,
-            "meets_threshold": true
+            "number": 2,
+            "label": "R-2",
+            "node_id": "p-dana-2",
+            "type": "Person",
+            "name": "Dana Whitlok",
+            "sources": [],
+            "score": 0.97
+          },
+          {
+            "number": 3,
+            "label": "R-3",
+            "node_id": "p-dana-3",
+            "type": "Person",
+            "name": "D. Whitlock",
+            "sources": [],
+            "score": null
           }
-        ]
+        ],
+        "matches": [
+          {
+            "link_id": "s-dana1-dana2",
+            "record_a": 1,
+            "record_b": 2,
+            "kind": "same_as",
+            "provenance": {
+              "link_id": "s-dana1-dana2",
+              "where": "resolution_engine",
+              "where_words": "Matched across the store, by the resolution engine",
+              "score": 0.97,
+              "fields": [
+                {
+                  "name": "family_name",
+                  "agreed": "partly",
+                  "weight": 2.9
+                },
+                {
+                  "name": "given_name",
+                  "agreed": "exactly",
+                  "weight": 4.2
+                },
+                {
+                  "name": "postcode",
+                  "agreed": "exactly",
+                  "weight": 3.1
+                }
+              ],
+              "library": "Splink 3.9.9",
+              "weights": "default",
+              "trained_version": null,
+              "rules": "the ontology's rules",
+              "words": "Matched across the store, by the resolution engine. Score 0.97. Compared: family_name agreed partly (weight +2.90); given_name agreed exactly (weight +4.20); postcode agreed exactly (weight +3.10). With Splink 3.9.9, default weights, the ontology's rules."
+            }
+          },
+          {
+            "link_id": "s-dana2-dana3",
+            "record_a": 2,
+            "record_b": 3,
+            "kind": "same_as",
+            "provenance": {
+              "link_id": "s-dana2-dana3",
+              "where": "analyst",
+              "where_words": "Linked by an analyst, with Resolve",
+              "score": 1.0,
+              "fields": [],
+              "library": null,
+              "weights": null,
+              "trained_version": null,
+              "rules": null,
+              "words": "Linked by an analyst, with Resolve."
+            }
+          }
+        ],
+        "plain_words": "The records agree exactly on given name and postcode in every match that recorded its fields. Family name agrees only in part in 1 of 1 match. The strongest match is R-1 with R-2 (score 0.97), where given name weighs most. R-2 and R-3 were linked by an analyst, with Resolve. R-1 and R-3 are not matched directly; they are joined through another record."
       },
       "cleared|0.95|p-dana-1": {
         "cluster_id": "p-dana-1",
-        "member_node_ids": [
-          "p-dana-1",
-          "p-dana-2",
-          "p-dana-3",
-          "p-dana-s"
-        ],
-        "pairs": [
+        "records": [
           {
-            "node_a": "p-dana-1",
-            "node_b": "p-dana-2",
-            "edge_type": "SAME_AS",
-            "score": 0.97,
-            "model_version": "supplier-match-v3",
-            "comparison_vector": {
-              "given_name": 4.2,
-              "family_name": 2.9,
-              "postcode": 3.1
-            },
-            "manually_asserted": false,
-            "meets_threshold": true
+            "number": 1,
+            "label": "R-1",
+            "node_id": "p-dana-1",
+            "type": "Person",
+            "name": "Dana Whitlock",
+            "sources": [],
+            "score": 0.97
           },
           {
-            "node_a": "p-dana-2",
-            "node_b": "p-dana-3",
-            "edge_type": "SAME_AS",
-            "score": 1.0,
-            "model_version": null,
-            "comparison_vector": null,
-            "manually_asserted": true,
-            "meets_threshold": true
+            "number": 2,
+            "label": "R-2",
+            "node_id": "p-dana-2",
+            "type": "Person",
+            "name": "Dana Whitlok",
+            "sources": [],
+            "score": 0.97
           },
           {
-            "node_a": "p-dana-1",
-            "node_b": "p-dana-s",
-            "edge_type": "SAME_AS",
-            "score": 0.96,
-            "model_version": "supplier-match-v3",
-            "comparison_vector": {
-              "given_name": 4.2,
-              "family_name": 4.0,
-              "postcode": -1.3
-            },
-            "manually_asserted": false,
-            "meets_threshold": true
+            "number": 3,
+            "label": "R-3",
+            "node_id": "p-dana-3",
+            "type": "Person",
+            "name": "D. Whitlock",
+            "sources": [],
+            "score": null
+          },
+          {
+            "number": 4,
+            "label": "R-4",
+            "node_id": "p-dana-s",
+            "type": "Person",
+            "name": "Dana J. Whitlock",
+            "sources": [],
+            "score": 0.96
           }
-        ]
+        ],
+        "matches": [
+          {
+            "link_id": "s-dana1-dana2",
+            "record_a": 1,
+            "record_b": 2,
+            "kind": "same_as",
+            "provenance": {
+              "link_id": "s-dana1-dana2",
+              "where": "resolution_engine",
+              "where_words": "Matched across the store, by the resolution engine",
+              "score": 0.97,
+              "fields": [
+                {
+                  "name": "family_name",
+                  "agreed": "partly",
+                  "weight": 2.9
+                },
+                {
+                  "name": "given_name",
+                  "agreed": "exactly",
+                  "weight": 4.2
+                },
+                {
+                  "name": "postcode",
+                  "agreed": "exactly",
+                  "weight": 3.1
+                }
+              ],
+              "library": "Splink 3.9.9",
+              "weights": "default",
+              "trained_version": null,
+              "rules": "the ontology's rules",
+              "words": "Matched across the store, by the resolution engine. Score 0.97. Compared: family_name agreed partly (weight +2.90); given_name agreed exactly (weight +4.20); postcode agreed exactly (weight +3.10). With Splink 3.9.9, default weights, the ontology's rules."
+            }
+          },
+          {
+            "link_id": "s-dana1-danas",
+            "record_a": 1,
+            "record_b": 4,
+            "kind": "same_as",
+            "provenance": {
+              "link_id": "s-dana1-danas",
+              "where": "resolution_engine",
+              "where_words": "Matched across the store, by the resolution engine",
+              "score": 0.96,
+              "fields": [
+                {
+                  "name": "family_name",
+                  "agreed": "not recorded",
+                  "weight": null
+                },
+                {
+                  "name": "given_name",
+                  "agreed": "not recorded",
+                  "weight": null
+                },
+                {
+                  "name": "postcode",
+                  "agreed": "not",
+                  "weight": null
+                }
+              ],
+              "library": "Splink 3.9.9",
+              "weights": "default",
+              "trained_version": null,
+              "rules": null,
+              "words": "Matched across the store, by the resolution engine. Score 0.96. Compared: family_name, how it compared not recorded; given_name, how it compared not recorded; postcode agreed not. Each field's weight was not recorded when it was made. With Splink 3.9.9, default weights."
+            }
+          },
+          {
+            "link_id": "s-dana2-dana3",
+            "record_a": 2,
+            "record_b": 3,
+            "kind": "same_as",
+            "provenance": {
+              "link_id": "s-dana2-dana3",
+              "where": "analyst",
+              "where_words": "Linked by an analyst, with Resolve",
+              "score": 1.0,
+              "fields": [],
+              "library": null,
+              "weights": null,
+              "trained_version": null,
+              "rules": null,
+              "words": "Linked by an analyst, with Resolve."
+            }
+          }
+        ],
+        "plain_words": "Family name agrees only in part in 1 of 2 matches. Postcode differs in 1 of 2 matches. The strongest match is R-1 with R-2 (score 0.97), where given name weighs most. 1 match was made before its weights were recorded; only its score and the fields it compared are known. R-2 and R-3 were linked by an analyst, with Resolve. R-1 and R-3 are not matched directly; they are joined through another record. R-2 and R-4 are not matched directly; they are joined through another record. R-3 and R-4 are not matched directly; they are joined through another record."
       },
       "viewer|0.95|p-dana-1": {
         "cluster_id": "p-dana-1",
-        "member_node_ids": [
-          "p-dana-1",
-          "p-dana-2",
-          "p-dana-3"
-        ],
-        "pairs": [
+        "records": [
           {
-            "node_a": "p-dana-1",
-            "node_b": "p-dana-2",
-            "edge_type": "SAME_AS",
-            "score": 0.97,
-            "model_version": "supplier-match-v3",
-            "comparison_vector": {
-              "given_name": 4.2,
-              "family_name": 2.9,
-              "postcode": 3.1
-            },
-            "manually_asserted": false,
-            "meets_threshold": true
+            "number": 1,
+            "label": "R-1",
+            "node_id": "p-dana-1",
+            "type": "Person",
+            "name": "Dana Whitlock",
+            "sources": [],
+            "score": 0.97
           },
           {
-            "node_a": "p-dana-2",
-            "node_b": "p-dana-3",
-            "edge_type": "SAME_AS",
-            "score": 1.0,
-            "model_version": null,
-            "comparison_vector": null,
-            "manually_asserted": true,
-            "meets_threshold": true
+            "number": 2,
+            "label": "R-2",
+            "node_id": "p-dana-2",
+            "type": "Person",
+            "name": "Dana Whitlok",
+            "sources": [],
+            "score": 0.97
+          },
+          {
+            "number": 3,
+            "label": "R-3",
+            "node_id": "p-dana-3",
+            "type": "Person",
+            "name": "D. Whitlock",
+            "sources": [],
+            "score": null
           }
-        ]
+        ],
+        "matches": [
+          {
+            "link_id": "s-dana1-dana2",
+            "record_a": 1,
+            "record_b": 2,
+            "kind": "same_as",
+            "provenance": {
+              "link_id": "s-dana1-dana2",
+              "where": "resolution_engine",
+              "where_words": "Matched across the store, by the resolution engine",
+              "score": 0.97,
+              "fields": [
+                {
+                  "name": "family_name",
+                  "agreed": "partly",
+                  "weight": 2.9
+                },
+                {
+                  "name": "given_name",
+                  "agreed": "exactly",
+                  "weight": 4.2
+                },
+                {
+                  "name": "postcode",
+                  "agreed": "exactly",
+                  "weight": 3.1
+                }
+              ],
+              "library": "Splink 3.9.9",
+              "weights": "default",
+              "trained_version": null,
+              "rules": "the ontology's rules",
+              "words": "Matched across the store, by the resolution engine. Score 0.97. Compared: family_name agreed partly (weight +2.90); given_name agreed exactly (weight +4.20); postcode agreed exactly (weight +3.10). With Splink 3.9.9, default weights, the ontology's rules."
+            }
+          },
+          {
+            "link_id": "s-dana2-dana3",
+            "record_a": 2,
+            "record_b": 3,
+            "kind": "same_as",
+            "provenance": {
+              "link_id": "s-dana2-dana3",
+              "where": "analyst",
+              "where_words": "Linked by an analyst, with Resolve",
+              "score": 1.0,
+              "fields": [],
+              "library": null,
+              "weights": null,
+              "trained_version": null,
+              "rules": null,
+              "words": "Linked by an analyst, with Resolve."
+            }
+          }
+        ],
+        "plain_words": "The records agree exactly on given name and postcode in every match that recorded its fields. Family name agrees only in part in 1 of 1 match. The strongest match is R-1 with R-2 (score 0.97), where given name weighs most. R-2 and R-3 were linked by an analyst, with Resolve. R-1 and R-3 are not matched directly; they are joined through another record."
       },
       "analyst|0.99|p-dana-2": {
         "cluster_id": "p-dana-2",
-        "member_node_ids": [
-          "p-dana-2",
-          "p-dana-3"
-        ],
-        "pairs": [
+        "records": [
           {
-            "node_a": "p-dana-2",
-            "node_b": "p-dana-3",
-            "edge_type": "SAME_AS",
-            "score": 1.0,
-            "model_version": null,
-            "comparison_vector": null,
-            "manually_asserted": true,
-            "meets_threshold": true
+            "number": 1,
+            "label": "R-1",
+            "node_id": "p-dana-2",
+            "type": "Person",
+            "name": "Dana Whitlok",
+            "sources": [],
+            "score": null
+          },
+          {
+            "number": 2,
+            "label": "R-2",
+            "node_id": "p-dana-3",
+            "type": "Person",
+            "name": "D. Whitlock",
+            "sources": [],
+            "score": null
           }
-        ]
+        ],
+        "matches": [
+          {
+            "link_id": "s-dana2-dana3",
+            "record_a": 1,
+            "record_b": 2,
+            "kind": "same_as",
+            "provenance": {
+              "link_id": "s-dana2-dana3",
+              "where": "analyst",
+              "where_words": "Linked by an analyst, with Resolve",
+              "score": 1.0,
+              "fields": [],
+              "library": null,
+              "weights": null,
+              "trained_version": null,
+              "rules": null,
+              "words": "Linked by an analyst, with Resolve."
+            }
+          }
+        ],
+        "plain_words": "R-1 and R-2 were linked by an analyst, with Resolve."
       },
       "cleared|0.99|p-dana-2": {
         "cluster_id": "p-dana-2",
-        "member_node_ids": [
-          "p-dana-2",
-          "p-dana-3"
-        ],
-        "pairs": [
+        "records": [
           {
-            "node_a": "p-dana-2",
-            "node_b": "p-dana-3",
-            "edge_type": "SAME_AS",
-            "score": 1.0,
-            "model_version": null,
-            "comparison_vector": null,
-            "manually_asserted": true,
-            "meets_threshold": true
+            "number": 1,
+            "label": "R-1",
+            "node_id": "p-dana-2",
+            "type": "Person",
+            "name": "Dana Whitlok",
+            "sources": [],
+            "score": null
+          },
+          {
+            "number": 2,
+            "label": "R-2",
+            "node_id": "p-dana-3",
+            "type": "Person",
+            "name": "D. Whitlock",
+            "sources": [],
+            "score": null
           }
-        ]
+        ],
+        "matches": [
+          {
+            "link_id": "s-dana2-dana3",
+            "record_a": 1,
+            "record_b": 2,
+            "kind": "same_as",
+            "provenance": {
+              "link_id": "s-dana2-dana3",
+              "where": "analyst",
+              "where_words": "Linked by an analyst, with Resolve",
+              "score": 1.0,
+              "fields": [],
+              "library": null,
+              "weights": null,
+              "trained_version": null,
+              "rules": null,
+              "words": "Linked by an analyst, with Resolve."
+            }
+          }
+        ],
+        "plain_words": "R-1 and R-2 were linked by an analyst, with Resolve."
       },
       "analyst|0.8|p-dana-1": {
         "cluster_id": "p-dana-1",
-        "member_node_ids": [
-          "p-dana-1",
-          "p-dana-2",
-          "p-dana-3",
-          "p-dara"
-        ],
-        "pairs": [
+        "records": [
           {
-            "node_a": "p-dana-1",
-            "node_b": "p-dana-2",
-            "edge_type": "SAME_AS",
-            "score": 0.97,
-            "model_version": "supplier-match-v3",
-            "comparison_vector": {
-              "given_name": 4.2,
-              "family_name": 2.9,
-              "postcode": 3.1
-            },
-            "manually_asserted": false,
-            "meets_threshold": true
+            "number": 1,
+            "label": "R-1",
+            "node_id": "p-dana-1",
+            "type": "Person",
+            "name": "Dana Whitlock",
+            "sources": [],
+            "score": 0.97
           },
           {
-            "node_a": "p-dana-2",
-            "node_b": "p-dana-3",
-            "edge_type": "SAME_AS",
-            "score": 1.0,
-            "model_version": null,
-            "comparison_vector": null,
-            "manually_asserted": true,
-            "meets_threshold": true
+            "number": 2,
+            "label": "R-2",
+            "node_id": "p-dana-2",
+            "type": "Person",
+            "name": "Dana Whitlok",
+            "sources": [],
+            "score": 0.97
           },
           {
-            "node_a": "p-dana-1",
-            "node_b": "p-dara",
-            "edge_type": "SAME_AS",
-            "score": 0.85,
-            "model_version": "supplier-match-v3",
-            "comparison_vector": {
-              "given_name": 0.6,
-              "family_name": 1.8,
-              "postcode": 3.1
-            },
-            "manually_asserted": false,
-            "meets_threshold": true
+            "number": 3,
+            "label": "R-3",
+            "node_id": "p-dana-3",
+            "type": "Person",
+            "name": "D. Whitlock",
+            "sources": [],
+            "score": null
+          },
+          {
+            "number": 4,
+            "label": "R-4",
+            "node_id": "p-dara",
+            "type": "Person",
+            "name": "Dara Whitley",
+            "sources": [],
+            "score": 0.85
           }
-        ]
+        ],
+        "matches": [
+          {
+            "link_id": "s-dana1-dana2",
+            "record_a": 1,
+            "record_b": 2,
+            "kind": "same_as",
+            "provenance": {
+              "link_id": "s-dana1-dana2",
+              "where": "resolution_engine",
+              "where_words": "Matched across the store, by the resolution engine",
+              "score": 0.97,
+              "fields": [
+                {
+                  "name": "family_name",
+                  "agreed": "partly",
+                  "weight": 2.9
+                },
+                {
+                  "name": "given_name",
+                  "agreed": "exactly",
+                  "weight": 4.2
+                },
+                {
+                  "name": "postcode",
+                  "agreed": "exactly",
+                  "weight": 3.1
+                }
+              ],
+              "library": "Splink 3.9.9",
+              "weights": "default",
+              "trained_version": null,
+              "rules": "the ontology's rules",
+              "words": "Matched across the store, by the resolution engine. Score 0.97. Compared: family_name agreed partly (weight +2.90); given_name agreed exactly (weight +4.20); postcode agreed exactly (weight +3.10). With Splink 3.9.9, default weights, the ontology's rules."
+            }
+          },
+          {
+            "link_id": "s-dana1-dara",
+            "record_a": 1,
+            "record_b": 4,
+            "kind": "same_as",
+            "provenance": {
+              "link_id": "s-dana1-dara",
+              "where": "resolution_engine",
+              "where_words": "Matched across the store, by the resolution engine",
+              "score": 0.85,
+              "fields": [
+                {
+                  "name": "family_name",
+                  "agreed": "not recorded",
+                  "weight": null
+                },
+                {
+                  "name": "given_name",
+                  "agreed": "not recorded",
+                  "weight": null
+                },
+                {
+                  "name": "postcode",
+                  "agreed": "not recorded",
+                  "weight": null
+                }
+              ],
+              "library": "Splink 3.9.9",
+              "weights": "default",
+              "trained_version": null,
+              "rules": null,
+              "words": "Matched across the store, by the resolution engine. Score 0.85. Compared: family_name, how it compared not recorded; given_name, how it compared not recorded; postcode, how it compared not recorded. Each field's weight was not recorded when it was made. With Splink 3.9.9, default weights."
+            }
+          },
+          {
+            "link_id": "s-dana2-dana3",
+            "record_a": 2,
+            "record_b": 3,
+            "kind": "same_as",
+            "provenance": {
+              "link_id": "s-dana2-dana3",
+              "where": "analyst",
+              "where_words": "Linked by an analyst, with Resolve",
+              "score": 1.0,
+              "fields": [],
+              "library": null,
+              "weights": null,
+              "trained_version": null,
+              "rules": null,
+              "words": "Linked by an analyst, with Resolve."
+            }
+          }
+        ],
+        "plain_words": "Family name agrees only in part in 1 of 2 matches. The strongest match is R-1 with R-2 (score 0.97), where given name weighs most. 1 match was made before its weights were recorded; only its score and the fields it compared are known. R-2 and R-3 were linked by an analyst, with Resolve. R-1 and R-3 are not matched directly; they are joined through another record. R-2 and R-4 are not matched directly; they are joined through another record. R-3 and R-4 are not matched directly; they are joined through another record."
       }
     }
   },
@@ -8096,7 +8481,7 @@
         "body": {
           "detail": {
             "error": "right_required",
-            "right": "investigate"
+            "right": "work_matches"
           }
         }
       },
@@ -8113,7 +8498,7 @@
         "body": {
           "detail": {
             "error": "right_required",
-            "right": "investigate"
+            "right": "work_matches"
           }
         }
       },
@@ -8192,7 +8577,7 @@
         "body": {
           "detail": {
             "error": "right_required",
-            "right": "investigate"
+            "right": "work_matches"
           }
         }
       },
@@ -8211,7 +8596,7 @@
         "body": {
           "detail": {
             "error": "right_required",
-            "right": "investigate"
+            "right": "work_matches"
           }
         }
       },
@@ -8420,12 +8805,12 @@
         }
       }
     },
-    "explain": {
+    "explained": {
       "no_right": {
         "asked": {
           "reader": "no-right",
           "case": "k-harbour",
-          "path": "resolution/explain/p-dana-1",
+          "path": "clusters/p-dana-1/explained",
           "method": "GET",
           "body": null,
           "stored": null
@@ -8434,7 +8819,7 @@
         "body": {
           "detail": {
             "error": "right_required",
-            "right": "investigate"
+            "right": "work_matches"
           }
         }
       },
@@ -8442,7 +8827,7 @@
         "asked": {
           "reader": "unshared",
           "case": "k-harbour",
-          "path": "resolution/explain/p-dana-1",
+          "path": "clusters/p-dana-1/explained",
           "method": "GET",
           "body": null,
           "stored": null
@@ -8456,7 +8841,7 @@
         "asked": {
           "reader": "elsewhere",
           "case": "k-harbour",
-          "path": "resolution/explain/p-dana-1",
+          "path": "clusters/p-dana-1/explained",
           "method": "GET",
           "body": null,
           "stored": null
@@ -8470,7 +8855,7 @@
         "asked": {
           "reader": "analyst",
           "case": "c-no-such-case",
-          "path": "resolution/explain/p-dana-1",
+          "path": "clusters/p-dana-1/explained",
           "method": "GET",
           "body": null,
           "stored": null
@@ -8484,7 +8869,7 @@
         "asked": {
           "reader": "analyst",
           "case": "k-harbour",
-          "path": "resolution/explain/p-dana-1",
+          "path": "clusters/p-dana-1/explained",
           "method": "GET",
           "body": null,
           "stored": 0.99
@@ -8498,7 +8883,7 @@
         "asked": {
           "reader": "analyst",
           "case": "k-harbour",
-          "path": "resolution/explain/p-dana-s",
+          "path": "clusters/p-dana-s/explained",
           "method": "GET",
           "body": null,
           "stored": null
@@ -8512,7 +8897,7 @@
         "asked": {
           "reader": "analyst",
           "case": "k-harbour",
-          "path": "resolution/explain/p-no-such-item",
+          "path": "clusters/p-no-such-item/explained",
           "method": "GET",
           "body": null,
           "stored": null
@@ -8526,7 +8911,7 @@
         "asked": {
           "reader": "analyst",
           "case": "k-harbour",
-          "path": "resolution/explain/p-dana-1",
+          "path": "clusters/p-dana-1/explained",
           "method": "POST",
           "body": null,
           "stored": null

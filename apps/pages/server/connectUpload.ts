@@ -13,18 +13,12 @@
  * chosen as the source (held once in the session, never in the address); a refusal is the route's `detail` sentence, said on the form;
  * the right, the role or the dataset's gate refused is the one sentence.
  */
-import { request as httpRequest } from "node:http";
-import type { ClientRequest } from "node:http";
-import { request as httpsRequest } from "node:https";
-
 import type { Request, Response } from "express";
 
-import { SessionEnded, accessTokenFor } from "./accessToken.js";
-import { untilStalled } from "./bodyStall.js";
 import { v1 } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
-import { CSRF_REFUSED, csrfDeferred } from "./csrf.js";
-import { FORM_UPLOAD_WORDS, translateFormUpload } from "./formUpload.js";
+import { requestContext } from "./door.js";
+import { FORM_UPLOAD_WORDS } from "./formUpload.js";
 import { MultipartRefusal } from "./multipart.js";
 
 declare module "express-session" {
@@ -62,115 +56,53 @@ function drain(req: Request): void {
   req.once("close", () => clearTimeout(timer));
 }
 
-class UpstreamTimeout extends Error {}
-type Answer = { status: number; json: unknown } | "unreachable" | "timeout";
-
 /** Streams the form's one file to the route as the person, and says what came of it; a success has redirected already. */
 export async function uploadPost(req: Request, res: Response, datasetId: string, back: string): Promise<UploadOutcome> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     drain(req);
     return { kind: "problem", status: 503, words: UPLOAD_WORDS.failed };
   }
-  const forward = settings.forward;
-  // The person's token is asked for in `open`, once the form's token has been checked (review M2): never before, so that a forgery
-  // makes no exchange with the identity provider.
-  const path = v1("datasets", datasetId, "ingest", "source-files");
-  const base = new URL(forward.conduitUrl);
-  const transport = base.protocol === "https:" ? httpsRequest : httpRequest;
-  let upstream: ClientRequest | undefined;
-  let answered = false;
-  let settle: (answer: Answer) => void = () => undefined;
-  const answer = new Promise<Answer>((resolve) => (settle = resolve));
-  const open = async (method: "POST" | "PUT", query: string): Promise<ClientRequest> => {
-    const token = await accessTokenFor(auth);
-    const created = transport({
-      hostname: base.hostname.replace(/^\[|\]$/g, ""),
-      port: base.port || undefined,
-      method,
-      path: `${path}?${query}`,
-      // Built here, one by one: the person's bearer, and nothing of the browser's.
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/octet-stream" },
-      agent: false,
-      timeout: forward.upstreamTimeoutSeconds * 1000,
-    });
-    created.on("timeout", () => created.destroy(new UpstreamTimeout()));
-    created.on("error", (error) => {
-      answered = true;
-      settle(error instanceof UpstreamTimeout ? "timeout" : "unreachable");
-    });
-    created.on("response", (reply) => {
-      answered = true;
-      const parts: Buffer[] = [];
-      let size = 0;
-      reply.on("data", (chunk: Buffer) => {
-        size += chunk.length;
-        if (size <= 64 * 1024) parts.push(chunk);
-      });
-      reply.on("end", () => {
-        let json: unknown;
-        try {
-          json = JSON.parse(Buffer.concat(parts).toString("utf8"));
-        } catch {
-          json = undefined;
-        }
-        settle({ status: reply.statusCode ?? 502, json });
-      });
-      reply.on("error", () => settle("unreachable"));
-    });
-    upstream = created;
-    return created;
-  };
-  const declaredRaw = req.headers["content-length"];
-  let outcome: Awaited<ReturnType<typeof translateFormUpload>>;
-  try {
-    outcome = await translateFormUpload({
-      path,
-      method: req.method,
-      contentType: req.headers["content-type"],
-      declared: declaredRaw !== undefined && /^\d+$/.test(declaredRaw) ? Number(declaredRaw) : undefined,
-      pending: csrfDeferred(req),
-      session: auth,
-      maxBytes: forward.uploadMaxBytes,
-      tooLarge: UPLOAD_WORDS.tooLarge,
-      body: () => untilStalled(req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>, settings.bodyStallMs),
-      // The form has no field of its own beyond the token: any other is a form this page did not draw.
-      beforeFile: (fields) => ([...fields.keys()].length > 0 ? new MultipartRefusal(422, FORM_UPLOAD_WORDS.unreadable) : undefined),
-      open,
-      settled: () => answered,
-    });
-  } catch (error) {
-    // The person's token, asked for once the form's was checked, could not be had.
-    upstream?.destroy();
-    if (error instanceof SessionEnded) throw error;
-    drain(req);
-    return { kind: "problem", status: 502, words: UPLOAD_WORDS.failed };
-  }
-  if (outcome.kind !== "sent") {
-    upstream?.destroy();
-    if (outcome.kind === "gone") return { kind: "done" };
-    if (outcome.kind === "stalled") {
+  // The door reads the form, checks its token first and only then asks for the person's token (review M2): a forgery makes no exchange
+  // with the identity provider. The call to the route, and its bearer, stay with the door (ADR-163 decision 2).
+  const got = await door.formUpload({
+    path: v1("datasets", datasetId, "ingest", "source-files"),
+    tooLarge: UPLOAD_WORDS.tooLarge,
+    // The form has no field of its own beyond the token: any other is a form this page did not draw.
+    beforeFile: (fields) => ([...fields.keys()].length > 0 ? new MultipartRefusal(422, FORM_UPLOAD_WORDS.unreadable) : undefined),
+  });
+  switch (got.kind) {
+    case "unavailable":
+      drain(req);
+      return { kind: "problem", status: 503, words: UPLOAD_WORDS.failed };
+    case "unprepared":
+      // The person's token, asked for once the form's was checked, could not be had.
+      drain(req);
+      return { kind: "problem", status: 502, words: UPLOAD_WORDS.failed };
+    case "gone":
+      return { kind: "done" };
+    case "stalled":
       settings.log("pages: connect: the browser stopped sending its file (408)");
       res.once("finish", () => req.destroy());
       return { kind: "problem", status: 408, words: UPLOAD_WORDS.stalled };
-    }
-    drain(req);
-    if (outcome.status === 403 && outcome.detail === CSRF_REFUSED) {
-      // The form's token refused: the anti-forgery page, as `csrf.ts` answers a page's form, and nothing more.
-      res.status(403).render("error", {
-        title: "Request not carried out",
-        message: "This request could not be checked, so it was not carried out. Go back, reload the page and try again.",
-      });
-      return { kind: "done" };
-    }
-    return { kind: "problem", status: outcome.status, words: outcome.detail };
-  }
-  if (!answered) upstream?.end();
-  const got = await answer;
-  if (got === "unreachable" || got === "timeout") {
-    settings.log(`pages: connect: the Conduit ${got === "timeout" ? "gave no answer in time (504)" : "could not be reached (502)"}`);
-    return { kind: "problem", status: got === "timeout" ? 504 : 502, words: UPLOAD_WORDS.failed };
+    case "refused":
+      drain(req);
+      if (got.forgery) {
+        // The form's token refused: the anti-forgery page, as `csrf.ts` answers a page's form, and nothing more.
+        res.status(403).render("error", {
+          title: "Request not carried out",
+          message: "This request could not be checked, so it was not carried out. Go back, reload the page and try again.",
+        });
+        return { kind: "done" };
+      }
+      return { kind: "problem", status: got.status, words: got.detail };
+    case "unreachable":
+    case "timeout":
+      settings.log(`pages: connect: the Conduit ${got.kind === "timeout" ? "gave no answer in time (504)" : "could not be reached (502)"}`);
+      return { kind: "problem", status: got.kind === "timeout" ? 504 : 502, words: UPLOAD_WORDS.failed };
+    case "answered":
+      break;
   }
   if (got.status === 401 || got.status === 403 || got.status === 404) return { kind: "refused", status: got.status };
   const said = got.json as { source_location?: unknown; name?: unknown; detail?: unknown; error?: unknown } | undefined;

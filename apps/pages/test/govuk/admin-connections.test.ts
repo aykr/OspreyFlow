@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type * as Real from "@ospreyflow/glass-shared";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { ADMIN_CONNECTIONS_WORDS as W } from "../../server/views/adminConnectionsWords.js";
 import { testClock } from "../support/clock.js";
@@ -132,7 +132,7 @@ describe("Admin › Connections (the govuk tree)", () => {
       ["Orders bucket", "Amazon S3 bucket", "s3://orders-exports/daily/ (eu-west-2)", "none: the deployment's own cloud role", "Suppliers", "Test connection: Orders bucket"],
     ]);
     for (const hidden of ["conn-files", "conn-sql", "conn-api", "conn-s3", "ds-gone", NAMED_BY]) expect(textOf(mainOf(res.text)), hidden).not.toContain(hidden);
-    expect(asked(w.conduit)).toEqual(["GET /v1/admin/connections", "GET /v1/admin/datasets", "GET /v1/me/rights", ...FRAME_READS]);
+    expect(asked(w.conduit)).toEqual(["GET /v1/ingest/connections?view=administer", "GET /v1/admin/datasets?view=bind", "GET /v1/me/rights", ...FRAME_READS]);
     expect(navLabels((await getAs(w, "/admin")).text)).toContain("Connections");
   });
 
@@ -140,7 +140,7 @@ describe("Admin › Connections (the govuk tree)", () => {
   it("CX2: access control, the list: a person without the right is told the right, the datasets are never asked, and Connections is never offered", async () => {
     const w = await world({ rights: ["manage_people"] });
     expect(rightRefusalProblems(await getAs(w, CONNECTIONS), ADMINISTER_SYSTEM)).toEqual([]);
-    expect(asked(w.conduit)).toEqual(["GET /v1/admin/connections"]);
+    expect(asked(w.conduit)).toEqual(["GET /v1/ingest/connections?view=administer"]);
     expect(navLabels((await getAs(w, "/admin")).text)).not.toContain("Connections");
   });
 

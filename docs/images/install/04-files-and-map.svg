@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: files and map</title>
+<desc id="d">Step 4 of 5, files and the map: the folder OspreyFlow keeps its files in, with the room free, and whether to build the background map now, for the demonstration&#x27;s region, another region or not now. The screen, line by line:
+OspreyFlow install
+
+  [ Your answers ]   &gt;   Install   &gt;   Ready
+  █████████████████████░░░░░  Step 4 of 5: Files and map
+  ────────────────────────────────────────────────────────────
+
+  Where should OspreyFlow keep its files?
+
+    Folder   ~/OspreyFlow            295 GB free
+      ingest     put files here to load them
+      basemap    the background map
+      backups    copies you can restore from
+    Use a different folder for one of these
+
+  Build the background map now?
+  &gt; (x) Yes: Berkshire, where this demonstration is set
+    ( ) Yes: another region
+    ( ) Not now. You can build it later from Admin &gt; Maps
+
+  ────────────────────────────────────────────────────────────
+  Up and Down choose   Tab moves   Enter next   Esc back   ? help</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  [ Your answers ]   &gt;   Install   &gt;   Ready</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  █████████████████████░░░░░  Step 4 of 5: Files and map</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  Where should OspreyFlow keep its files?</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">    Folder   ~/OspreyFlow            295 GB free</text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">      ingest     put files here to load them</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">      basemap    the background map</text>
+<text x="18" y="229" xml:space="preserve" style="white-space:pre">      backups    copies you can restore from</text>
+<text x="18" y="247" xml:space="preserve" style="white-space:pre">    Use a different folder for one of these</text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">  Build the background map now?</text>
+<text x="18" y="301" xml:space="preserve" style="white-space:pre">  &gt; (x) Yes: Berkshire, where this demonstration is set</text>
+<text x="18" y="319" xml:space="preserve" style="white-space:pre">    ( ) Yes: another region</text>
+<text x="18" y="337" xml:space="preserve" style="white-space:pre">    ( ) Not now. You can build it later from Admin &gt; Maps</text>
+<text x="18" y="373" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="391" xml:space="preserve" style="white-space:pre">  Up and Down choose   Tab moves   Enter next   Esc back   ? help</text>
+</g>
+</svg>

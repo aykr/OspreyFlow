@@ -76,6 +76,27 @@ export function readSubscriptions(value: unknown): Subscriptions | undefined {
 }
 
 /** The deployment read (`list[DeploymentList]`), each list's id and its failure's own words, or `undefined` when not one whole. */
+/** D-371 (0.7.7, D1): the kept screening-list routes, and the kept read of the Load data lists (`kind=named_by_rules`,
+ * answered as the Studio's old screening-lists read was: a loader of screening lists alone, no place). */
+export const KEPT_LISTS = "/v1/screening-lists";
+export const KEPT_LOAD_DATA_READ = "/v1/screening-lists?kind=named_by_rules";
+
+/**
+ * D1: what the kept read of the Load data lists (`KEPT_LOAD_DATA_READ`) says for this person:
+ * - their `load_data_lists`, for a holder of `load_screening_lists`;
+ * - "refused", for anyone else, whether the read answered them with no such field (a reader of the
+ *   alert queue) or refused them outright;
+ * - `undefined`, when the read failed or answered nothing that can be read.
+ * It stands where the Studio's old screening-lists read's answer and refusal stood.
+ */
+export function readKeptRead(status: number | undefined, body: unknown): unknown[] | "refused" | undefined {
+  if (status === 401 || status === 403) return "refused";
+  if (status !== 200 || typeof body !== "object" || body === null || Array.isArray(body)) return undefined;
+  const load = (body as Record<string, unknown>)["load_data_lists"];
+  if (load === null || load === undefined) return "refused";
+  return Array.isArray(load) ? load : undefined;
+}
+
 export function readManaged(value: unknown): { id: string; failure: string | null }[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const out: { id: string; failure: string | null }[] = [];

@@ -564,7 +564,9 @@ async function start(): Promise<void> {
     say(status, data.words["noBasemap"] ?? "", true);
     return;
   }
-  const checked = await preflight(data.basemap);
+  // The adviser's 066: a basemap the Conduit says is not built is said so in the same words, and nothing is asked of it (a request
+  // that fails is a console error whatever the page does with it). One gone since is still met by the preflight's 404.
+  const checked: Preflight = data.basemapBuilt === false ? { failed: "not-built" } : await preflight(data.basemap);
   if ("failed" in checked) {
     noMap();
     container.setAttribute(READY_ATTRIBUTE, checked.failed === "not-built" ? "not-built" : ERROR_VALUE);

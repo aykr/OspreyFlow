@@ -300,7 +300,7 @@ function runIsolated(built: { dist: string; home: string }): { status: number | 
       runner,
       `import { readFileSync } from "node:fs";
 import { main } from "./dist/server/start.js";
-import { MemorySessionStore } from "./dist/server/sessionStore.js";
+import { MemorySessionStore } from "./dist/areas/shell/server/sessionStore.js";
 const dir = new URL("./dist/assets", import.meta.url).pathname;
 const manifest = JSON.parse(readFileSync(dir + "/manifest.json", "utf8"));
 const io = { log: () => undefined, error: () => undefined, exit: () => undefined };
@@ -362,7 +362,7 @@ function problemsWith(run: { status: number | null; stderr: string; report: Repo
  */
 async function builtApp(folder: string, glyphsDir?: string): Promise<Express> {
   const appModule = (await import(pathToFileURL(join(folder, "server", "app.js")).href)) as typeof import("../../server/app.js");
-  const storeModule = (await import(pathToFileURL(join(folder, "server", "sessionStore.js")).href)) as typeof import("../../server/sessionStore.js");
+  const storeModule = (await import(pathToFileURL(join(folder, "areas", "shell", "server", "sessionStore.js")).href)) as typeof import("../../areas/shell/server/sessionStore.js");
   const manifest = JSON.parse(readFileSync(join(folder, "assets", "manifest.json"), "utf8")) as Record<string, string>;
   const { fakeProvider } = await import("../support/fakeProvider.js");
   const { testClock } = await import("../support/clock.js");

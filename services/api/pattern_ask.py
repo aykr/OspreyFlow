@@ -132,7 +132,8 @@ class AskToSearchRequest(BaseModel):
     question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
     selected_node_ids: list[str] = Field(default_factory=list, max_length=MAX_SELECTION)
     #: ADR-135 decision 4: the engine the analyst chose (`local` or an enabled provider's name,
-    #: from `GET /v1/models/engines`); none is the role's default. The route still decides.
+    #: from `GET /v1/investigations/{id}/models/engines`); none is the role's default. The route
+    #: still decides.
     engine: str | None = Field(default=None, min_length=1, max_length=64)
 
     @field_validator("question")

@@ -86,8 +86,11 @@ for (const width of [1440, 1024, 390]) {
   });
 }
 
-for (const width of [1440, 1024, 390]) {
-  test(`CN2: at ${width}, the graph's toolbar has one menu, Tools, which opened stays inside the window${width === 390 ? "" : "; the toolbar is one row"}`, async ({ page }) => {
+// The owner's answer of 22 December 2026 (0.7.7 003 item 1; spec 02 beside "docks"): with the side column docked open at 1024 the toolbar may take
+// two rows; at 1280 and 1440 it is one row (083: "on one row at 1280"). At 390 it is not counted.
+const TOOLBAR_ROWS: Record<number, number | undefined> = { 1440: 1, 1280: 1, 1024: 2, 390: undefined };
+for (const width of [1440, 1280, 1024, 390]) {
+  test(`CN2: at ${width}, the graph's toolbar has one menu, Tools, which opened stays inside the window${width === 390 ? "" : TOOLBAR_ROWS[width] === 1 ? "; the toolbar is one row" : "; the toolbar is two rows"}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await withLive(
       assets,
@@ -100,14 +103,26 @@ for (const width of [1440, 1024, 390]) {
         for (const summary of await menus.all()) if (await summary.isVisible()) shown.push(((await summary.textContent()) ?? "").trim());
         expect(shown, "one menu in the toolbar").toEqual(["Tools"]);
         if (width !== 390) {
-          // One line: every control's middle within 12px of every other's (a 12px bin can split one line at its edge).
+          // One row: every control's middle within 12px of every other's (a 12px bin can split one line at its edge). Two rows (1024): the
+          // toolbar's two selects, Layout and Strictness, stand one over the other and the rest sit beside them, centred (seen in a picture
+          // of the toolbar at 1024); so the rows are counted by where the selects stand, and every control lies inside the toolbar's box.
           const mids: number[] = [];
           for (const control of await bar.locator(":is(button, a[role='button'], a.govuk-button, select, summary)").all()) {
             if (!(await control.isVisible())) continue;
             const b = await control.boundingBox();
             if (b) mids.push(b.y + b.height / 2);
           }
-          expect(Math.max(...mids) - Math.min(...mids), "the toolbar on one row").toBeLessThan(12);
+          const tops: number[] = [];
+          for (const select of await bar.locator("select").all()) {
+            const b = await select.boundingBox();
+            if (b && (await select.isVisible())) tops.push(b.y);
+          }
+          const rows = [...tops].sort((a, c) => a - c).filter((y, k, all) => k === 0 || y - (all[k - 1] as number) >= 12).length;
+          expect(rows, `the toolbar's rows at ${width} (the selects' tops ${tops.map((t) => Math.round(t)).join(", ")})`).toBe(TOOLBAR_ROWS[width]);
+          if (TOOLBAR_ROWS[width] === 1) expect(Math.max(...mids) - Math.min(...mids), "the toolbar on one row").toBeLessThan(12);
+          const barBox = await box(page, bar);
+          expect(Math.min(...mids), "every control inside the toolbar").toBeGreaterThanOrEqual(barBox.y);
+          expect(Math.max(...mids), "every control inside the toolbar").toBeLessThanOrEqual(barBox.y + barBox.height);
         }
         const tools = bar.locator("details");
         await tools.locator("summary").click();

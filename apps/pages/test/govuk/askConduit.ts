@@ -47,7 +47,7 @@
  * `saving.answers`, found by the reader and the ids posted exactly: an add or a save the world holds no answer for is not modelled (500),
  * never a grant of the fixture's own. A saved view's `id` and `created_at`, which the store makes, are this fixture's; its name is the name
  * posted. A test may answer a write that passes every gate with the world's cap refusal or the add of items the Vault no longer holds
- * (`add_answer`), or with none at all (`add_no_answer`, `save_no_answer`).
+ * (`add_answer`), or with none at all (`add_no_answer`).
  */
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -122,12 +122,6 @@ export interface World {
     cap: Canned;
     refusals: Record<AddRefusal, Canned>;
   };
-  /** Slice GA1e: what the real views route answers each save of an answer's nodes (`<made>` where the store made a value, `<as sent>` for
-   * the name posted), and each refusal in the route's order. */
-  saving: {
-    answers: (Canned & { reader: string; node_ids: string[] })[];
-    refusals: Record<SaveRefusal, Canned>;
-  };
   /** 0.7.6 item 3.10: the case's dossiers as the real dossier routes answer over this world (`askWorld.json`'s `dossiers.about`). */
   dossiers: {
     listed: Record<string, (Record<string, unknown> & { id: string; status: string })[]>;
@@ -149,14 +143,8 @@ export type DossierRefusal = "no_right" | "no_investigate" | "list_no_right" | "
 
 /** Slice GA1e: the refusals of the two writes, by the names the scenario test runs the real routes under. */
 export type AddRefusal = "no_right" | "no_right_no_case" | "unshared" | "elsewhere" | "no_case" | "viewer" | "viewer_bad_body" | "too_many";
-export type SaveRefusal = "no_right" | "no_right_no_case" | "unshared" | "elsewhere" | "no_case" | "empty_name" | "long_name" | "too_many";
-/** What each route takes (`AddByIdsRequest.node_ids`, `CaseViewInput.node_ids` and `name`); the world models one over each. */
+/** What the add route takes (`AddByIdsRequest.node_ids`); the world models one over it. */
 const MAX_ADD = 50_000;
-const MAX_SAVE = 10_000;
-const MAX_VIEW_NAME = 200;
-/** What the store makes of a saved view, here: its id, numbered by the fixture, and when. */
-export const SAVED_AT = "2026-11-29T12:00:00Z";
-export const savedViewId = (n: number): string => `v-saved-${n}`;
 
 export interface SavedView {
   id: string;
@@ -214,14 +202,17 @@ export function citingOffGraph(): World {
 /** The rights each role of the world holds, of those the page and the routes ask about (`rights_for` in `packages/schemas/rights.py`,
  * which `test_govuk_ask_scenario.py` holds this to): `GET /v1/me/rights` answers these, sorted, for the page reads no other. */
 export const ROLE_RIGHTS: Record<string, string[]> = {
-  analyst: ["ask_model", "extract_files", "investigate", "record_assessment"],
+  // Adviser 029: the parts of `investigate` the routes ask (`work_brief`, `work_dossiers`, `work_graph`), never the retired word itself;
+  // and `work_boards`, which the case's tabs ask for Field intelligence (`caseTabs.ts`), and `search_records`, which the case bar asks to
+  // offer Search this case (`places.ts`), as `rights_for` gives every role here (adviser 034, 039).
+  analyst: ["ask_model", "extract_files", "record_assessment", "search_records", "work_boards", "work_brief", "work_dossiers", "work_graph"],
   // D-221: the built-in Data engineer holds `ask_model` too, so it is no longer the reader who is refused asking; the engineer reader holds `investigate` singly.
-  data_engineer: ["ask_model", "investigate"],
+  data_engineer: ["ask_model", "search_records", "work_boards", "work_brief", "work_dossiers", "work_graph"],
   // R90's Viewer (the junior): read_cases by their role, none of the asked rights; the asked ones as single-right roles.
   reports_viewer: [],
   "right:ask_model": ["ask_model"],
   "right:extract_files": ["extract_files"],
-  "right:investigate": ["investigate"],
+  "right:investigate": ["search_records", "work_boards", "work_brief", "work_dossiers", "work_graph"],
 };
 
 /** The values `read_from` may take (`ReadFrom` in `packages/schemas/questions.py`). */
@@ -267,12 +258,12 @@ export interface AskConduitOptions {
   /** An add that passes every gate is answered this in place of the world's answer for it (slice GA1e: `adding.cap`, `adding.gone`). */
   add_answer?: Canned;
   add_no_answer?: boolean;
-  /** A save that passes every gate is answered this in place of the world's answer for it (slice GA1e). */
-  save_answer?: Canned;
-  save_no_answer?: boolean;
   /** A revision that passes every gate is answered this in place of the new version (0.7.6 P1b: the personal limit's refusal, say). */
   revise_answer?: Canned;
   revise_no_answer?: boolean;
+  /** 0.7.7 W3: a mark that passes every gate is answered this in place of `WrongMarked` (a fault, say), or with nothing at all. */
+  wrong_answer?: Canned;
+  wrong_no_answer?: boolean;
   /** 0.7.6 item 3.10: items the reader can no longer see when they send (the store reads each as the person at the write). */
   dossier_hidden_items?: string[];
   /** A dossier write that passes every gate is answered this in place of the world's (a fault, say), or with nothing at all. */
@@ -358,12 +349,16 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
     // 0.7.6 P1b: `POST .../questions/{id}/revise` (`revise_question_route`, ADR-098 Amendment 12).
     const revising = /^\/v1\/investigations\/([^/]+)\/questions\/([^/]+)\/revise$/.exec(path);
     if (revising) return answerRevise(req, res, method, revising[1] as string, revising[2] as string, text, send);
+    // 0.7.7 W3: `POST .../questions/{id}/wrong` (`mark_answer_wrong_route`, 3.13).
+    const marking = /^\/v1\/investigations\/([^/]+)\/questions\/([^/]+)\/wrong$/.exec(path);
+    if (marking) return answerWrong(req, method, marking[1] as string, marking[2] as string, text, send);
     const viewsList = /^\/v1\/investigations\/([^/]+)\/views$/.exec(path);
     if (viewsList && method === "GET") return answerViews(req, res, viewsList[1] as string, send);
-    // An answer's two writes (slice GA1e): the add, and a save of a view (the views' list answers GET and POST alone).
+    // An answer's write (slice GA1e): the add. The views' address answers GET alone (the save, `POST .../views`, went in API-3f): any
+    // other method is the router's 405.
     const adding = /^\/v1\/investigations\/([^/]+)\/working-set\/add-by-ids$/.exec(path);
-    if (adding) return answerWrite(req, method, adding[1] as string, "add", text, send);
-    if (viewsList) return method === "POST" ? answerWrite(req, method, viewsList[1] as string, "save", text, send) : send(405, { detail: "Method Not Allowed" });
+    if (adding) return answerWrite(req, method, adding[1] as string, text, send);
+    if (viewsList) return send(405, { detail: "Method Not Allowed" });
     // D-207: the deployment's classifications, lowest first (`GET /v1/handling-scheme`, the scheme `load_uk_le_scheme` loads), as the strip
     // and the Ask page's dialogs read them.
     if (path === "/v1/handling-scheme") return method === "GET" ? send(200, { classification: ["PUBLIC", "OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"], handling_codes: [] }) : send(405, { detail: "Method Not Allowed" });
@@ -403,7 +398,7 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
 
     if (method === "GET") {
       // The route's right, before the case's gate.
-      if (!rights.includes("investigate")) return refuse("no_right");
+      if (!rights.includes("work_brief")) return refuse("no_right");
       if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return refuse("no_case");
       if (viewId !== undefined) {
         // A view's conversation (slice GA1d): the id's length, then the view store's gate, then the view's own conversation.
@@ -508,7 +503,7 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
     const held = rightsOf(reader);
     const said = world.asking.refusals.ask;
     if (!held.includes("ask_model")) return send(said.no_right.status, said.no_right.body);
-    if (!held.includes("investigate")) return send(world.refusals.no_right.status, world.refusals.no_right.body);
+    if (!held.includes("work_brief")) return send(world.refusals.no_right.status, world.refusals.no_right.body);
     if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return send(said.no_case.status, said.no_case.body);
     if (reader.level === "viewer") return send(said.viewer.status, said.viewer.body);
     let posted: Record<string, unknown>;
@@ -546,6 +541,44 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
     next["created_at"] = "2026-12-19T10:00:00Z";
     mine.push(next);
     send(200, next);
+  };
+  /**
+   * "Wrong?" (0.7.7 W3; `mark_answer_wrong_route`, `services/api/app.py`), in the route's order: the router (POST alone), the bearer, the two
+   * rights its dependencies name (`ask_model`, then `investigate`: 403 before the case's gate), the case's gate at any level
+   * (`InvestigationViewerDep`: no case, another unit and no level are one 404; a Viewer passes), the body as `WrongMarkRequest` validates it
+   * (`wrong` alone, a boolean: anything else is FastAPI's 422), then the question: only its owner's (N1, the owner in the store's `UPDATE`),
+   * else the one 404 `question_not_found`. What passes sets the answer's `marked_wrong` in what its asker is sent, and answers `WrongMarked`.
+   */
+  const answerWrong = (req: IncomingMessage, method: string, caseId: string, questionId: string, text: string, send: (status: number, body: unknown) => void): void => {
+    if (method !== "POST") return send(405, { detail: "Method Not Allowed" });
+    const header = req.headers["authorization"];
+    const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+    if (token === undefined) return send(401, { detail: "Not authenticated" });
+    const key = options.readers.find((r) => r.token === token)?.key;
+    const reader = key === undefined ? undefined : world.readers[key];
+    if (key === undefined || !reader) return send(401, { detail: UNKNOWN_BEARER });
+    const held = rightsOf(reader);
+    const said = world.asking.refusals.ask;
+    if (!held.includes("ask_model")) return send(said.no_right.status, said.no_right.body);
+    if (!held.includes("work_brief")) return send(world.refusals.no_right.status, world.refusals.no_right.body);
+    if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return send(said.no_case.status, said.no_case.body);
+    let posted: unknown;
+    try {
+      posted = JSON.parse(text);
+    } catch {
+      return send(500, { detail: "the fixture Conduit does not model a body that is not JSON" });
+    }
+    const body = typeof posted === "object" && posted !== null && !Array.isArray(posted) ? (posted as Record<string, unknown>) : undefined;
+    if (body === undefined || typeof body["wrong"] !== "boolean" || Object.keys(body).some((k) => k !== "wrong")) {
+      return send(422, { detail: [{ type: "value_error", loc: ["body"], msg: "Invalid mark" }] });
+    }
+    const mine = key === "senior" || key === "junior" ? world.sent[key] : [];
+    const marked = mine.find((a) => a["id"] === questionId && a["author"] !== null);
+    if (marked === undefined) return send(404, { error: "question_not_found", detail: "No question of yours by that name is in this case." });
+    if (options.wrong_no_answer === true) return void req.socket.destroy();
+    if (options.wrong_answer) return send(options.wrong_answer.status, options.wrong_answer.body);
+    marked["marked_wrong"] = body["wrong"];
+    send(200, { question_id: questionId, marked_wrong: body["wrong"] });
   };
   /** A review (slice GA1c), in the routes' order: the right (`extract_files`), the case's gate and level, the candidate (another unit's
    * is the same 404 as a missing one), then not pending (409). A review made changes the proposal's state in what every reader is sent. */
@@ -589,7 +622,6 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
   };
   /** An answer's two writes (slice GA1e), in the real routes' order: the bearer, the right, the case's gate, the add's level, the body,
    * then the world's answer for exactly what was posted. */
-  let saved = 0;
   /**
    * 0.7.6 item 3.10: the dossier routes, in the real routes' order (`services/api/app.py`): the router (`GET` and `POST` on the list, `POST`
    * alone on the items; another method 405), the bearer, the right (`record_assessment` then `investigate` for a write, `investigate` for the
@@ -611,12 +643,12 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
     const refuse = (name: DossierRefusal): void => send(said.refusals[name].status, said.refusals[name].body);
     const rights = rightsOf(reader);
     if (method === "GET") {
-      if (!rights.includes("investigate")) return refuse("list_no_right");
+      if (!rights.includes("work_dossiers")) return refuse("list_no_right");
       if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return refuse("no_case");
       return send(200, { dossiers: said.listed[key] ?? [] });
     }
     if (!rights.includes("record_assessment")) return refuse("no_right");
-    if (!rights.includes("investigate")) return refuse("no_investigate");
+    if (!rights.includes("work_dossiers")) return refuse("no_investigate");
     if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return refuse("no_case");
     if (reader.level === "viewer") return refuse("viewer");
     let posted: unknown;
@@ -667,7 +699,7 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
     const refuse = (name: AnswerRefusal): void => send(said.refusals[name].status, said.refusals[name].body);
     const rights = rightsOf(reader);
     if (!rights.includes("record_assessment")) return refuse("no_right");
-    if (!rights.includes("investigate")) return refuse("no_investigate");
+    if (!rights.includes("work_dossiers")) return refuse("no_investigate");
     if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return refuse("no_case");
     if (reader.level === "viewer") return refuse("viewer");
     let posted: unknown;
@@ -690,7 +722,7 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
     return send(said.cited.status, said.cited.body);
   };
 
-  const answerWrite = (req: IncomingMessage, method: string, caseId: string, kind: "add" | "save", text: string, send: (status: number, body: unknown) => void): void => {
+  const answerWrite = (req: IncomingMessage, method: string, caseId: string, text: string, send: (status: number, body: unknown) => void): void => {
     if (method !== "POST") return send(405, { detail: "Method Not Allowed" });
     const header = req.headers["authorization"];
     const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
@@ -698,11 +730,11 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
     const key = options.readers.find((r) => r.token === token)?.key;
     const reader = key === undefined ? undefined : world.readers[key];
     if (key === undefined || !reader) return send(401, { detail: UNKNOWN_BEARER });
-    const refusals: Record<string, Canned> = kind === "add" ? world.adding.refusals : world.saving.refusals;
+    const refusals: Record<string, Canned> = world.adding.refusals;
     const refuse = (name: string, posted?: unknown): void => send((refusals[name] as Canned).status, asSent((refusals[name] as Canned).body, posted));
-    if (!rightsOf(reader).includes("investigate")) return refuse("no_right");
+    if (!rightsOf(reader).includes("work_graph")) return refuse("no_right");
     if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return refuse("no_case");
-    if (kind === "add" && reader.level === "viewer") return refuse("viewer");
+    if (reader.level === "viewer") return refuse("viewer");
     let posted: unknown;
     try {
       posted = JSON.parse(text);
@@ -711,32 +743,17 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
     }
     const texts = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === "string");
     const body = typeof posted === "object" && posted !== null && !Array.isArray(posted) ? (posted as Record<string, unknown>) : undefined;
-    const allowed = kind === "add" ? ["node_ids", "link_ids"] : ["name", "node_ids"];
+    const allowed = ["node_ids", "link_ids"];
     if (body === undefined || Object.keys(body).some((k) => !allowed.includes(k))) return send(500, { detail: "the fixture Conduit does not model this body" });
     const nodeIds = body["node_ids"];
-    if (kind === "add") {
-      const linkIds = body["link_ids"];
-      if (!texts(nodeIds) || !texts(linkIds)) return send(500, { detail: "the fixture Conduit does not model ids that are not lists of text" });
-      if (nodeIds.length > MAX_ADD) return nodeIds.length === MAX_ADD + 1 && linkIds.length === 0 ? refuse("too_many", nodeIds) : send(500, { detail: "the fixture Conduit models one over the add's limit alone" });
-      if (options.add_no_answer === true) return void req.socket.destroy();
-      if (options.add_answer) return send(options.add_answer.status, options.add_answer.body);
-      const held = world.adding.answers.find((a) => a.reader === key && JSON.stringify(a.node_ids) === JSON.stringify(nodeIds) && JSON.stringify(a.link_ids) === JSON.stringify(linkIds));
-      if (held === undefined) return send(500, { detail: `the fixture Conduit has no route answer for ${key}'s add of these ids` });
-      return send(held.status, held.body);
-    }
-    const name = body["name"];
-    if (typeof name !== "string" || !texts(nodeIds)) return send(500, { detail: "the fixture Conduit does not model a save that is not a name and a list of ids" });
-    const length = [...name].length;
-    if ((length === 0 || length > MAX_VIEW_NAME) && nodeIds.length > MAX_SAVE) return send(500, { detail: "the fixture Conduit does not model a body with two faults" });
-    if (length === 0) return refuse("empty_name", name);
-    if (length > MAX_VIEW_NAME) return refuse("long_name", name);
-    if (nodeIds.length > MAX_SAVE) return nodeIds.length === MAX_SAVE + 1 ? refuse("too_many", nodeIds) : send(500, { detail: "the fixture Conduit models one over the save's limit alone" });
-    if (options.save_no_answer === true) return void req.socket.destroy();
-    if (options.save_answer) return send(options.save_answer.status, options.save_answer.body);
-    const held = world.saving.answers.find((a) => a.reader === key && JSON.stringify(a.node_ids) === JSON.stringify(nodeIds));
-    if (held === undefined) return send(500, { detail: `the fixture Conduit has no route answer for ${key}'s save of these ids` });
-    saved += 1;
-    send(held.status, { ...(held.body as Record<string, unknown>), id: savedViewId(saved), created_at: SAVED_AT, name });
+    const linkIds = body["link_ids"];
+    if (!texts(nodeIds) || !texts(linkIds)) return send(500, { detail: "the fixture Conduit does not model ids that are not lists of text" });
+    if (nodeIds.length > MAX_ADD) return nodeIds.length === MAX_ADD + 1 && linkIds.length === 0 ? refuse("too_many", nodeIds) : send(500, { detail: "the fixture Conduit models one over the add's limit alone" });
+    if (options.add_no_answer === true) return void req.socket.destroy();
+    if (options.add_answer) return send(options.add_answer.status, options.add_answer.body);
+    const held = world.adding.answers.find((a) => a.reader === key && JSON.stringify(a.node_ids) === JSON.stringify(nodeIds) && JSON.stringify(a.link_ids) === JSON.stringify(linkIds));
+    if (held === undefined) return send(500, { detail: `the fixture Conduit has no route answer for ${key}'s add of these ids` });
+    return send(held.status, held.body);
   };
   /** `GET .../views` (slice GA1d), in the real route's order: the bearer, then `investigate` (the owner's R103), then the case's gate at
    * the Viewer's level, then the reader's views as the route lists them (`views_sent`). */
@@ -747,7 +764,7 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
     const key = options.readers.find((r) => r.token === token)?.key;
     const reader = key === undefined ? undefined : world.readers[key];
     if (key === undefined || !reader) return send(401, { detail: UNKNOWN_BEARER });
-    if (!rightsOf(reader).includes("investigate")) return send(world.views_refusals.no_right.status, world.views_refusals.no_right.body);
+    if (!rightsOf(reader).includes("work_graph")) return send(world.views_refusals.no_right.status, world.views_refusals.no_right.body);
     if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return send(world.views_refusals.no_case.status, world.views_refusals.no_case.body);
     if (options.views_no_answer === true) return void req.socket.destroy();
     if (options.views_answer) return send(options.views_answer.status, options.views_answer.body);

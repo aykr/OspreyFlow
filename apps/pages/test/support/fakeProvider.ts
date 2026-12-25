@@ -1,5 +1,5 @@
-import type { IdentityProvider, ProviderSession } from "../../server/identity.js";
-import { IdentityProviderUnavailable } from "../../server/identity.js";
+import type { IdentityProvider, ProviderSession } from "../../areas/shell/server/identity.js";
+import { IdentityProviderUnavailable } from "../../areas/shell/server/identity.js";
 
 function b64url(text: string): string {
   return Buffer.from(text, "utf8").toString("base64url");

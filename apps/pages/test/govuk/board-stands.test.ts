@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { withStands } from "../../server/views/boardsWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
@@ -163,6 +163,10 @@ describe("where each item on a board stands, on its picture (group 4, B4)", () =
     const view = {
       picture: { kind: "picture", items: [{ typeLine: "Person", stand: undefined }, { typeLine: "Person", stand: undefined }] },
       submittedAs: ["i-a", undefined],
+      // ET-S (0.7.7): neither item is of a new type.
+      newTypeOf: [undefined, undefined],
+      pictureIds: ["a", "b"],
+      drawn: [],
     } as unknown as Parameters<typeof withStands>[0];
     // As written: a loaded item (no submission id) is in the dataset; a drawn one is what the list says, and a missing row is unmarked.
     expect(withStands(view, () => undefined)).toBe(true);
@@ -171,5 +175,7 @@ describe("where each item on a board stands, on its picture (group 4, B4)", () =
     // The planted fault, a join that answers Added for a row not there, is what BS3 and BS4 would catch: no unmarked box is reported.
     expect(withStands(view, () => "added")).toBe(false);
     expect(items.map((i) => i.stand)).toEqual(["added", "dataset"]);
+    // A second call writes each line from the line as first drawn, never over its own words (INT's read of ET-S, item 5).
+    expect(items.map((i) => i.typeLine)).toEqual(["Person · added", "Person · in the dataset"]);
   });
 });

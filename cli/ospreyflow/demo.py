@@ -26,6 +26,7 @@ PACK_KEYS = {
     "prison-intelligence-scale": "prison-intelligence-scale",
     # ADR-138: the synthetic STIX 2.1 intrusion case, the cyber starter's demo.
     "cyber-intrusion": "cyber-intrusion",
+    "public-money": "public-money",
 }
 #: Build order step 25 (c), ADR-127 Amendment 46: `RESOLUTION_OFF_PACKS` (from the answers, which
 #: turn resolution off for them at install) load only while post-ingest resolution is off. A live

@@ -24,10 +24,10 @@ const MEMBERS = "GET /v1/investigations/k-depots/working-set/members";
  * the members route's own refusal of the same kind, in the route's own words (rule 15; the review of 6c53ba38c, S1): `memberRefusal`.
  */
 export const CASE_NOT_FOUND_BODY = { error: "investigation_not_found" };
-export const RIGHT_REQUIRED_BODY = { detail: { error: "right_required", right: "investigate" } };
+export const RIGHT_REQUIRED_BODY = { detail: { error: "right_required", right: "work_graph" } };
 
 /**
- * What the real `working_set_members` refuses, and in which words (`services/api/app.py`): `investigate` refused is a 403
+ * What the real `working_set_members` refuses, and in which words (`services/api/app.py`): `work_graph` refused is a 403
  * `right_required` (`CASE_GRAPH_READS`); the case's gate (no case, another unit's, no level) is the 404 `investigation_not_found`
  * handler's body; past the cap, the 409 `limit_exceeded` handler's body, as the view's own 409 is the same handler's; an expired sign-in a
  * 401. It never says `view_not_found`, nor a bare `Forbidden`: a view's 403 or 404 becomes the case's, and anything else the server's 500.

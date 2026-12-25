@@ -437,10 +437,14 @@ export async function setsTheMarkingFromTheLeaf(page: Page, base: string, condui
   for (const gone of ["Handling code", "Legal basis", "Owning unit"]) await expect(page.getByLabel(gone)).toHaveCount(0);
   let chosen = "OFFICIAL";
   if (single) {
-    // D-219: no choice drawn, no label, nothing to tab to; the one marking is sent.
+    // D-219, and 062 (bb18d8aabc, LM3): no choice drawn, no label, nothing to tab to, and no Save: the leaf says there is none to
+    // choose, and nothing is sent.
     await expect(select).toHaveCount(0);
     await expect(page.locator("[data-marking-choice]")).toHaveCount(0);
-    await expect(page.locator('main form input[type="hidden"][name="classification"]')).toHaveValue("OFFICIAL");
+    await expect(page.locator("main")).toContainText("This deployment has one marking, so there is none to choose here.");
+    await expect(page.locator("main").getByRole("button", { name: "Save" })).toHaveCount(0);
+    expect(conduit.calls.filter((c) => c.method === "PATCH")).toHaveLength(0);
+    return;
   } else {
     await expect(select).toBeVisible();
     await tabTo(page, "select: Marking for items from Call records 2026");

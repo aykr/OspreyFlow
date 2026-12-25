@@ -13,7 +13,8 @@
               "create_case",
               "record_assessment"
             ],
-            "gives": []
+            "gives": [],
+            "holders": 0
           },
           {
             "id": "data_engineer",
@@ -23,7 +24,8 @@
               "review_promotions",
               "run_pipelines"
             ],
-            "gives": []
+            "gives": [],
+            "holders": 0
           },
           {
             "id": "osprey-admin",
@@ -33,7 +35,8 @@
               "manage_people",
               "read_audit"
             ],
-            "gives": []
+            "gives": [],
+            "holders": 0
           },
           {
             "id": "reports_viewer",
@@ -41,7 +44,8 @@
             "rights": [
               "read_reports"
             ],
-            "gives": []
+            "gives": [],
+            "holders": 0
           },
           {
             "id": "rule_author",
@@ -49,7 +53,8 @@
             "rights": [
               "author_rules"
             ],
-            "gives": []
+            "gives": [],
+            "holders": 0
           },
           {
             "id": "super_user",
@@ -64,7 +69,8 @@
               "analyst",
               "data_engineer",
               "rule_author"
-            ]
+            ],
+            "holders": 0
           }
         ],
         "custom": [
@@ -113,11 +119,16 @@
       "body": {
         "rights": [
           "administer_system",
-          "manage_dashboards",
+          "manage_appearance",
+          "manage_cases",
+          "manage_connections",
+          "manage_datasets",
           "manage_geospatial",
+          "manage_markings",
           "manage_models",
-          "manage_ontology",
           "manage_people",
+          "manage_private_rules",
+          "manage_system",
           "operate_schedules",
           "read_audit",
           "read_export_ledger"

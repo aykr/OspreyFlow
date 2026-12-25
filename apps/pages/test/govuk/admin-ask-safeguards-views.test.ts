@@ -38,7 +38,7 @@ import { rightsForTemplate } from "../../server/admin/page.js";
 import { ALERTS, NAMES, WATCH_ASK, watchModel } from "./adminAskSafeguardsWorld.js";
 import type { WatchModel, WatchWorld } from "./adminAskSafeguardsWorld.js";
 
-const ADMINISTRATION = ["administer_system", "manage_people", "manage_models", "manage_dashboards", "read_audit", "manage_organisation", "manage_geospatial", "read_rule_audit"];
+const ADMINISTRATION = ["administer_system", "manage_people", "manage_models", "read_audit", "manage_organisation", "manage_geospatial", "read_rule_audit"];
 const HOLDER = { token: "t-holder", id: "holder-1", rights: [WATCH_ASK] };
 const MARSH = { token: "t-marsh", id: "acct-marsh", rights: [WATCH_ASK] };
 const ADMIN = { token: "t-admin", id: "admin-1", rights: ADMINISTRATION };

@@ -10,11 +10,11 @@
 #
 # Sizes are the profile's proposals (profile.yaml `resources` and `poc.cpu_limits`), not measurements:
 # step 4 (v052-measure) measures them on the client-size load.
-version: v0.7.6
+version: v0.7.7
 shape: poc
 
-# One of each (the poc shape's DEVELOPMENT_REPLICAS); the report sync too (the owner, 13 Nov). Superset left
-# with ADR-156 (0.7.6).
+# One of each (the poc shape's DEVELOPMENT_REPLICAS). Superset left with ADR-156 (0.7.6), and the report sync
+# in 0.7.7 (item 8.3; D-372, D-380).
 workloads:
   # The page service: the front end of every install (0.7.5, the owner's ruling F1). The shape's
   # render is refused until it has organisation sign-in; this is what it renders when it has.
@@ -74,13 +74,6 @@ workloads:
     requests: {cpu: "1", memory: 8Gi}
     limits: {cpu: "2", memory: 8Gi}
     readiness: {check: "http://localhost:8123/ping", every_seconds: 5}
-  report-sync:
-    kind: Deployment
-    count: 1
-    image: ospreyflow/report-sync
-    requests: {cpu: 100m, memory: 256Mi}
-    limits: {cpu: 500m, memory: 512Mi}
-    readiness: {check: "python -m services.report_sync --health", every_seconds: 30}
 
 # Containers that run to completion before their pod's own.
 init_containers:
@@ -147,7 +140,6 @@ images:
   ospreyflow/worker: {ours: true, built_from: services/worker/Dockerfile}
   ospreyflow/ner: {ours: true, built_from: services/ner/Dockerfile}
   ospreyflow/laurium: {ours: true, built_from: services/laurium/Dockerfile}
-  ospreyflow/report-sync: {ours: true, built_from: services/report_sync/Dockerfile}
   ospreyflow/litellm: {ours: true, built_from: deploy/litellm/Dockerfile}
   arcadedata/arcadedb: {ours: false, upstream: "arcadedata/arcadedb:26.11.1"}
   clickhouse/clickhouse-server: {ours: false, upstream: "clickhouse/clickhouse-server:25.8.33.6"}
@@ -176,7 +168,8 @@ managed:
     signing: sigv4         # the namespace's IAM role (IRSA); no fine-grained access control
     # Not backed up: the index is rebuilt from the graph (ADR-150), after every restore.
 
-# The client's Entra ID: what its administrator registers (ADR-148 Amendments 8, 10 and 20).
+# The client's Entra ID: what its administrator registers (ADR-148 Amendments 8 and 20; Amendment 10's
+# report sync registration and its `Dashboard.Read` app role went with the sync in 0.7.7, item 8.3).
 entra:
   # D-117 (ADR-148 Amendment 25): one registration of type Web, its application id `client_id`, whose
   # client secret the page service sends from the server; no single-page registration, none for pages alone.
@@ -187,10 +180,7 @@ entra:
   api:
     kind: web API
     exposes: access_as_user
-    app_roles: [Dashboard.Read, OspreyFlow.Run]
-  report-sync:
-    kind: application (client credentials), with a client secret
-    grants: [the API's Dashboard.Read (application)]
+    app_roles: [OspreyFlow.Run]
 
 # The hosts the namespace reaches beyond the cluster, each on 443. RDS, ElastiCache and the OpenSearch
 # domain are reached inside the VPC (the managed networks), on 5432, 6379 and 443.

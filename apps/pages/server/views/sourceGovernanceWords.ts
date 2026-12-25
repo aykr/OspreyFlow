@@ -158,6 +158,8 @@ export const GOVERNANCE_WORDS = {
   save: "Save the governance",
   /** Hand-off 088: v9's button on Markings and handling codes. */
   saveMarking: "Save",
+  /** C.1b (adviser 062, p95): a deployment with one marking draws no choice (D-219 question 3 (b)), so the leaf has nothing to save and says so. */
+  oneMarking: "This deployment has one marking, so there is none to choose here.",
   cancel: "Cancel",
   defaultMarking: "Default marking",
   noDefaultOption: "No default marking",

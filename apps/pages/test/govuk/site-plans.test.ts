@@ -31,7 +31,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { planBearing } from "@ospreyflow/glass-shared";
 
 import { CORNERS, SITE_WORDS, bearingSentence } from "../../server/views/sitePlansWords.js";
@@ -44,6 +44,7 @@ import { generateSecret } from "../support/secret.js";
 import { bearer, textOf } from "../support/studioWorld.js";
 import { NEEDS_POINTS, NOT_A_PLAN, UNSUPPORTED, pngOf, sitesConduit } from "./sitesConduit.js";
 import type { SiteReader, SiteRecord, SitesConduit, SitesConduitOptions } from "./sitesConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 /** The site form's marking choices (UX21 M8): each option's code, its words and whether it is chosen. */
 const siteMarkings = (html: string): [string, string, boolean][] => {
@@ -103,7 +104,7 @@ async function world(options: Omit<Partial<SitesConduitOptions>, "readers"> & { 
     token: bearer(),
     id: `acct-${i}`,
     unit: UNIT,
-    rights: ["investigate", "add_site_plans", "edit_graph"],
+    rights: [...INVESTIGATE_PARTS, "add_site_plans", "edit_graph"],
     levels: { [CASE]: "editor" },
     ...over,
   }));
@@ -254,7 +255,7 @@ describe("site plans (scenario MP, GG5e1)", () => {
 
   it("MP50: a reader without Add site plans who posts a file is refused before any byte of it is read; nothing is sent", async () => {
     // ADR-112 Amendment 11: Edit graph alone no longer adds a site plan.
-    const w = await world({ readers: [{ rights: ["investigate", "edit_graph"] }] });
+    const w = await world({ readers: [{ rights: [...INVESTIGATE_PARTS, "edit_graph"] }] });
     const res = await upload(w, pngOf(800, 600));
     expect(res.status).toBe(403);
     expect(mainText(res.text)).toContain("You need the right “Add site plans” to add a site plan.");
@@ -420,7 +421,7 @@ describe("site plans (scenario MP, GG5e1)", () => {
   });
 
   it("MP62: a Viewer sees the plan and no form; Add site plans pins it, Edit graph places its grid", async () => {
-    const w = await world({ readers: [{ rights: ["investigate"], levels: { [CASE]: "viewer" } }, {}] });
+    const w = await world({ readers: [{ rights: [...INVESTIGATE_PARTS], levels: { [CASE]: "viewer" } }, {}] });
     const PIN = `${SITE_PATH}&pin=1`;
     const viewer = await getAs(w, SITE_PATH, 0);
     expect(viewer.status).toBe(200);
@@ -432,11 +433,11 @@ describe("site plans (scenario MP, GG5e1)", () => {
     expect(editor.text).toContain(`href="${PIN.replace(/&/g, "&amp;")}"`);
     expect((await getAs(w, PIN, 1)).text).toContain('method="post" action="/cases/sites"');
     // A reader whose case level is Editor but who lacks Add site plans (Edit graph alone): no Pin it (the right, not the level, decides).
-    const levelOnly = await world({ readers: [{ rights: ["investigate", "edit_graph"] }] });
+    const levelOnly = await world({ readers: [{ rights: [...INVESTIGATE_PARTS, "edit_graph"] }] });
     expect((await getAs(levelOnly, SITE_PATH)).text).not.toContain(`href="${PIN.replace(/&/g, "&amp;")}"`);
     expect((await getAs(levelOnly, PIN)).text).not.toContain('method="post" action="/cases/sites"');
     // ADR-112 Amendment 11: Add site plans without Edit graph pins the plan, and is offered no grid, which writes the graph.
-    const pinner = await world({ readers: [{ rights: ["investigate", "add_site_plans"] }], sites: [site({ control_points: POINTS })] });
+    const pinner = await world({ readers: [{ rights: [...INVESTIGATE_PARTS, "add_site_plans"] }], sites: [site({ control_points: POINTS })] });
     expect((await getAs(pinner, SITE_PATH)).text).toContain(`href="${PIN.replace(/&/g, "&amp;")}"`);
     expect((await getAs(pinner, SITE_PATH)).text).not.toContain('name="rows"');
   });

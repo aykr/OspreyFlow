@@ -10,24 +10,32 @@
  *  - a first sign-in not sent to it from home, a later one sent to it, or one whose flag cannot be read sent to it    -> WE4
  *  - the service named by anything but the setting                                                                     -> WE1 (and SN1's scan)
  *  - Help not offering it again                                                                                         -> WE5
+ *  - S1-P (the adviser's 029): a built-in role, an old role or the Super user preset shown a different Welcome now the
+ *    sets ask the parts                                                                                               -> WE7
  */
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { HELP_WORDS } from "../../server/views/helpWords.js";
-import { WELCOME_STARTS, WELCOME_WORDS } from "../../server/views/welcomeWords.js";
+import { WELCOME_STARTS, WELCOME_WORDS, startsFor } from "../../server/views/welcomeWords.js";
+import type { StartId } from "../../server/views/welcomeWords.js";
+import { withParts, placesFor } from "@ospreyflow/glass-shared";
+import type { Held } from "../../server/offerRule.js";
+import { mayDo } from "../../server/offerRule.js";
+import HOLDERS from "./welcomeHolders.json" with { type: "json" };
 import { closeAll, openPage, recording } from "../kit/page.js";
 import type { Answer, Recording } from "../kit/page.js";
 import { checkPage } from "../kit/pageRules.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
 const SCHEME: Answer = { request: "GET /v1/handling-scheme", status: 200, body: { name: "synthetic", classification: ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"] } };
-const FRAME: Answer[] = [SCHEME, { request: "GET /v1/me/rights", status: 200, body: { rights: ["investigate"] } }, { request: "GET /v1/investigations", status: 200, body: [] }];
+const FRAME: Answer[] = [SCHEME, { request: "GET /v1/me/rights", status: 200, body: { rights: [...INVESTIGATE_PARTS] } }, { request: "GET /v1/investigations", status: 200, body: [] }];
 /** The built-in roles' rights (`packages/schemas/rights.py`), as `GET /v1/me/rights` answers a holder: the steps follow these, never the role. */
 const RIGHTS_OF: Record<string, string[]> = {
-  analyst: ["create_case", "work_cases", "investigate", "edit_graph", "record_assessment", "ask_model", "read_alert_queue", "keep_watches", "read_reports", "submit_data"],
-  data_engineer: ["create_case", "work_cases", "investigate", "run_analysis", "read_alert_queue", "edit_pipelines", "run_pipelines", "merge_submitted", "read_reports", "operate_schedules"],
+  analyst: ["create_case", "work_cases", ...INVESTIGATE_PARTS, "edit_graph", "record_assessment", "ask_model", "read_alert_queue", "keep_watches", "read_reports", "submit_data"],
+  data_engineer: ["create_case", "work_cases", ...INVESTIGATE_PARTS, "run_analysis", "read_alert_queue", "edit_pipelines", "run_pipelines", "merge_submitted", "read_reports", "operate_schedules"],
   reports_viewer: ["read_cases", "read_alert_queue", "read_reports", "read_report_feed", "read_data_feeds"],
   "osprey-admin": ["remove_case", "administer_system", "manage_people", "operate_schedules", "read_audit", "manage_models"],
 };
@@ -124,6 +132,34 @@ describe("the Welcome page (FC16)", () => {
       const page = await openPage("/", { recording: withMe(seen) });
       expect(page.status, String(seen)).toBe(200);
     }
+  });
+
+  it("WE7 (S1-P; the adviser's 029): every built-in role, old role and the Super user preset sees the Welcome it saw before the split", () => {
+    // Deliberate (`no-retired-right-in-fixtures.test.ts` allows it): the old rule names the retired whole, as it did.
+    // The rule as it was before S1-P (cases and reports keyed on `investigate`), on the rights each held before the split; and
+    // today's `startsFor`, on the rights `rights_for` gives it now, read as the page reads them (`withParts`). The holders and
+    // both sets of rights are the Conduit's (`welcomeHolders.json`, held to `rights_for` by `test_welcome_holders.py`).
+    const before = (rights: Held): StartId[] => {
+      const places = rights ? placesFor(rights) : [];
+      const opens: Record<StartId, boolean> = {
+        cases: mayDo(rights, "investigate", "record_assessment"),
+        data: places.includes("ingest"),
+        reports: mayDo(rights, "read_reports") && !mayDo(rights, "investigate"),
+        admin: mayDo(rights, "manage_people"),
+      };
+      return (["cases", "data", "reports", "admin"] as const).filter((id) => opens[id]);
+    };
+    const holders = Object.entries(HOLDERS as Record<string, { before: string[]; now: string[] }>);
+    expect(holders.length).toBeGreaterThanOrEqual(10);
+    const differ = holders.flatMap(([holder, { before: had, now }]) => {
+      const was = before(new Set(had));
+      const is = startsFor(new Set(withParts(now)));
+      return JSON.stringify(was) === JSON.stringify(is) ? [] : [`${holder}: ${was.join(",")} -> ${is.join(",")}`];
+    });
+    expect(differ).toEqual([]);
+    // Each set is opened for someone, so the comparison covers all four.
+    const opened = new Set(holders.flatMap(([, { now }]) => startsFor(new Set(withParts(now)))));
+    expect([...opened].sort()).toEqual(["admin", "cases", "data", "reports"]);
   });
 
   it("WE5: Help offers the Welcome page again", async () => {

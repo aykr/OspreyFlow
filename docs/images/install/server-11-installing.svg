@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: 11 installing</title>
+<desc id="d">Installing a server, step 3 of 7: starting the service, with how many of its parts are healthy. The screen, line by line:
+OspreyFlow install
+
+  Your answers   &gt;   [ Install ]   &gt;   Ready
+  ██████████░░░░░░░░░░░░░░░░  Step 3 of 7: Start the service
+  ────────────────────────────────────────────────────────────
+
+  done     1  Check this server              6 s
+  done     2  Fetch and verify the release   4 min 10 s
+  now      3  Start the service              ██████░░░░  7 of 11 running
+  to come  4  Download the AI models
+  to come  5  Set up sign-in
+  to come  6  Make the first administrator
+  to come  7  Final checks
+
+  ────────────────────────────────────────────────────────────
+  D  show the details      The full log is saved to install.log</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  Your answers   &gt;   [ Install ]   &gt;   Ready</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  ██████████░░░░░░░░░░░░░░░░  Step 3 of 7: Start the service</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  done     1  Check this server              6 s</text>
+<text x="18" y="157" xml:space="preserve" style="white-space:pre">  done     2  Fetch and verify the release   4 min 10 s</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">  now      3  Start the service              ██████░░░░  7 of 11 running</text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">  to come  4  Download the AI models</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">  to come  5  Set up sign-in</text>
+<text x="18" y="229" xml:space="preserve" style="white-space:pre">  to come  6  Make the first administrator</text>
+<text x="18" y="247" xml:space="preserve" style="white-space:pre">  to come  7  Final checks</text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="301" xml:space="preserve" style="white-space:pre">  D  show the details      The full log is saved to install.log</text>
+</g>
+</svg>

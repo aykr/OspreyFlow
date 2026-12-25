@@ -26,10 +26,10 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_BACKOFF_MS, RENEWAL_MARGIN_SECONDS, accessTokenFor, createRenewal } from "../../server/accessToken.js";
-import type { SessionRecord } from "../../server/sessionPolicy.js";
-import { SESSION_KEY_PREFIX } from "../../server/sessionStore.js";
-import type { SessionStore } from "../../server/sessionStore.js";
+import { DEFAULT_BACKOFF_MS, RENEWAL_MARGIN_SECONDS, accessTokenFor, createRenewal } from "../../areas/shell/server/accessToken.js";
+import type { SessionRecord } from "../../areas/shell/server/sessionPolicy.js";
+import { SESSION_KEY_PREFIX } from "../../areas/shell/server/sessionStore.js";
+import type { SessionStore } from "../../areas/shell/server/sessionStore.js";
 import { captureOutput } from "../support/capture.js";
 import { everythingIn, idFrom, request, setCookies } from "../support/http.js";
 import { PLAIN_PAGE } from "../support/plainPage.js";

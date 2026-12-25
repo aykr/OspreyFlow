@@ -97,6 +97,8 @@
         "decided_at": null,
         "decided_by": null,
         "decided_by_name": null,
+        "deploy_refusal": "rule_untested",
+        "may_deploy": false,
         "name": "A rule saved before",
         "params": {
           "max_matches": 200,

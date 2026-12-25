@@ -47,16 +47,17 @@ test.describe("the GOV.UK Home with scripts switched off", () => {
     });
   });
 
-  test("HO3-off: Home's search, typed and sent by Enter, opens the case list searched, with no script", async ({ page }) => {
+  test("HO3-off: Home's search, typed and sent by Enter, opens the everything search, with no script", async ({ page }) => {
+    // W15 (hand-off 024): Home's box opens Search results' Everything you can open (`POST /v1/search`), no longer the case list's search
+    // of names, whose row box kept the words; the page's own line says them. What it draws is `search-everything.test.ts`'s.
     await withCases(assets, async (base) => {
       await openCases(page, base, "/");
-      const box = page.getByRole("main").getByRole("search").getByRole("textbox", { name: "Search your cases" });
+      const box = page.getByRole("main").getByRole("search").getByRole("textbox", { name: "Search everything you can open" });
       await box.focus();
       await page.keyboard.type("Harbour");
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=Harbour$`));
-      // The words are kept in the row's box on the case list, where the row's Search is.
-      await expect(page.locator(".app-context-bar").getByRole("textbox", { name: "Search your cases" })).toHaveValue("Harbour");
+      await expect(page).toHaveURL(new RegExp(`^${base}/cases/search\\?scope=everything&q=Harbour$`));
+      await expect(page.getByRole("main").getByText("For “Harbour”. To search again, use the search bar at the top of the page.", { exact: true })).toBeVisible();
     });
   });
 });

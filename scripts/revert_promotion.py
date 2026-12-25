@@ -161,8 +161,8 @@ async def revert_promotion(
     return replace(record, status="reverted")
 
 
-#: Where the Conduit answers inside the deployment's network (`harness/reporting.py`'s
-#: `REPORT_SYNC_CONDUIT_URL`), and its unauthenticated liveness route.
+#: Where the Conduit answers inside the deployment's network (the compose service `api`), and its
+#: unauthenticated liveness route.
 CONDUIT_URL_SETTING = "OSPREY_CONDUIT_URL"
 DEFAULT_CONDUIT_URL = "http://api:8000"
 CONDUIT_RUNNING = (

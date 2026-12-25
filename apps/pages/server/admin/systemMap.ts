@@ -109,6 +109,6 @@ export const systemMap: AdminSection = {
   label: "System map",
   group: "Running the service",
   order: 3,
-  right: "administer_system",
+  right: "manage_system",  // S1 (0.7.7): administer_system's part for this section
   get: systemMapGet,
 };

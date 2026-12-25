@@ -343,6 +343,9 @@ const MARKER_FIELDS = (r: QueuedAlert): string[] => [
   ...(r.alert.citations ?? []).flatMap((c) => [c.words, ...(c.node_ids ?? [])]),
 ].filter((marker) => marker !== "");
 
+/** 0.7.7 (seat5 007, 009): with no case chosen the tree draws Alert rules and Reports as links to the choosing step, and Closed alerts. */
+const NO_CASE_TREE_STOPS = ["One kind of item", "Several items", "Hotlists", "Screening lists", "All alert rules", "Closed alerts", "Figures", "Trends", "Published", "Data feeds"].map((t) => `a: ${t}`);
+
 describe("the alert queue page (the govuk tree)", () => {
   it("AQ1: reads the case's queue once, as the person, and draws one row for each alert the Conduit sent, in the order sent, and nothing else of the alert", async () => {
     const rows = queueOf("wing", "official-analyst");
@@ -469,7 +472,7 @@ describe("the alert queue page (the govuk tree)", () => {
       const res = await p.get(path);
       expect(res.status).toBe(200);
       // The cases' links, not the tree's (Closed alerts, the page's own filter: gap row 12).
-      const links = focusable(mainOf(res.text)).filter((s) => s.href?.startsWith("/alert-queue") && !s.href.includes("status=")).map((s) => [s.text, s.href]);
+      const links = focusable(mainOf(res.text)).filter((s) => s.href?.startsWith("/alert-queue") && !s.href.includes("status=") && !s.href.includes("then=")).map((s) => [s.text, s.href]);
       expect(links).toEqual(cases.map((c) => [c.name, `/alert-queue?case=${encodeURIComponent(c.id)}`]));
       expect(res.text).not.toContain("<quay>");
       expect(gridOf(res.text)).toBeUndefined();
@@ -481,13 +484,13 @@ describe("the alert queue page (the govuk tree)", () => {
     expect(empty.status).toBe(200);
     expect(textOf(mainOf(empty.text))).toContain("You do not hold any case yet.");
     // No case's link (the tree's own Closed alerts leaf aside: gap row 12).
-    expect(focusable(mainOf(empty.text)).filter((s) => s.href?.startsWith("/alert-queue") && !s.href.includes("status="))).toEqual([]);
+    expect(focusable(mainOf(empty.text)).filter((s) => s.href?.startsWith("/alert-queue") && !s.href.includes("status=") && !s.href.includes("then="))).toEqual([]);
     // A Conduit that is not the route: the case list failing, then a body that is not a list.
     w.conduit.fault = { path: "/v1/investigations", status: 500 };
     const broken = await p.get("/alert-queue");
     expect(broken.status).toBe(502);
     expect(textOf(mainOf(broken.text))).toContain("The list of your cases could not be read. Try again in a few minutes.");
-    expect(focusable(mainOf(broken.text)).filter((s) => s.href?.startsWith("/alert-queue?") && !s.href.includes("status="))).toEqual([]);
+    expect(focusable(mainOf(broken.text)).filter((s) => s.href?.startsWith("/alert-queue?") && !s.href.includes("status=") && !s.href.includes("then="))).toEqual([]);
     w.conduit.fault = { path: "/v1/investigations", body: { not: "a list" } };
     expect((await p.get("/alert-queue")).status).toBe(502);
   });
@@ -787,9 +790,44 @@ describe("the alert queue page (the govuk tree)", () => {
     // R109 (ADR-146 Amendment 8): with a case chosen, the tree's plain Change case comes first, and the queue ends without All cases.
     // R223 (P2): the plain Search link, and Ask AI (the case is chosen) in the context bar.
     expect(order(queue.text)).toEqual(["a: Skip to main content", "a: Home", "a: Your account", "button: Sign out", "input: ", "button: Search", "a: AI Ask AI about this case", "a: Change case", ...places, ...FILTER_STOPS, ...rows.flatMap((r) => [`a: ${r.summary}`, `a: Show on the graph for ${r.summary}`]), "a: Back to Home", ...FOOTER_TAB_STOPS]);
-    expect(order(list.text)).toEqual(["a: Skip to main content", "a: Home", "a: Your account", "button: Sign out", "input: ", "button: Search", "a: Closed alerts", ...casesOf("official-analyst").map((c) => `a: ${c.name}`), "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(order(list.text)).toEqual(["a: Skip to main content", "a: Home", "a: Your account", "button: Sign out", "input: ", "button: Search", ...NO_CASE_TREE_STOPS, ...casesOf("official-analyst").map((c) => `a: ${c.name}`), "a: Back to Home", ...FOOTER_TAB_STOPS]);
     const placeHrefs = treeLinks(WING, "alerts-open", PAGES_REPORTS).map((l) => l.href.replace(/&/g, "&amp;"));
     expect(focusable(queue.text).map((s) => s.href)).toEqual(["#main", "/", "/account", undefined, undefined, undefined, `/cases/ask?case=${WING}`, "/alert-queue", ...placeHrefs, ...FILTER_STOPS.map(() => undefined), ...rows.flatMap((r) => [`/alerts?alert=${encodeURIComponent(r.alert.id)}`, `/alerts?alert=${encodeURIComponent(r.alert.id)}&amp;show=graph#what-matched`]), "/", ...FOOTER_HREFS]);
+  });
+
+  it("AQ12: with no case chosen the side menu offers Alert rules and Reports under \"Choose a case first\"; each link asks for a case, then opens that page for it (0.7.7, seat5 007 and 009)", async () => {
+    const w = await world();
+    const p = await w.as("official-analyst");
+    const res = await p.get("/alert-queue");
+    const nav = mainOf(res.text);
+    expect([...nav.matchAll(/app-side-nav__note[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(["Choose a case first", "Choose a case first"]);
+    const stops = focusable(nav).filter((x) => x.href?.includes("then="));
+    expect(stops.map((x) => [x.text, x.href])).toEqual([
+      ["One kind of item", "/alert-queue?then=rules-one"], ["Several items", "/alert-queue?then=rules-several"], ["Hotlists", "/alert-queue?then=hotlists"],
+      ["Screening lists", "/alert-queue?then=screening"], ["All alert rules", "/alert-queue?then=rules-all"],
+      ["Figures", "/alert-queue?then=figures"], ["Trends", "/alert-queue?then=trends"], ["Published", "/alert-queue?then=published"], ["Data feeds", "/alert-queue?then=feeds"],
+    ]);
+    // The choosing step: the cases the person may open (the route's list, no other named or counted), each leading to that leaf's page for the case.
+    const cases = casesOf("official-analyst");
+    for (const [leaf, path, text] of [["figures", "/reports", "Figures"], ["trends", "/reports/trends", "Trends"], ["rules-all", "/rules", "All alert rules"], ["hotlists", "/watches", "Hotlists"]] as const) {
+      const step = await p.get(`/alert-queue?then=${leaf}`);
+      expect(step.status).toBe(200);
+      expect(textOf(mainOf(step.text))).toContain(`Choose a case to open ${text}.`);
+      const links = focusable(mainOf(step.text)).filter((x) => x.href?.startsWith(path)).map((x) => [x.text, (x.href ?? "").replace(/&amp;/g, "&")]);
+      const tail = leaf === "hotlists" ? "&part=hotlists" : "";
+      expect(links).toEqual(cases.map((c) => [c.name, `${path}?case=${encodeURIComponent(c.id)}${tail}`]));
+      expect(scriptsOffProblems(step.text)).toEqual([]);
+    }
+    expect(queueCalls(w.conduit)).toEqual([]);
+    // A person with no case they may open is told so, in words, with no link; a thing that is no leaf, or beside a case, is the page of a path nothing serves.
+    const none = await (await w.as("nobody")).get("/alert-queue?then=figures");
+    expect(textOf(mainOf(none.text))).toContain("You do not hold any case yet.");
+    for (const path of ["/alert-queue?then=alerts-open", "/alert-queue?then=nothing", "/alert-queue?then=canvas", `/alert-queue?then=figures&case=${encodeURIComponent(cases[0]?.id ?? "x")}`]) {
+      expect((await p.get(path)).status, path).toBe(404);
+    }
+    // With a case chosen nothing changes: the tree is the case's own, with no "Choose a case first".
+    const withCase = await p.get(queueUrl(WING));
+    expect(withCase.text).not.toContain("Choose a case first");
   });
 
   it("AQ10: the route is in the tree's list and in its table of pages, the govuk tree serves it", async () => {

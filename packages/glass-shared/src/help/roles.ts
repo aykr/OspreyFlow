@@ -52,7 +52,18 @@ export const RIGHT_WORDS: Partial<Record<Right, string>> = {
   remove_case: "Remove a case they are an Author of.",
   export: "Export from a case, through the export checks.",
   export_override: "Export an item that asks its originator first, with a reason.",
-  investigate: "Search, expand, follow paths and filter in a case.",
+  // S1 (0.7.7; ADR-112 Amendment 19): `investigate` is retired, read as its nine parts below; a page still asking it asks all nine.
+  investigate: "Retired in 0.7.7 and given to no one: a custom role that names it is refused. A role or a person who held it holds its nine parts instead, the nine rights below.",
+  // S1: `investigate`'s nine parts, one area of a case each (015).
+  work_graph: "Work a case's graph, map and timeline: search, expand, follow paths and filter its records and links.",
+  search_records: "Search a case's records, with suggestions as they type.",
+  work_boards: "Draw on a case's sketches and boards.",
+  work_dossiers: "Read and write a case's dossiers.",
+  write_case_reports: "Write a case's reports and export them.",
+  read_documents: "Read a case's documents and conversations.",
+  work_brief: "Work a case's brief: its purpose, questions, assumptions, gaps and judgements.",
+  watch_in_case: "Watch inside a case: its patterns, rules, alert queue, watches and trends.",
+  work_matches: "See a case's probable matches and decide them, with its link types and what makes a link strong.",
   edit_graph: "Add and change entities and links in a case.",
   confirm_inferred: "Confirm what a model suggested, so it is no longer inferred.",
   extract_files: "Add files to a case, run extraction and decide its findings.",
@@ -89,17 +100,25 @@ export const RIGHT_WORDS: Partial<Record<Right, string>> = {
   read_reports: "Read a case's figures and published dossiers.",
   read_report_feed: "Download a case's figures.",
   read_data_feeds: "See the data feeds a case's pipelines send.",
-  administer_system: "Change how the deployment runs.",
+  administer_system: "Change how the deployment runs: every part below, together, and what only the whole gives: reaching a case with no Author left and restoring a removed case, a connection's own refusal words, rules for the whole deployment, every unit in Operations, Audit's case entries, the export ledger's every dataset, and being told a promotion is ageing.",
+  // S1: `administer_system`'s parts, one Admin section each (015, 023); `administer_system` stays their bundle.
+  manage_markings: "Set the markings and the grading scheme.",
+  manage_datasets: "Look after every dataset: its egress, promotion policy, Authors and linked cases.",
+  manage_cases: "Look after the unit's cases and their Authors. Removed cases, and their restore, need Administer system.",
+  manage_connections: "Add the connections pipelines read through, and see the datasets each may bind. A connection's own refusal words need Administer system.",
+  manage_appearance: "Change the service's look, its menu's order and its settings.",
+  manage_private_rules: "See the unit's private rules, and pause or resume one.",
+  manage_system: "See the system's health, map and API register, and its demo packs; choose who dataset owners may be.",
   manage_people: "Add people and give them roles.",
   manage_organisation: "Add units to the organisation's list and remove them, and see every unit's people, datasets and cases counted.",
-  manage_dashboards: "Register dashboards.",
   operate_schedules: "Pause and resume schedules.",
-  manage_ontology: "Change the deployment's ontology.",
   manage_geospatial: "Choose the maps the deployment shows.",
   read_audit: "Read the audit log.",
   read_export_ledger: "Read the record of what left the deployment.",
   manage_models: "Choose the models and their keys.",
   add_site_plans: "Add a site plan to a case and pin it on the map.",
+  // 061 (the owner, 24 December): the words are the Ask safeguards page's own (Admin › Ask safeguards, its intro and tabs).
+  watch_ask: "See and manage Ask AI's safeguards.",
 };
 
 /** A right whose id is not its name on screen: the screens say "domain model", the code keeps
@@ -108,6 +127,7 @@ export const RIGHT_WORDS: Partial<Record<Right, string>> = {
 const RIGHT_NAMES: Partial<Record<Right, string>> = {
   edit_target_model: "Edit domain model",
   manage_organisation: "Manage the organisation",
+  watch_ask: "See who watches Ask AI's safeguards",
   // The 6 December prototype's names (WP part A, M3): the maps an administrator manages.
   manage_geospatial: "Manage maps",
   // R94's own names for them.

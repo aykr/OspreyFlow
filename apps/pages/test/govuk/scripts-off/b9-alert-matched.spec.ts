@@ -30,8 +30,11 @@ test.describe("an alert's What matched with scripts switched off (batch 9)", () 
       await page.getByRole("link", { name: "Show on the graph" }).press("Enter");
       await expect(page).toHaveURL(/\/alerts\?alert=alert-b9-s1&show=graph#what-matched$/);
       expect(conduit.sent).toEqual([]);
+      // CI run 6 (seat 1 094; INT 186): on a loaded runner the press may reach the confirm page before it has loaded, or the POST,
+      // its 303 and the graph page's own read may take past the default 5 s. The page is waited for, and the address is given 15 s.
+      await page.waitForLoadState("load");
       await page.getByRole("button", { name: "Show on the graph" }).press("Enter");
-      await expect(page).toHaveURL(/\/cases\/graph\?case=case-b9&from=2026-12-01&to=2026-12-01$/);
+      await expect(page).toHaveURL(/\/cases\/graph\?case=case-b9&from=2026-12-01&to=2026-12-01$/, { timeout: 15_000 });
       await expect(page.getByText("What the alert matched: 3 items put on the case's graph.")).toBeVisible();
       // One write, then the graph page's own read (batch 8's timeline strip, `graphTimeline.ts`).
       expect(conduit.sent.map((s) => s.request)).toEqual(["POST /v1/investigations/case-b9/working-set/add-by-ids", "POST /v1/analytics/histogram"]);

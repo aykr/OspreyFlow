@@ -63,7 +63,8 @@ const QUAY = (): Recording => joined("case-page", graphOf("c-quay"));
 const NO_INVESTIGATE: Answer = { request: "GET /v1/me/rights", status: 200, body: { rights: ["administer_system", "remove_case", "work_cases"] } };
 /** Rights that cannot be read. */
 const RIGHTS_UNREAD: Answer = { request: "GET /v1/me/rights", status: 503, body: { error: "unavailable" } };
-const NEEDS_RIGHT = "About this case needs the right to investigate, which your account does not hold. Ask an administrator to give it to you.";
+// S1-P: About asks the brief's and the history's parts, named as Admin names them.
+const NEEDS_RIGHT = "About this case needs the rights “Work brief” and “Work graph”, which your account does not hold together. Ask an administrator to give them to you.";
 const UNREAD = "Whether you may read About this case could not be read just now, so it is not offered.";
 /** Every link in the page's main landmark whose words begin "About this case" or are "Back to this case". */
 // The context bar's About this case (FRAME_SKETCH_v3, layer 5: the case bar is the frame's, before main), then the page's own links in main.
@@ -85,7 +86,7 @@ const TOOLS_NEED_RIGHT =
 const TOOLS_UNREAD =
   "Whether you may use Where to start, the query builder, Explore the case, Find connections, Find paths, Add many items, Connection strength and History and restore could not be read just now, so they are not offered.";
 /** The histogram's refusal for want of the right (the timeline under the graph). */
-const HISTOGRAM_NO_RIGHT: Answer = { request: "POST /v1/analytics/histogram", status: 403, body: { detail: { error: "right_required", right: "investigate" } } };
+const HISTOGRAM_NO_RIGHT: Answer = { request: "POST /v1/analytics/histogram", status: 403, body: { detail: { error: "right_required", right: "work_graph" } } };
 /** "Back to the case" and "Back to this case" in the main landmark, as their addresses. */
 const backToCase = (html: string): string[] =>
   Array.from(doc(html).querySelectorAll("main a"))
@@ -212,12 +213,13 @@ describe("opening a case goes to its graph (R54)", () => {
   it("B8O15: a Reports viewer opening a case's page gets the 404 page, the same as an unseen case's, and is told no right (R151)", async () => {
     // The owner's R151 (its case-page half; rules 3 and 4): a reader holding read_reports and not investigate, as the Conduit answers
     // them, refused 403 by the right on each of the case's reads that needs it. The page says nothing that tells the case is there.
-    const refused = (path: string): Answer => ({ request: `GET ${path}`, status: 403, body: { detail: { error: "right_required", right: "investigate" } } });
+    // S1: each read is refused in the name of the part it asks (the brief `work_brief`, the history and the views `work_graph`).
+    const refused = (path: string, right: string): Answer => ({ request: `GET ${path}`, status: 403, body: { detail: { error: "right_required", right } } });
     const reportsViewer: Answer[] = [
       { request: "GET /v1/me/rights", status: 200, body: { rights: ["read_reports"] } },
-      refused("/v1/investigations/c-quay/brief"),
-      refused("/v1/investigations/c-quay/history"),
-      refused("/v1/investigations/c-quay/views"),
+      refused("/v1/investigations/c-quay/brief", "work_brief"),
+      refused("/v1/investigations/c-quay/history", "work_graph"),
+      refused("/v1/investigations/c-quay/views", "work_graph"),
     ];
     const seen = await openPage(aboutHref("c-quay"), { recording: joined({ answers: reportsViewer }, "case-page") });
     const unseen = await openPage(aboutHref("c-nowhere"), {
@@ -234,7 +236,7 @@ describe("opening a case goes to its graph (R54)", () => {
     // "not-found"), which the Conduit refuses a reader holding read_reports and not investigate; nothing after it is asked.
     const rights: Answer = { request: "GET /v1/me/rights", status: 200, body: { rights: ["read_reports"] } };
     const seen = await openPage(`${aboutHref("c-quay")}&settings=1`, {
-      recording: joined({ answers: [rights, { request: "GET /v1/investigations/c-quay", status: 403, body: { detail: { error: "right_required", right: "investigate" } } }] }, "case-page"),
+      recording: joined({ answers: [rights, { request: "GET /v1/investigations/c-quay", status: 403, body: { detail: { error: "right_required", right: "work_graph" } } }] }, "case-page"),
     });
     const unseen = await openPage(`${aboutHref("c-nowhere")}&settings=1`, {
       recording: joined({ answers: [rights, { request: "GET /v1/investigations/c-nowhere", status: 404, body: { error: "investigation_not_found" } }] }, "case-page"),
@@ -286,6 +288,8 @@ describe("opening a case goes to its graph (R54)", () => {
       ["/cases/submitted", { case: "c" }],
       ["/cases/submitted", { case: "c", verify: "i" }],
       ["/cases/document", { case: "c", document: "d" }],
+      // W2 (0.7.7): its one read, `GET …/people/{node}`, asks investigate (`CASE_GRAPH_READS`).
+      ["/cases/person", { case: "c", node: "n" }],
     ];
     const levelAlone: [string, Record<string, string>][] = [
       ["/cases", { case: "c", settings: "1" }],

@@ -149,6 +149,7 @@ export interface BoardOpened {
   missing?: Missing;
   node_types?: NodeTypes;
   link_types?: LinkTypes;
+  proposed_node_types?: ProposedNodeTypes;
   markings?: Markings;
   ceiling?: Ceiling;
   grading_scheme?: GradingScheme;
@@ -317,6 +318,9 @@ export interface Items {
 }
 export interface Layout {
   [k: string]: unknown;
+}
+export interface ProposedNodeTypes {
+  [k: string]: string;
 }
 /**
  * A grading scheme and each of its parts' grades: `GET /v1/grading-scheme`'s answer (for

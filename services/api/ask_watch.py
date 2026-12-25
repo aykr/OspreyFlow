@@ -1114,15 +1114,22 @@ class AskWatch:
 # --- who holds the right -------------------------------------------------------------------------
 
 
-def watch_held(people: Iterable[Any], custom: Any) -> bool:
-    """Whether any person who can sign in and read the alerts holds `watch_ask`: enabled, signed in,
+def watch_holders(people: Iterable[Any], custom: Any) -> int:
+    """How many people who can sign in and read the alerts hold `watch_ask`: enabled, signed in,
     not a system account, not signing in on the deployment's default alone, by their roles and the
-    custom roles' rights, as `custom_roles.people_managers` counts the people managers."""
-    return any(
-        p.enabled and p.signed_in and not p.system_account and not p.access_unset
+    custom roles' rights, as `custom_roles.people_managers` counts the people managers. A count,
+    never who (seat 5 004)."""
+    return sum(
+        1 for p in people
+        if p.enabled and p.signed_in and not p.system_account and not p.access_unset
         and Right.WATCH_ASK in rights_for(p.roles, custom)
-        for p in people
     )  # fmt: skip
+
+
+def watch_held(people: Iterable[Any], custom: Any) -> bool:
+    """Whether anyone `watch_holders` counts holds `watch_ask`: the same reading, so the line's
+    yes or no and its count never disagree."""
+    return watch_holders(people, custom) > 0
 
 
 # --- the routes' bodies and answers --------------------------------------------------------------
@@ -1168,6 +1175,9 @@ class AskWatchChanges(BaseModel):
 
 
 class AskWatchHeld(BaseModel):
-    """Whether anyone holds `watch_ask`, for Admin's one line to the Administrator: nothing else."""
+    """Whether anyone holds `watch_ask`, for Admin's one line to the Administrator, and how many
+    (the owner's word of 22 December 2026, seat 5 004): a count, never a name or an alert."""
 
     held: bool
+    #: How many people who can sign in hold `watch_ask` (`watch_holders`, the reading `held` is).
+    holders: int = 0

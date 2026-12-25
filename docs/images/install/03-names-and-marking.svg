@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: names and marking</title>
+<desc id="d">Step 3 of 5, names and marking: what people see at the top of every page (the service name, your organisation, the label beside it and the marking), and who looks after the installation. The screen, line by line:
+OspreyFlow install
+
+  [ Your answers ]   &gt;   Install   &gt;   Ready
+  ████████████████░░░░░░░░░░  Step 3 of 5: Names and marking
+  ────────────────────────────────────────────────────────────
+
+  What people will see at the top of every page
+
+    Service name        Analyse crime intelligence
+    Your organisation   (optional)
+    Label beside it     beta         alpha, beta, live or none
+    Marking             OFFICIAL
+
+  Who looks after this installation?
+    Supported by        (optional)   shown in Admin &gt; System
+
+  You can change the service name later in Admin &gt; Themes.
+
+  ────────────────────────────────────────────────────────────
+  Tab moves   Enter next   Esc back   ? help</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  [ Your answers ]   &gt;   Install   &gt;   Ready</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  ████████████████░░░░░░░░░░  Step 3 of 5: Names and marking</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  What people will see at the top of every page</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">    Service name        Analyse crime intelligence</text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">    Your organisation   (optional)</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">    Label beside it     beta         alpha, beta, live or none</text>
+<text x="18" y="229" xml:space="preserve" style="white-space:pre">    Marking             OFFICIAL</text>
+<text x="18" y="265" xml:space="preserve" style="white-space:pre">  Who looks after this installation?</text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">    Supported by        (optional)   shown in Admin &gt; System</text>
+<text x="18" y="319" xml:space="preserve" style="white-space:pre">  You can change the service name later in Admin &gt; Themes.</text>
+<text x="18" y="355" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="373" xml:space="preserve" style="white-space:pre">  Tab moves   Enter next   Esc back   ? help</text>
+</g>
+</svg>

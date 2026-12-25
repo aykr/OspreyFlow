@@ -221,6 +221,15 @@ export function basemapOf(body: unknown): string | null {
   return /^\/v1\/map\/local-source\/[A-Za-z0-9._-]+$/.test(source) ? source : null;
 }
 
+/** Whether the default provider's local source is built, as `/v1/map/providers` says it (`built`, the adviser's 066): `false` only
+ * where the Conduit says it is not, so the page asks nothing of it; `true` otherwise (built, or not said), and the module's own read
+ * still meets a basemap gone since. */
+export function basemapBuiltOf(body: unknown): boolean {
+  if (!isObject(body) || !isText(body["default"]) || !Array.isArray(body["providers"])) return true;
+  const provider = (body["providers"] as unknown[]).find((p) => isObject(p) && p["id"] === body["default"]);
+  return !(isObject(provider) && provider["built"] === false);
+}
+
 export interface GeometryRead {
   geometry_ref: string;
   lat: number | null;

@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ADMIN_INVITE_WORDS, codeNamesOf } from "../../server/views/adminInviteWords.js";
 import { choicesOf } from "../batch5/support/read.js";
 import { testClock } from "../support/clock.js";

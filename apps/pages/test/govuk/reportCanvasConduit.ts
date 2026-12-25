@@ -20,6 +20,7 @@ import type { AddressInfo } from "node:net";
 
 import { CASE, PEOPLE } from "./dossiersConduit.js";
 import type { Person } from "./dossiersConduit.js";
+import { withParts } from "@ospreyflow/glass-shared";
 
 const RANK = ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"];
 const T = (day: number): string => `2026-12-0${day}T10:00:00Z`;
@@ -137,6 +138,8 @@ export interface CanvasReport {
   id: string;
   started_by: string;
   versions: CanvasVersion[];
+  /** Made by an import of a file (the Conduit's `ReportSummary.brought_in`). */
+  broughtIn?: boolean;
   /** Live publications, by version. */
   published: number[];
   /** When each version was published, where a test needs the order (newest first, as the store sends); the 5th otherwise. */
@@ -182,6 +185,49 @@ export function canvasWorld(): CanvasWorld {
       { kind: "Phone number", marking: "OFFICIAL" }, { kind: "Phone number", marking: "OFFICIAL" },
     ],
   };
+}
+
+/** `report_definition.definition_file`'s text (its shape, for a fixture's own reading back). */
+export function definitionText(v: CanvasVersion): string {
+  const out = ["apiVersion: ospreyflow.io/v1", "kind: ReportDefinition", "metadata:", "  title: " + v.title, "spec:", "  blocks:"];
+  for (const b of v.blocks.filter((x) => x.source !== "dossier")) {
+    out.push("  - source: " + b.source, "    kind: " + b.kind, "    view: " + b.view);
+    if (b.property !== null) out.push("    property: " + b.property);
+    if (b.date_from !== null) out.push("    date_from: '" + b.date_from + "'");
+    if (b.date_to !== null) out.push("    date_to: '" + b.date_to + "'");
+  }
+  return out.join("\n") + "\n";
+}
+
+/**
+ * `report_definition.read_definition`, as far as a fixture needs it (each sentence the route's own): a file that names no kind, another kind or
+ * another apiVersion, a title the route refuses, a dossier block, a block `_checked` refuses, more than 24 blocks, a file past 256 KB; all listed
+ * and refused whole. A file is read here by its lines; a real YAML reader is the route's.
+ */
+export function definitionRead(text: string): { title: string; blocks: Omit<CanvasBlock, "id">[] } | string[] {
+  if (Buffer.byteLength(text) > 256 * 1024) return ["The file is larger than 256 KB."];
+  const one = (key: string): string | undefined => new RegExp("^" + key + ": *(.*)$", "m").exec(text)?.[1]?.trim();
+  if (!/^[A-Za-z]/.test(text)) return ["The file is not a report definition: it is not a YAML mapping."];
+  const kind = one("kind");
+  if (kind === undefined) return ["The file is not a report definition: it names no kind."];
+  if (kind !== "ReportDefinition") return ["The file is not a report definition: its kind is '" + kind + "', and a report definition's is 'ReportDefinition'."];
+  if (one("apiVersion") !== "ospreyflow.io/v1") return ["This release reads report definitions of apiVersion 'ospreyflow.io/v1', not '" + (one("apiVersion") ?? "None") + "'."];
+  const title = /^ {2}title: *(.*)$/m.exec(text)?.[1]?.trim() ?? "";
+  const problems: string[] = [];
+  const bad = titleRefusal(title);
+  if (bad !== undefined) problems.push(bad);
+  const parts = text.split(/^ {2}- /m).slice(1);
+  if (parts.length > MAX_BLOCKS) problems.push("A report can hold at most " + String(MAX_BLOCKS) + " blocks; this file has " + String(parts.length) + ".");
+  const blocks: Omit<CanvasBlock, "id">[] = [];
+  parts.forEach((part, i) => {
+    const f = (k: string): string | null => new RegExp("(?:^|\\n) *(?:- )?" + k + ": *'?([^'\\n]*)'?").exec(part)?.[1]?.trim() ?? null;
+    const b = { source: f("source") as CanvasBlock["source"], kind: f("kind") ?? "", view: f("view") ?? "", property: f("property"), date_from: f("date_from"), date_to: f("date_to"), x: 0, y: i * 4, w: 6, h: 4 };
+    if (b.source === "dossier") return void problems.push("Block " + String(i + 1) + ": a dossier block cannot be imported, since a dossier belongs to its case.");
+    const refusal = blockRefusal(b);
+    if (refusal !== undefined) return void problems.push("Block " + String(i + 1) + ": " + refusal);
+    blocks.push(b);
+  });
+  return problems.length > 0 ? problems : { title, blocks };
 }
 
 export interface CanvasConduit {
@@ -285,7 +331,8 @@ export async function reportCanvasConduit(readers: { token: string; key: string 
       // schema's 422). Modelled for hand-off 090's one ask: the case's events by `edge_type`, those the reader may see, a kind with none
       // absent (a GROUP BY has no empty group).
       if (path === "/v1/analytics/histogram" && method === "POST") {
-        if (!who.rights.includes("investigate")) return send(403, { detail: { error: "right_required", right: "investigate" } });
+        // S1 (0.7.7): the analytics read asks the graph's part (rule 15: refused in its name).
+        if (!withParts(who.rights).includes("work_graph")) return send(403, { detail: { error: "right_required", right: "work_graph" } });
         const flt = (body?.["filter"] ?? {}) as Record<string, unknown>;
         if (flt["investigation_scope"] !== CASE || who.level === undefined) return send(404, { error: "investigation_not_found" });
         if (body?.["bucketing"] === "categorical" && typeof body?.["field"] !== "string") return send(422, { detail: [{ type: "value_error", loc: ["body"], msg: "field is required for categorical bucketing" }] });
@@ -300,30 +347,39 @@ export async function reportCanvasConduit(readers: { token: string; key: string 
       const m = /^\/v1\/investigations\/([^/]+)(\/.*)?$/.exec(path);
       if (m === null) return send(404, { detail: "Not Found" });
       const [, caseId, rest = ""] = m;
+      // S1 (0.7.7): each route asks its part of `investigate` (015): the canvas's `write_case_reports`, the dossiers' `work_dossiers`, the
+      // results' and the counts' `work_graph`; a write asks `record_assessment` first, then its part (`partOf`).
       const routes: [RegExp, string, string, "viewer" | "editor"][] = [
-        [/^\/canvas-reports$/, "GET", "investigate", "viewer"],
+        [/^\/canvas-reports$/, "GET", "write_case_reports", "viewer"],
         [/^\/canvas-reports$/, "POST", "record_assessment", "editor"],
-        [/^\/canvas-reports\/[^/]+$/, "GET", "investigate", "viewer"],
+        [/^\/canvas-reports\/[^/]+$/, "GET", "write_case_reports", "viewer"],
+        // 0.7.7 W5 (`app.py`'s report-definition routes): out as a file, the preview, the import; each `_CHANGE_DOSSIERS` at Editor.
+        [/^\/canvas-reports\/[^/]+\/definition$/, "GET", "record_assessment", "editor"],
+        [/^\/canvas-reports\/import\/preview$/, "POST", "record_assessment", "editor"],
+        [/^\/canvas-reports\/import$/, "POST", "record_assessment", "editor"],
         [/^\/canvas-reports\/[^/]+\/title$/, "PUT", "record_assessment", "editor"],
         [/^\/canvas-reports\/[^/]+\/(blocks|tidy|publish)$/, "POST", "record_assessment", "editor"],
         [/^\/canvas-reports\/[^/]+\/blocks\/[^/]+(\/place)?$/, "PUT", "record_assessment", "editor"],
         [/^\/canvas-reports\/[^/]+\/blocks\/[^/]+\/order$/, "POST", "record_assessment", "editor"],
         [/^\/canvas-reports\/[^/]+\/blocks\/[^/]+$/, "DELETE", "record_assessment", "editor"],
         [/^\/canvas-reports\/[^/]+\/publications\/\d+\/withdraw$/, "POST", "record_assessment", "editor"],
-        [/^\/dossiers$/, "GET", "investigate", "viewer"],
+        [/^\/dossiers$/, "GET", "work_dossiers", "viewer"],
         [/^\/results$/, "POST", "record_assessment", "editor"],
         [/^\/dossiers\/[^/]+\/results$/, "POST", "record_assessment", "editor"],
         [/^\/published\/reports$/, "GET", "read_reports", "viewer"],
         [/^\/published\/reports\/[^/]+$/, "GET", "read_reports", "viewer"],
-        // `explore_counts_route`: `investigate`, the case at Viewer (hand-off 090: v9's palette counts).
-        [/^\/explore\/counts$/, "GET", "investigate", "viewer"],
+        // `explore_counts_route`: `work_graph`, the case at Viewer (hand-off 090: v9's palette counts).
+        [/^\/explore\/counts$/, "GET", "work_graph", "viewer"],
       ];
       const route = routes.find(([re, verb]) => re.test(rest) && verb === method);
       if (route === undefined) return send(500, { detail: `not modelled: ${method} ${path}` });
       const [, , right, needs] = route;
-      if (!who.rights.includes(right)) return send(403, { detail: { error: "right_required", right } });
-      // A write asks `investigate` as well, after `record_assessment` (`app.py`'s `_CHANGE_DOSSIERS`; the F2/C4 second round's review S3).
-      if (right === "record_assessment" && !who.rights.includes("investigate")) return send(403, { detail: { error: "right_required", right: "investigate" } });
+      const held = withParts(who.rights);
+      if (!held.includes(right)) return send(403, { detail: { error: "right_required", right } });
+      // A write asks its part as well, after `record_assessment` (`app.py`'s `_CHANGE_DOSSIERS` as each route's part; the F2/C4 second
+      // round's review S3).
+      const partOf = rest === "/results" ? "work_graph" : /^\/dossiers\//.test(rest) ? "work_dossiers" : "write_case_reports";
+      if (right === "record_assessment" && !held.includes(partOf)) return send(403, { detail: { error: "right_required", right: partOf } });
       if (caseId !== CASE || who.level === undefined) return send(404, { error: "investigation_not_found" });
       if (needs === "editor" && who.level === "viewer") return send(403, { detail: "This needs editor access to the case." });
       const text = (value: unknown, what: string): string | undefined => {
@@ -391,7 +447,7 @@ export async function reportCanvasConduit(readers: { token: string; key: string 
       }
       if (rest === "/canvas-reports" && method === "GET")
         return send(200, { reports: world.reports.map((r) => { const v = latest(r); return { id: r.id, title: v.title, blocks: shownOf(who, v.blocks).length, version: v.version,
-          published: r.published.length > 0, last_by: v.made_by, last_by_name: nameOf(v.made_by), last_at: v.made_at }; }) });
+          published: r.published.length > 0, brought_in: r.broughtIn === true, last_by: v.made_by, last_by_name: nameOf(v.made_by), last_at: v.made_at }; }) });
       if (rest === "/canvas-reports" && method === "POST") {
         if (refuse(titleRefusal(String(body?.["title"])))) return;
         const title = String(body?.["title"]).trim();
@@ -413,11 +469,33 @@ export async function reportCanvasConduit(readers: { token: string; key: string 
           return send(404, { error: "publication_not_found", detail: "That version is not published, or was withdrawn already." });
         return send(200, view(who, r, r.versions[Math.max(...r.published) - 1]!, true));
       }
+      // The two routes that take a file (`ReportDefinitionInput`: `file` a string, nothing else). A body that is not that is FastAPI's 422.
+      if ((rest === "/canvas-reports/import" || rest === "/canvas-reports/import/preview") && method === "POST") {
+        if (typeof body?.["file"] !== "string" || Object.keys(body).length !== 1)
+          return send(422, { detail: [{ type: "value_error", loc: ["body", "file"], msg: "Field required" }] });
+        const read = definitionRead(body["file"]);
+        if (Array.isArray(read))
+          return send(422, { error: "definition_refused", detail: "The file cannot be imported: " + read.join(" "), problems: read });
+        const lines = read.blocks.map((b) => ({ source: b.source, kind: b.kind, view: b.view, property: b.property, date_from: b.date_from, date_to: b.date_to,
+          words: [SOURCE_WORDS[b.source], b.kind, VIEW_WORDS[b.view] + (b.view === "breakdown" ? " (" + b.property + ")" : "")].join(", ") }));
+        if (rest.endsWith("/preview"))
+          return send(200, { lands_as: "draft", title: read.title, blocks: lines, refused: [],
+            same_title: world.reports.filter((r) => latest(r).title === read.title).map((r) => r.id) });
+        const made: CanvasReport = { id: "r-new-" + String(++ids), started_by: who.id, broughtIn: true, published: [], versions: [{ version: 1, made_by: who.id, made_at: T(6), title: read.title,
+          blocks: read.blocks.map((b) => ({ ...b, id: "b-new-" + String(++ids) })) }] };
+        world.reports.push(made);
+        return send(201, { dry_run: false, lands_as: "draft", title: read.title, blocks: lines, refused: [], report_id: made.id, version: 1 });
+      }
       const rm = /^\/canvas-reports\/([^/]+)(\/.*)?$/.exec(rest);
       const report = rm === null ? undefined : world.reports.find((x) => x.id === rm[1]);
       if (report === undefined) return send(404, { error: "report_not_found", detail: "That report is not in this case." });
       const tail = rm![2] ?? "";
       const now = latest(report);
+      if (method === "GET" && tail === "/definition") {
+        // `export_report_definition_route`: the newest version as YAML, its own Content-Disposition; a dossier block is not in it.
+        res.writeHead(200, { "content-type": "application/yaml", "content-disposition": 'attachment; filename="report-' + report.id + "-v" + String(now.version) + '.report.yaml"' });
+        return void res.end(definitionText(now));
+      }
       if (method === "GET") {
         const asked = url.searchParams.get("version");
         const v = asked === null ? now : report.versions[Number(asked) - 1];

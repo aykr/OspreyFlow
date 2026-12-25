@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: 09 people from the file</title>
+<desc id="d">Step 4 where the answers file already names the people: they are shown instead of asking for an email. The screen, line by line:
+OspreyFlow install
+
+  [ Your answers ]   &gt;   Install   &gt;   Ready
+  █████████████████████░░░░░  Step 4 of 5: Names, files and people
+  ────────────────────────────────────────────────────────────
+
+  What people will see at the top of every page
+    Service name          Analyse crime intelligence
+    Your organisation     (optional)
+    Label beside it       beta
+    Marking               OFFICIAL
+
+  Where files go
+    Files to load         /srv/ospreyflow/ingest
+    Backups               /srv/ospreyflow/backups   96 GB free
+
+  The first people, from your answers
+    bob, carol
+
+  Sign in with your organisation&#x27;s own accounts?
+  &gt; (x) Not now. It can be added later
+    ( ) Yes. I have the details from our identity team
+  ────────────────────────────────────────────────────────────
+  Tab moves   Enter next   Esc back   ? help</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  [ Your answers ]   &gt;   Install   &gt;   Ready</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  █████████████████████░░░░░  Step 4 of 5: Names, files and people</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  What people will see at the top of every page</text>
+<text x="18" y="157" xml:space="preserve" style="white-space:pre">    Service name          Analyse crime intelligence</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">    Your organisation     (optional)</text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">    Label beside it       beta</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">    Marking               OFFICIAL</text>
+<text x="18" y="247" xml:space="preserve" style="white-space:pre">  Where files go</text>
+<text x="18" y="265" xml:space="preserve" style="white-space:pre">    Files to load         /srv/ospreyflow/ingest</text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">    Backups               /srv/ospreyflow/backups   96 GB free</text>
+<text x="18" y="319" xml:space="preserve" style="white-space:pre">  The first people, from your answers</text>
+<text x="18" y="337" xml:space="preserve" style="white-space:pre">    bob, carol</text>
+<text x="18" y="373" xml:space="preserve" style="white-space:pre">  Sign in with your organisation&#x27;s own accounts?</text>
+<text x="18" y="391" xml:space="preserve" style="white-space:pre">  &gt; (x) Not now. It can be added later</text>
+<text x="18" y="409" xml:space="preserve" style="white-space:pre">    ( ) Yes. I have the details from our identity team</text>
+<text x="18" y="427" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="445" xml:space="preserve" style="white-space:pre">  Tab moves   Enter next   Esc back   ? help</text>
+</g>
+</svg>

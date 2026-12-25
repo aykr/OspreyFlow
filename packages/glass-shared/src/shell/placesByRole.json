@@ -12,23 +12,31 @@
     "export",
     "export_override",
     "extract_files",
-    "investigate",
     "keep_watches",
     "manage_strength_influencers",
     "propose_types",
     "read_alert_queue",
     "read_data_feeds",
+    "read_documents",
     "read_reports",
     "read_rule_audit",
     "record_assessment",
     "remove_case",
     "resolve_entities",
     "run_analysis",
+    "search_records",
     "submit_data",
     "trace_ownership",
     "triage_alerts",
     "verify_submitted",
-    "work_cases"
+    "watch_in_case",
+    "work_boards",
+    "work_brief",
+    "work_cases",
+    "work_dossiers",
+    "work_graph",
+    "work_matches",
+    "write_case_reports"
    ],
    "places": [
     "glass",
@@ -60,7 +68,6 @@
     "deploy_rules",
     "edit_pipelines",
     "edit_target_model",
-    "investigate",
     "load_screening_lists",
     "merge_datasets",
     "merge_submitted",
@@ -68,6 +75,7 @@
     "publish_pipelines",
     "read_alert_queue",
     "read_data_feeds",
+    "read_documents",
     "read_held_rows",
     "read_reports",
     "read_rule_audit",
@@ -76,8 +84,16 @@
     "run_analysis",
     "run_pipelines",
     "schedule_pipelines",
+    "search_records",
     "verify_pipelines",
-    "work_cases"
+    "watch_in_case",
+    "work_boards",
+    "work_brief",
+    "work_cases",
+    "work_dossiers",
+    "work_graph",
+    "work_matches",
+    "write_case_reports"
    ],
    "places": [
     "glass",
@@ -111,12 +127,17 @@
     "administer_system",
     "ask_model",
     "load_screening_lists",
-    "manage_dashboards",
+    "manage_appearance",
+    "manage_cases",
+    "manage_connections",
+    "manage_datasets",
     "manage_geospatial",
+    "manage_markings",
     "manage_models",
-    "manage_ontology",
     "manage_people",
+    "manage_private_rules",
     "manage_strength_influencers",
+    "manage_system",
     "operate_schedules",
     "read_audit",
     "read_export_ledger",
@@ -130,12 +151,9 @@
     "admin"
    ],
    "answered_hidden": [
-    "add_deployment_list",
-    "list_deployment_list_imports",
-    "list_deployment_lists",
     "read_pipeline_owned_externally",
-    "refresh_deployment_list",
-    "set_deployment_list_schedule",
+    "refresh_screening_list_kept",
+    "set_screening_list_schedule_kept",
     "undo_run"
    ]
   },
@@ -182,7 +200,14 @@
   },
   "right:administer_system": {
    "rights": [
-    "administer_system"
+    "administer_system",
+    "manage_appearance",
+    "manage_cases",
+    "manage_connections",
+    "manage_datasets",
+    "manage_markings",
+    "manage_private_rules",
+    "manage_system"
    ],
    "places": [
     "admin"
@@ -307,7 +332,15 @@
   },
   "right:investigate": {
    "rights": [
-    "investigate"
+    "read_documents",
+    "search_records",
+    "watch_in_case",
+    "work_boards",
+    "work_brief",
+    "work_dossiers",
+    "work_graph",
+    "work_matches",
+    "write_case_reports"
    ],
    "places": [
     "glass"
@@ -333,16 +366,40 @@
    ],
    "places": [],
    "answered_hidden": [
-    "add_deployment_list",
-    "list_deployment_list_imports",
-    "list_deployment_lists",
-    "refresh_deployment_list",
-    "set_deployment_list_schedule"
+    "refresh_screening_list_kept",
+    "set_screening_list_schedule_kept"
    ]
   },
-  "right:manage_dashboards": {
+  "right:manage_appearance": {
    "rights": [
-    "manage_dashboards"
+    "manage_appearance"
+   ],
+   "places": [
+    "admin"
+   ],
+   "answered_hidden": []
+  },
+  "right:manage_cases": {
+   "rights": [
+    "manage_cases"
+   ],
+   "places": [
+    "admin"
+   ],
+   "answered_hidden": []
+  },
+  "right:manage_connections": {
+   "rights": [
+    "manage_connections"
+   ],
+   "places": [
+    "admin"
+   ],
+   "answered_hidden": []
+  },
+  "right:manage_datasets": {
+   "rights": [
+    "manage_datasets"
    ],
    "places": [
     "admin"
@@ -357,7 +414,6 @@
    "answered_hidden": [
     "admin_remove_site_plan_route",
     "admin_site_plans_route",
-    "build_basemap_route",
     "maps_admin_add_approved_route",
     "maps_admin_add_provider_route",
     "maps_admin_areas_route",
@@ -372,6 +428,15 @@
     "maps_admin_view_route",
     "verify_map_route"
    ]
+  },
+  "right:manage_markings": {
+   "rights": [
+    "manage_markings"
+   ],
+   "places": [
+    "admin"
+   ],
+   "answered_hidden": []
   },
   "right:manage_models": {
    "rights": [
@@ -396,15 +461,6 @@
     "models_admin_wrong_route"
    ]
   },
-  "right:manage_ontology": {
-   "rights": [
-    "manage_ontology"
-   ],
-   "places": [
-    "admin"
-   ],
-   "answered_hidden": []
-  },
   "right:manage_organisation": {
    "rights": [
     "manage_organisation"
@@ -425,12 +481,30 @@
    ],
    "answered_hidden": []
   },
+  "right:manage_private_rules": {
+   "rights": [
+    "manage_private_rules"
+   ],
+   "places": [
+    "admin"
+   ],
+   "answered_hidden": []
+  },
   "right:manage_strength_influencers": {
    "rights": [
     "manage_strength_influencers"
    ],
    "places": [
     "glass"
+   ],
+   "answered_hidden": []
+  },
+  "right:manage_system": {
+   "rights": [
+    "manage_system"
+   ],
+   "places": [
+    "admin"
    ],
    "answered_hidden": []
   },
@@ -453,7 +527,6 @@
    "places": [],
    "answered_hidden": [
     "merge_submitted_route",
-    "reject_queued_submission_route",
     "submissions_queue_route"
    ]
   },
@@ -516,6 +589,15 @@
    ],
    "answered_hidden": []
   },
+  "right:read_documents": {
+   "rights": [
+    "read_documents"
+   ],
+   "places": [
+    "glass"
+   ],
+   "answered_hidden": []
+  },
   "right:read_export_ledger": {
    "rights": [
     "read_export_ledger"
@@ -537,9 +619,7 @@
    "rights": [
     "read_report_feed"
    ],
-   "places": [
-    "glass"
-   ],
+   "places": [],
    "answered_hidden": []
   },
   "right:read_reports": {
@@ -643,6 +723,15 @@
     "read_pipeline_owned_externally"
    ]
   },
+  "right:search_records": {
+   "rights": [
+    "search_records"
+   ],
+   "places": [
+    "glass"
+   ],
+   "answered_hidden": []
+  },
   "right:submit_data": {
    "rights": [
     "submit_data"
@@ -690,9 +779,78 @@
    ],
    "answered_hidden": []
   },
+  "right:watch_in_case": {
+   "rights": [
+    "watch_in_case"
+   ],
+   "places": [
+    "glass"
+   ],
+   "answered_hidden": []
+  },
+  "right:work_boards": {
+   "rights": [
+    "work_boards"
+   ],
+   "places": [
+    "glass"
+   ],
+   "answered_hidden": []
+  },
+  "right:work_brief": {
+   "rights": [
+    "work_brief"
+   ],
+   "places": [
+    "glass"
+   ],
+   "answered_hidden": []
+  },
   "right:work_cases": {
    "rights": [
     "work_cases"
+   ],
+   "places": [
+    "glass"
+   ],
+   "answered_hidden": []
+  },
+  "right:work_dossiers": {
+   "rights": [
+    "work_dossiers"
+   ],
+   "places": [
+    "glass"
+   ],
+   "answered_hidden": []
+  },
+  "right:work_graph": {
+   "rights": [
+    "work_graph"
+   ],
+   "places": [
+    "glass"
+   ],
+   "answered_hidden": [
+    "cancel_layer_merge",
+    "delete_removed_case_layer",
+    "dry_run_delete_removed_case_layer",
+    "merge_removed_case_layer",
+    "open_layer_merge"
+   ]
+  },
+  "right:work_matches": {
+   "rights": [
+    "work_matches"
+   ],
+   "places": [
+    "glass"
+   ],
+   "answered_hidden": []
+  },
+  "right:write_case_reports": {
+   "rights": [
+    "write_case_reports"
    ],
    "places": [
     "glass"
@@ -764,7 +922,6 @@
     "export",
     "export_override",
     "extract_files",
-    "investigate",
     "keep_watches",
     "load_screening_lists",
     "manage_strength_influencers",
@@ -775,6 +932,7 @@
     "publish_pipelines",
     "read_alert_queue",
     "read_data_feeds",
+    "read_documents",
     "read_held_rows",
     "read_reports",
     "read_rule_audit",
@@ -786,12 +944,20 @@
     "run_analysis",
     "run_pipelines",
     "schedule_pipelines",
+    "search_records",
     "submit_data",
     "trace_ownership",
     "triage_alerts",
     "verify_pipelines",
     "verify_submitted",
-    "work_cases"
+    "watch_in_case",
+    "work_boards",
+    "work_brief",
+    "work_cases",
+    "work_dossiers",
+    "work_graph",
+    "work_matches",
+    "write_case_reports"
    ],
    "places": [
     "glass",

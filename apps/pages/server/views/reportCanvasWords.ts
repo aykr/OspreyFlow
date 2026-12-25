@@ -128,6 +128,7 @@ export const CANVAS_WORDS = {
     removed: "The block is removed.",
     tidied: "The blocks are laid out again.",
     published: "This version is published and frozen. Reports viewers can read it in Reports, Published.",
+    imported: "The report is made from the file. It is a draft, and is not published.",
   },
   errorTitle: "There is a problem",
   titleMissing: "Give the report a title",
@@ -139,6 +140,22 @@ export const CANVAS_WORDS = {
     { value: "over_time", text: "Over time, by week", hint: "Kinds of event only" }, { value: "day_hour", text: "By day and hour", hint: "Kinds of event only" },
     { value: "map", text: "On the map", hint: "Kinds of event only" },
   ],
+  // 0.7.7 W5: a report's design out as a file, and a file brought in (the drawing's control 3)
+  importButton: "Bring in a report from a file",
+  downloadDesign: "Download its design",
+  broughtInTag: "Brought in from a file",
+  designNote: "A design is the title and the blocks. It holds no data, no figures and no names. Each download is recorded.",
+  importTitle: "Bring in a report from a file",
+  backToReports: "Reports",
+  fileLabel: "Choose the file",
+  fileHint: "A report's design, downloaded from a case here or on another install.",
+  seeButton: "See what it would make",
+  previewTitle: "What it would make",
+  makeButton: "Make this report",
+  chooseFile: "Choose a file to bring in.",
+  /** The route's own words for a file past its limit (`report_definition.read_definition`), said before the file is sent. */
+  fileTooLarge: "The file is larger than 256 KB.",
+  notText: "The file is not YAML that can be read (UTF-8, with no alias).",
   // refusals
   rightDoing: "read this case's reports",
   changeDoing: "change this case's reports",
@@ -225,6 +242,8 @@ export interface ReportRow {
   published: boolean;
   by: string;
   day: string;
+  /** Made by an import of a file (0.7.7 W5): `ReportSummary.brought_in`, false where the answer does not say. */
+  broughtIn: boolean;
 }
 
 /** `ReportList`, strictly. */
@@ -233,8 +252,10 @@ export function reportsOf(body: unknown): ReportRow[] | undefined {
   const out: ReportRow[] = [];
   for (const r of body["reports"] as unknown[]) {
     if (!isObj(r) || !str(r["id"]) || !str(r["title"]) || !num(r["blocks"]) || !num(r["version"]) || typeof r["published"] !== "boolean" || !str(r["last_at"])) return undefined;
+    // `brought_in` is the Conduit's own mark of a report made by an import; an answer without it says false, one that is not a yes or no is not the route's.
+    if (r["brought_in"] !== undefined && typeof r["brought_in"] !== "boolean") return undefined;
     out.push({ id: r["id"], title: r["title"], blocks: r["blocks"], version: r["version"], published: r["published"],
-      by: str(r["last_by_name"]) ? r["last_by_name"] : "someone", day: formatDay(r["last_at"]) });
+      by: str(r["last_by_name"]) ? r["last_by_name"] : "someone", day: formatDay(r["last_at"]), broughtIn: r["brought_in"] === true });
   }
   return out;
 }
@@ -356,4 +377,33 @@ export function reportOf(body: unknown, hrefFor: (block: string, n: number) => s
     line: CANVAS_WORDS.line(body["version"], body["marking"], published.includes(body["version"])),
     blocks,
   };
+}
+
+/** The most bytes of a design the page takes (the route reads at most this: `MAX_DEFINITION_BYTES`). */
+export const DESIGN_MAX_BYTES = 256 * 1024;
+
+export interface DesignPreview {
+  title: string;
+  blocks: string[];
+}
+
+/** `ReportDefinitionPreview` or `ReportDefinitionPlan`, strictly: the title and each block's words, in order. */
+export function previewOf(body: unknown): DesignPreview | undefined {
+  if (!isObj(body) || !str(body["title"]) || body["lands_as"] !== "draft" || !Array.isArray(body["blocks"])) return undefined;
+  const blocks: string[] = [];
+  for (const b of body["blocks"] as unknown[]) {
+    if (!isObj(b) || !str(b["words"])) return undefined;
+    blocks.push(b["words"]);
+  }
+  return { title: body["title"], blocks };
+}
+
+/** The new report's id from `ReportDefinitionPlan`, once written. */
+export function plannedIdOf(body: unknown): string | undefined {
+  return isObj(body) && body["dry_run"] === false && str(body["report_id"]) ? body["report_id"] : undefined;
+}
+
+/** A 422 `definition_refused`: the route's `detail`, whole, in its own words (its `problems` are inside it); `undefined` for any other answer. */
+export function definitionRefusal(status: number, body: unknown): string | undefined {
+  return status === 422 && isObj(body) && body["error"] === "definition_refused" && str(body["detail"]) ? body["detail"] : undefined;
 }

@@ -40,7 +40,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../server/app.js";
 import { FORM_UPLOAD_WORDS, UPLOAD_ROUTES } from "../../server/formUpload.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { readUploadForm } from "../../server/upload.js";
 import { ADD_WORDS } from "../../server/views/documentWords.js";
 import { RIGHT_NEEDED_WORDS } from "../../server/views/rightNeededWords.js";
@@ -66,6 +66,7 @@ import {
 import type { Case, Doc, DocumentConduit, DocumentConduitOptions, Reader, Upload } from "./documentConduit.js";
 import { closedAddress } from "./pageChecks.js";
 import { withoutCaseBar } from "../support/caseBar.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (...parts: string[]): string => readFileSync(join(...parts), "utf8");
@@ -115,7 +116,7 @@ interface WorldOptions extends Partial<Omit<DocumentConduitOptions, "readers">> 
 
 async function world(options: WorldOptions = {}): Promise<World> {
   const token = bearer();
-  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? ["investigate", "extract_files"], levels: options.levels ?? LEVELS, clearance: CLEARANCE };
+  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? [...INVESTIGATE_PARTS, "extract_files"], levels: options.levels ?? LEVELS, clearance: CLEARANCE };
   const { rights: _r, levels: _l, conduitUrl: _c, uploadMaxBytes: _u, timeoutSeconds: _t, ...answers } = options;
   const fixture: DocumentConduitOptions = { readers: [reader], cases: options.cases ?? CASES, documents: options.documents ?? [], ...answers };
   const conduit = await documentConduit(fixture);
@@ -456,7 +457,7 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
     }
     // Without extract_files: since 0.7.5 (REQ-044, slice D1) the form and the route's 403 right_required name the right (a 403), never
     // "Page not found"; it is true of the person whatever the case. document-ux.test.ts DX3 holds the words.
-    const unrighted = await world({ rights: ["investigate"] });
+    const unrighted = await world({ rights: [...INVESTIGATE_PARTS] });
     for (const res of [await getAs(unrighted, formOf(CASE)), await post(unrighted, filled(unrighted, file))]) {
       expect(res.status).toBe(403);
       expect(mainText(res.text)).toContain(RIGHT_NEEDED_WORDS.happened("extract_files", ADD_WORDS.rightDoing));
@@ -474,9 +475,9 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
     expect(refusalProblems(plain, unknown)).toEqual([]);
     expect(refusalProblems(await request(w.app).post(`${postOf(CASE)}&document=d-1`).set("Cookie", w.cookie).set("Content-Type", `multipart/form-data; boundary=${BOUNDARY}`).send(formBody(filled(w, file))), unknown)).toEqual([]);
     // The case page offers the link to an Editor holding extract_files, and to no one else (GR1a's page, its own fixture).
-    expect(await addLinkOffered(["investigate", "extract_files"], "editor")).toBe(true);
-    expect(await addLinkOffered(["investigate", "extract_files"], "viewer")).toBe(false);
-    expect(await addLinkOffered(["investigate"], "author")).toBe(false);
+    expect(await addLinkOffered([...INVESTIGATE_PARTS, "extract_files"], "editor")).toBe(true);
+    expect(await addLinkOffered([...INVESTIGATE_PARTS, "extract_files"], "viewer")).toBe(false);
+    expect(await addLinkOffered([...INVESTIGATE_PARTS], "author")).toBe(false);
   });
 
   it("DR32: nothing of the browser's reaches the Conduit: not its token, cookie, origin, referrer or headers", async () => {
@@ -517,7 +518,7 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
   }, 30_000);
 
   it("DR34: the fixture refuses as the route does, in its order", async () => {
-    const w = await world({ rights: ["investigate"] });
+    const w = await world({ rights: [...INVESTIGATE_PARTS] });
     const at = (caseId: string, query: Record<string, string>): string => `${w.conduit.url}/v1/investigations/${caseId}/documents?${new URLSearchParams(query).toString()}`;
     const full = { name: "gate.png", classification: "OFFICIAL", legal_basis: LEGAL };
     const send = async (url: string, init: RequestInit = {}): Promise<{ status: number; body: unknown }> => {
@@ -571,13 +572,19 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
     for (const id of ["marking", "legal-basis", "file-to-add"]) expect(mainOf(res.text), id).toMatch(new RegExp(`<label[^>]*for="${id}"`));
   });
 
-  it("DR36: one reader and one allow-list: the page and the forwarder both call translateFormUpload, whose table is the only one", () => {
-    const sources = ["server/document.ts", "server/forward.ts", "server/formUpload.ts"].map((name) => ({ name, text: read(PAGES_DIR, name) }));
+  it("DR36: one reader and one allow-list: the page (through the door's formUpload, ADR-163 step 2) and the forwarder both call translateFormUpload, whose table is the only one", () => {
+    const sources = ["areas/shell/server/forward.ts", "server/formUpload.ts"].map((name) => ({ name, text: read(PAGES_DIR, name) }));
     expect(oneTranslationProblems(sources)).toEqual([]);
-    // Planted: the page with a reader of its own, and the forwarder with its own route table.
+    // The page reads its upload through the door alone (no reader, no translation and no route table of its own), and the door's
+    // streamed upload is the shared translation.
+    const page = read(PAGES_DIR, "server/document.ts");
+    const door = read(PAGES_DIR, "areas/shell/server/door.ts");
+    expect(pageReaderProblems(page, door)).toEqual([]);
+    // Planted: the forwarder with its own route table, the page with a reader of its own, and the door's upload not the translation.
     const planted = (name: string, change: (text: string) => string) => sources.map((s) => (s.name === name ? { ...s, text: change(s.text) } : s));
-    expect(oneTranslationProblems(planted("server/document.ts", (t) => t.replace("translateFormUpload(", "readMultipart(")))).not.toEqual([]);
-    expect(oneTranslationProblems(planted("server/forward.ts", (t) => `${t}\nconst UPLOAD_ROUTES = [];\n`))).not.toEqual([]);
+    expect(oneTranslationProblems(planted("areas/shell/server/forward.ts", (t) => `${t}\nconst UPLOAD_ROUTES = [];\n`))).not.toEqual([]);
+    expect(pageReaderProblems(page.replace("door.formUpload(", "readMultipart("), door)).not.toEqual([]);
+    expect(pageReaderProblems(page, door.replace("translateFormUpload(", "readMultipart("))).not.toEqual([]);
     expect(UPLOAD_ROUTES.some((route) => route.method === "POST" && route.path.test(`/v1/investigations/${CASE}/documents`))).toBe(true);
   });
 });
@@ -587,7 +594,18 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
 const headingsOf = (html: string): { level: number; text: string }[] =>
   [...mainOf(html).matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/g)].map((m) => ({ level: Number(m[1]), text: textOf(m[2] as string) })).filter((h) => h.level === 1);
 
-/** One translation: the page and the forwarder call `translateFormUpload`, neither reads a multipart body itself, and only
+/** The document page's upload goes through the door's `formUpload` (ADR-163 step 2): it reads no multipart body itself, calls no
+ * translation of its own and declares no upload routes; the door's streamed upload calls the shared translation. */
+function pageReaderProblems(text: string, door: string): string[] {
+  const found: string[] = [];
+  if (!/translateFormUpload\(/.test(door)) found.push("the door's formUpload does not call translateFormUpload");
+  if (!/\bdoor\.formUpload\(/.test(text)) found.push("server/document.ts does not read its upload through the door's formUpload");
+  if (/readMultipart\(|readUploadForm\(|translateFormUpload\(/.test(text)) found.push("server/document.ts reads a multipart body itself");
+  if (/const UPLOAD_ROUTES\b/.test(text)) found.push("server/document.ts declares its own upload routes");
+  return found;
+}
+
+/** One translation: the page (through the door) and the forwarder call `translateFormUpload`, neither reads a multipart body itself, and only
  * `formUpload.ts` declares the upload routes. */
 function oneTranslationProblems(sources: readonly { name: string; text: string }[]): string[] {
   const found: string[] = [];

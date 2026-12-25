@@ -72,6 +72,9 @@ const DRAFT_BODY = recording(REC).answers.find((a) => a.request === `GET ${R}/ru
 /** Another holder of Deploy alert rules, who did not write the draft. */
 const DEPLOYER = { "GET /v1/me": { id: "sub-deployer", clearance: "OFFICIAL", org_unit: "unit-1", roles: ["rule_author"], receivable_handling_codes: [] } };
 const TESTED = { [`GET ${R}/rule-ed-1/draft`]: { ...DRAFT_BODY, tested_at: "2026-12-06T10:00:00Z", tested_by: "sub-writer", tested_days: 30 } };
+/** 0.7.7 item 0.20: the draft as the deployer reads it, untested (the read's no), and tested (its yes). */
+const UNTESTED_TO_DEPLOYER = { [`GET ${R}/rule-ed-1/draft`]: { ...DRAFT_BODY, may_deploy: false, deploy_refusal: "rule_untested" } };
+const DEPLOYABLE = { [`GET ${R}/rule-ed-1/draft`]: { ...TESTED[`GET ${R}/rule-ed-1/draft`], may_deploy: true, deploy_refusal: null } };
 
 const CONDITION = `${DRAFT}&condition=new`;
 const COUNT = `${DRAFT}&count=1`;
@@ -185,19 +188,38 @@ describe("Preview, Test and Deploy on a draft (R113, parts 6, 7 and 8)", () => {
     expect(tested.status).toBe(200);
     expect(called(tested, `POST ${R}/rule-ed-1/test`)).toHaveLength(1);
     expect(tested.text).toContain("Over the last 30 days it would have raised 1 alert.");
-    const another = await openPage(DRAFT, { recording: with_(DEPLOYER) });
+    const another = await openPage(DRAFT, { recording: with_({ ...DEPLOYER, ...UNTESTED_TO_DEPLOYER }) });
     expect(Array.from(doc(another.html).querySelectorAll("main button")).map((b) => (b.textContent ?? "").trim())).not.toContain("Deploy the rule");
     expect(another.text).toContain("It can be deployed once it is tested.");
   });
 
   it("RE7: another holder of Deploy alert rules deploys a tested draft, and the page says it is live", async () => {
-    const page = await openPage(DRAFT, { recording: with_({ ...DEPLOYER, ...TESTED }) });
+    const page = await openPage(DRAFT, { recording: with_({ ...DEPLOYER, ...DEPLOYABLE }) });
     const deployed = await submit(page, { button: "Deploy the rule" }, {});
     expect(called(deployed, `POST ${R}/rule-ed-1/make-live`)).toHaveLength(1);
     expect(deployed.text).toContain("“Okafor's calls” is deployed. It now runs");
     // A holder without Deploy alert rules is offered no Deploy.
-    const noRight = await openPage(DRAFT, { recording: with_({ ...DEPLOYER, ...TESTED, "GET /v1/me/rights": { rights: ["author_rules", "read_alert_queue", "triage_alerts"] } }) });
+    const noRight = await openPage(DRAFT, { recording: with_({ ...DEPLOYER, ...DEPLOYABLE, "GET /v1/me/rights": { rights: ["author_rules", "read_alert_queue", "triage_alerts"] } }) });
     expect(Array.from(doc(noRight.html).querySelectorAll("main button")).map((b) => (b.textContent ?? "").trim())).not.toContain("Deploy the rule");
+  });
+
+  it("RE15 (0.7.7 item 0.20): Deploy is offered by the draft's read alone: an earlier writer is told they wrote it, a third person deploys", async () => {
+    // A co-Author saved the draft last (`proposed_by`), after this writer: the read says this reader may not deploy it, as they wrote part.
+    const earlier = { [`GET ${R}/rule-ed-1/draft`]: { ...TESTED[`GET ${R}/rule-ed-1/draft`], proposed_by: "sub-co-author", may_deploy: false, deploy_refusal: "rule_writer_cannot_deploy" } };
+    const writer = await openPage(DRAFT, { recording: with_(earlier) });
+    expect(buttonsOf(writer.html)).not.toContain("Deploy the rule");
+    expect(writer.text).toContain(ANOTHER_DEPLOYS);
+    // A third person, who wrote none of it: the read says yes, and the page offers Deploy and sends it.
+    const third = await openPage(DRAFT, { recording: with_({ ...DEPLOYER, [`GET ${R}/rule-ed-1/draft`]: { ...TESTED[`GET ${R}/rule-ed-1/draft`], proposed_by: "sub-co-author", may_deploy: true, deploy_refusal: null } }) });
+    expect(buttonsOf(third.html)).toContain("Deploy the rule");
+    const deployed = await submit(third, { button: "Deploy the rule" }, {});
+    expect(called(deployed, `POST ${R}/rule-ed-1/make-live`)).toHaveLength(1);
+    // The read's other noes, in the words that exist: untested, and the rule's owner who cannot read its pattern (0.7.7 item 0.19).
+    for (const [refusal, said] of [["rule_untested", "It can be deployed once it is tested."], ["rule_owner_cannot_read_pattern", "The rule runs as its owner, who can't read this pattern."]] as const) {
+      const no = await openPage(DRAFT, { recording: with_({ ...DEPLOYER, [`GET ${R}/rule-ed-1/draft`]: { ...TESTED[`GET ${R}/rule-ed-1/draft`], may_deploy: false, deploy_refusal: refusal } }) });
+      expect(buttonsOf(no.html), refusal).not.toContain("Deploy the rule");
+      expect(no.text, refusal).toContain(said);
+    }
   });
 
   it("RE9: a rule's own page leads to its draft, where it is previewed, tested and deployed", async () => {
@@ -237,10 +259,11 @@ describe("Preview, Test and Deploy on a draft (R113, parts 6, 7 and 8)", () => {
     const noRight = await openPage(DRAFT, { recording: swapped([{ request: "GET /v1/me/rights", status: 200, body: { rights: ["author_rules", "read_alert_queue", "triage_alerts"] } }], privateRule("sentence", { tested: true })) });
     expect(buttonsOf(noRight.html)).not.toContain("Deploy the rule");
     expect(noRight.text).toContain("Deploying a rule needs the right Deploy alert rules.");
-    // A draft that would share the rule (saved before S1): never the owner's alone, so the writer is offered no Deploy, as the store holds.
+    // A draft that would share the rule (saved before S1): never the owner's alone, so the writer is offered no Deploy, as the store holds;
+    // the read says why as Make live would (0.7.7 item 0.20: sharing is asked first), in the route's own words.
     const widening = await openPage(DRAFT, { recording: privateRule("sentence", { draftScope: "this_case", tested: true }) });
     expect(buttonsOf(widening.html)).not.toContain("Deploy the rule");
-    expect(widening.text).toContain(ANOTHER_DEPLOYS);
+    expect(widening.text).toContain(NOT_SHARED_BODY.message);
     // A shared rule's writer is still sent to another holder (RE6's world, tested).
     const shared = await openPage(DRAFT, { recording: with_(TESTED) });
     expect(buttonsOf(shared.html)).not.toContain("Deploy the rule");
@@ -479,7 +502,7 @@ describe("a rule over several items, from a saved pattern (R113, part 5)", () =>
     expect(buttons).not.toContain("Deploy the rule");
     expect(buttons).not.toContain("Preview on the last 90 days");
     const deployer = await openPage(PATTERN_PAGE, {
-      recording: with_({ ...PATTERNS, ...PATTERN_DRAFT, ...DEPLOYER, [`GET ${R}/rule-ed-2/draft`]: { ...PATTERN_DRAFT[`GET ${R}/rule-ed-2/draft`], tested_at: "2026-12-06T10:00:00Z" } }),
+      recording: with_({ ...PATTERNS, ...PATTERN_DRAFT, ...DEPLOYER, [`GET ${R}/rule-ed-2/draft`]: { ...PATTERN_DRAFT[`GET ${R}/rule-ed-2/draft`], tested_at: "2026-12-06T10:00:00Z", may_deploy: true, deploy_refusal: null } }),
     });
     expect(Array.from(doc(deployer.html).querySelectorAll("main button")).map((b) => (b.textContent ?? "").trim())).toContain("Deploy the rule");
   });
@@ -696,10 +719,11 @@ describe("the rule, as a sentence (the pages review's S4; the prototype's steps 
     const deployer = await openPage(DRAFT, { recording: with_(DEPLOYER) });
     expect(deployer.status).toBe(200);
     expect(show(deployer)).toBeUndefined();
-    // The writer without investigate (a Rule author by role alone): the query builder refuses them.
+    // The writer without the patterns' part (a Rule author by role alone; S1-P: `watch_in_case`, the whole read as its parts): the query
+    // builder refuses them.
     const rights = recording(REC).answers.find((a) => a.request === "GET /v1/me/rights")?.body as { rights: string[] };
-    const noInvestigate = await openPage(DRAFT, { recording: with_({ "GET /v1/me/rights": { rights: rights.rights.filter((r) => r !== "investigate") } }) });
-    expect(show(noInvestigate)).toBeUndefined();
+    const noPatterns = await openPage(DRAFT, { recording: with_({ "GET /v1/me/rights": { rights: rights.rights.filter((r) => r !== "watch_in_case") } }) });
+    expect(show(noPatterns)).toBeUndefined();
     // The writer who may open it is offered it (RS1).
     expect(show(await openPage(DRAFT, { recording: REC }))).toBe(`/cases/patterns?case=${CASE}&pattern=pat-ed-1`);
   });

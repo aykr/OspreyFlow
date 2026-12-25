@@ -4,7 +4,7 @@
  * with two pipelines, on a free port, with the real assets built to a scratch folder and the in-memory store. The front proxy's word
  * that the request came over TLS and the tab order read off the page are `helpServer.ts`'s. Synthetic throughout (rule 9).
  */
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { fakeConduit } from "../support/fakeConduit.js";

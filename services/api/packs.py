@@ -60,7 +60,11 @@ from .alerts import (
     read_evidence,
     settle_repoints,
 )
-from .assessments import judgement_visible_to, resolve_superseded_citation
+from .assessments import (
+    judgement_visible_to,
+    resolve_superseded_citation,
+    rests_on_superseded_or_withdrawn,
+)
 from .export import (
     BlockedItem,
     ExportLedgerEntry,
@@ -268,11 +272,9 @@ async def _rests_on_retracted(
             if item.assessment is not None
             else []
         )
-        for ref in refs:
-            if await graph.get_node(ref, exporter) is None and (
-                await resolve_superseded_citation(graph, exporter, ref) is not None
-            ):
-                return True
+        # ADR-046 Amendment 1 (item 0.28): superseded or taken back since, as the exporter may know.
+        if await rests_on_superseded_or_withdrawn(list(refs), exporter, graph):
+            return True
     return False
 
 

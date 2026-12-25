@@ -115,21 +115,25 @@ export const RESOLUTION_LIVE_ACTIONS = ["match-strictness-by-keyboard", "menu-it
 export const RESOLVE_LIVE_ACTIONS = ["menu-item-manual-split"] as const;
 
 /** The `LINK_MENU_ACTIONS` ids the live page offers (GG2h3: a same-as link's menu and its reason box), each with its case in
- * `keyboard/live-graph.spec.ts` (LR3 to LR8). */
+ * `keyboard/live-graph.spec.ts` (LR3, LR4, LR6, LR8, LW1 to LW5). */
 export const OFFERED_LINK_MENU_ACTIONS = [
   "backslash-opens-the-menu-of-a-selected-same-as-link",
   "context-menu-key-and-shift-f10-open-a-selected-links-menu",
-  "confirm-asks-why-and-sends-the-reason",
   "mark-not-same-asks-why-and-sends-the-reason",
-  "reason-is-required-before-confirming",
   "escape-cancels-the-reason-box-and-sends-nothing",
+  // W1 (0.7.7): *Why we think so* opens the match panel on the link (its records, how sure, each field, with what, and the three
+  // buttons), with its case in `keyboard/live-graph.spec.ts` (LW1).
+  "explain-this-link-shows-the-cluster",
 ] as const;
 
 /** Every other `LINK_MENU_ACTIONS` id, with the part each brief gives it to; `unowned` where none does (I7a's table reads this as it is). */
 export const NOT_OFFERED_LINK_MENU_ACTIONS: Readonly<Record<string, string>> = {
   "collapse-folds-the-matched-nodes-into-one": "GG2g3",
   "group-node-menu-expands-the-group": "GG2g3",
-  "explain-this-link-shows-the-cluster": "GG4i3",
+  // W1 (0.7.7; M1, the owner's answer to Q1): *Confirm* is one press in the match panel, for a second analyst; it no longer asks why, so
+  // no brief builds these two: `unowned` (the owners' table reads one word, a slice or `unowned`: INT 044).
+  "confirm-asks-why-and-sends-the-reason": "unowned",
+  "reason-is-required-before-confirming": "unowned",
   "hide-link-from-the-menu": "GG2g1",
   "add-a-note-hands-over-to-the-inspector": "GG3d2",
   "other-links-offer-change-and-history-and-hand-over": "GG3d2",

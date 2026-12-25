@@ -3,9 +3,9 @@
 {% extends "layout.njk" %}
 {% block content %}
 <h1>{{ words.accessibility.heading }}</h1>
-{% for said in words.accessibility.body %}<p>{{ said }}</p>
+{% for said in words.accessibility.body %}<p class="app-text">{{ said }}</p>
 {% endfor %}<section aria-labelledby="{{ cookiesId }}">
 <h2 id="{{ cookiesId }}">{{ words.cookies.heading }}</h2>
-{% for said in words.cookies.body %}<p>{{ said }}</p>
+{% for said in words.cookies.body %}<p class="app-text">{{ said }}</p>
 {% endfor %}</section>
 {% endblock %}

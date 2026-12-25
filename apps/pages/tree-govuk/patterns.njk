@@ -92,11 +92,11 @@
 {% if view.result.caption %}
 {% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--m">{{ view.result.caption }}</caption>
-<thead>
-<tr>{% for column in words.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr>
+<thead class="govuk-table__head">
+<tr class="govuk-table__row">{% for column in words.columns %}<th scope="col" class="govuk-table__header">{{ column }}</th>{% endfor %}</tr>
 </thead>
-<tbody>
-{% for i in view.result.items %}<tr><th scope="row">{{ i.name }}{% if i.pinned %} <strong class="govuk-tag">{{ words.pinned }}</strong>{% endif %}</th><td>{{ i.type }}</td><td>{{ i.marking }}</td></tr>
+<tbody class="govuk-table__body">
+{% for i in view.result.items %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ i.name }}{% if i.pinned %} <strong class="govuk-tag">{{ words.pinned }}</strong>{% endif %}</th><td class="govuk-table__cell">{{ i.type }}</td><td class="govuk-table__cell">{{ i.marking }}</td></tr>
 {% endfor %}</tbody>
 </table>{% endcall %}
 {% if view.add %}<form method="post" action="{{ view.action }}">{{ carried(view, csrfToken, "add") }}{% for id in view.add.ids %}<input type="hidden" name="id" value="{{ id }}">{% endfor %}<button type="submit" class="govuk-button">{{ words.addThem }}</button></form>{% endif %}
@@ -118,19 +118,19 @@
 <h2>{{ words.savedHeading }}</h2>
 {% if view.saved.length %}
 {% call listTableFrame() %}<table class="govuk-table">
-<caption class="govuk-table__caption govuk-table__caption--m">{{ words.savedHeading }}</caption>
-<thead>
-<tr>{% for column in words.savedColumns %}<th scope="col">{{ column }}</th>{% endfor %}</tr>
+<caption class="govuk-table__caption govuk-visually-hidden">{{ words.savedHeading }}</caption>
+<thead class="govuk-table__head">
+<tr class="govuk-table__row">{% for column in words.savedColumns %}<th scope="col" class="govuk-table__header">{{ column }}</th>{% endfor %}</tr>
 </thead>
-<tbody>
-{% for s in view.saved %}<tr><th scope="row">{{ s.name }}</th><td>{{ s.version }}</td><td>{{ s.saved }}</td><td><a href="{{ s.href }}">{{ words.load }}<span class="visually-hidden"> {{ s.name }}</span></a></td></tr>
+<tbody class="govuk-table__body">
+{% for s in view.saved %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ s.name }}</th><td class="govuk-table__cell">{{ s.version }}</td><td class="govuk-table__cell">{{ s.saved }}</td><td class="govuk-table__cell"><a class="govuk-link" href="{{ s.href }}">{{ words.load }}<span class="visually-hidden"> {{ s.name }}</span></a></td></tr>
 {% endfor %}</tbody>
 </table>{% endcall %}
 {% else %}
 <p>{{ words.noSaved }}</p>
 {% endif %}
 <p><a href="{{ view.startAgain }}">{{ words.startAgain }}</a></p>
-<p><a href="{{ view.toCase }}">{{ words.toCase }}</a></p>
+{% if view.toCase %}<p><a href="{{ view.toCase }}">{{ words.toCase }}</a></p>{% endif %}
 <p><a href="/">{{ words.back }}</a></p>
 {% elif view.kind == "ended" %}
 <h1>{{ words.titleOnly }}</h1>

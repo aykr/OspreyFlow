@@ -3,6 +3,7 @@
  * revised; spec 02 §2.0b, "From the graph or the map"). British English, the pack's sentence case. The evidence is called Evidence on
  * the page; what the Conduit writes is a `MENTIONED_IN` link, a word the page never shows.
  */
+import { rightName } from "./helpWords.js";
 /** FC9's chooser for an item, a link, or an item's evidence, on the case's boards page (`boardsFromGraph.ts`). */
 export const placeHref = (caseId: string, node: string): string => `/cases/boards?case=${encodeURIComponent(caseId)}&place=${encodeURIComponent(node)}`;
 export const placeLinkHref = (caseId: string, edge: string): string => `/cases/boards?case=${encodeURIComponent(caseId)}&place-link=${encodeURIComponent(edge)}`;
@@ -29,7 +30,8 @@ export const FROM_GRAPH_WORDS = {
   needsBoard: "Choose a board, or a new one",
   needsName: "Name the new board",
   nameTooLong: "Enter a board name of 1 to 200 characters",
-  needsRight: (right: string): string => `To add to a board, you need the right to ${right === "submit_data" ? "submit data" : right === "investigate" ? "investigate" : right}. Ask an administrator to give it to you.`,
+  // S1-P: a board's writes ask `submit_data` and the sketches' part (`work_boards`), named as Admin names it.
+  needsRight: (right: string): string => `To add to a board, you need ${right === "submit_data" ? "the right to submit data" : `the right “${rightName(right)}”`}. Ask an administrator to give it to you.`,
   cannotTitle: "You cannot add to a board here",
   placed: (label: string): string => `${label} added to the board.`,
   alreadyPlaced: (label: string): string => `${label} is already on the board.`,

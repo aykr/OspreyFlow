@@ -16,7 +16,7 @@ import type { Assets } from "./helpServer.js";
 import { boardsConduit } from "./boardsConduit.js";
 import { byRole, casesConduit } from "./casesConduit.js";
 import type { Board, Item, Link, SavedView } from "./boardsConduit.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";
@@ -89,6 +89,10 @@ export interface BoardsWorld {
   /** The case's saved views a new board may start from (REQ-071, 0.7.5): when given, the views' list is the boards fixture's, which
    * also makes a board from one; otherwise the cases fixture's, which holds none. */
   views?: SavedView[];
+  /** 0.7.7 W7: *Show what is linked to it*'s world (`boardsConduit.ts`' `expand`). */
+  expand?: { neighbours: Record<string, string[]>; limit?: number; calls?: string[] };
+  /** 0.7.7 W7 (seat 2 030): *Take off this sketch*'s world (`boardsConduit.ts`' `takeOff`). */
+  takeOff?: { calls?: unknown[] };
 }
 /** The keyboard world with one saved view of the loaded vessel (REQ-071). */
 export const VIEW_WORLD = (): BoardsWorld => ({ ...KEYBOARD_WORLD, views: [{ id: "k-night", case_id: CASE, name: "Night berths", created_by: ME, shared: false, node_ids: ["k-vessel"] }] });
@@ -108,6 +112,8 @@ export async function withBoards(assets: Assets, run: (base: string) => Promise<
     ...(world.layout_calls ? { layout_calls: world.layout_calls } : {}),
     matches: world.matches ?? [],
     ...(world.views ? { views: world.views } : {}),
+    ...(world.expand ? { expand: world.expand } : {}),
+    ...(world.takeOff ? { takeOff: world.takeOff } : {}),
   });
   const cases = await casesConduit(byRole({
     readers: [{ token, unit: UNIT, rights: ["investigate"], levels: { [CASE]: "author" } }],

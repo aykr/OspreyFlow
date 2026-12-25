@@ -4,6 +4,249 @@ Each release of OspreyFlow has a section here, newest first: `## vMAJOR.MINOR.PA
 A release's section is its release notes, and what `ospreyflow update --check` shows before you
 update. Work not yet in a release is listed under *Unreleased*.
 
+## v0.7.7 — 2026-12-25
+
+**Read this first: what changes for an existing deployment, or for who may do what.** Each line is said in full below.
+
+- **Who may do what.**
+  - *Investigate* and *Administer system* are split into their parts. Nobody gains or loses anything at the upgrade, but
+    don't change a custom role if you may go back to 0.7.6 (*Upgrading from 0.7.6*).
+  - **With Keycloak sign-in (Lite, Small and Enterprise), a person in more than one unit now reaches every one of them,
+    so some people will see more after the upgrade.** In 0.7.6 the sign-in carried a person's first unit only, so someone
+    given *Also in these units* reached the cases, datasets and records of their first unit alone. They reach all their
+    units from their next sign-in after the sign-in is registered again (`ospreyflow repair-sign-in`, a restore, or a new
+    install). Entra ID is unchanged: it already read every unit. **Before upgrading, check who is in more than one unit:**
+    in 0.7.6's *Admin › People*, choose each unit under **Unit** and press **Filter**. The list shows everyone who holds
+    that unit, and anyone whose **Units** column names another unit holds it as an extra one. A person's own page ticks
+    their extra units under **Also in these units**. **To take a unit away,** untick it there, choose **Save access**,
+    then **Move them**. This needs *Manage the organisation*, which the first administrator holds. Administration guide,
+    section 14.2.
+  - Stopping a live case rule now needs a case Editor holding *Deploy alert rules*, the same as deploying it. Until now
+    it needed the case's Author.
+  - Nobody who wrote any part of a rule's draft deploys it. For drafts open at the upgrade, ask a third person.
+  - A rule that names a pattern its owner cannot read is refused.
+  - *See and manage Ask AI's safeguards* (`watch_ask`) can be given on its own, never to yourself.
+  - Readers of Admin › Roles and rights now see how many people hold each built-in role.
+  - Signed-in people without *Manage system* can no longer read the API's document (`GET /v1/openapi.json` is gone).
+  - No account that is not a person reads the figures any more: dashboard accounts are removed, and *Manage ontology*
+    is retired.
+- **The Public money demonstration changes the demo accounts where it is loaded.**
+  - The demo analyst, engineer and administrator are given a second unit, Public money's.
+  - A new account, `osprey-demo-senior-analyst`, is made. It is cleared OFFICIAL-SENSITIVE, one marking above the other
+    demo accounts, and holds Public money's unit alone.
+  - When the sign-in is registered again and no Public money case is left, that account is taken away: disabled if it
+    was ever used (its work stays), removed if it never was, and its password is taken out of `deployment.env`.
+  - The report viewer is not given the unit.
+- **Registering the sign-in now changes an existing sign-in client.** `ospreyflow repair-sign-in` and a restore bring
+  each of OspreyFlow's protocol mappers on its clients up to date where it differs from the one OspreyFlow renders.
+  This includes the unit's mapper, which now sends a list. A mapper you added yourself is kept.
+- **The deployment.**
+  - Small and Enterprise tell browsers to use HTTPS alone for a year: renew the certificate before it lapses.
+  - Small on Azure needs `cloud.operator_cidrs`.
+  - Lite's graph-store heap changes only when you run `ospreyflow apply`.
+  - Stop every 0.7.6 Conduit before the first 0.7.7 one starts.
+  - Waiting link types that name no dataset are closed at the first start.
+  - The screening-list routes, the report sync and seven unused routes are gone.
+  - The `reporting:` block in `osprey.yaml` is no longer read.
+
+**What is new and changed.**
+
+- **Two broad rights are split into their parts (0.7.7 S1; ADR-112 Amendment 19, ADR-145 Amendment 31).** *Investigate*
+  becomes nine rights, one area of a case each: *Work graph*, *Search records*, *Work boards*, *Work dossiers*, *Write case
+  reports*, *Read documents*, *Work brief*, *Watch in case* and *Work matches*; *Investigate* itself is given to no one any
+  more. *Administer system* becomes seven, one Admin section each: *Manage markings*, *Manage datasets*, *Manage cases*,
+  *Manage connections*, *Manage appearance*, *Manage private rules* and *Manage system*; it stays, as the bundle of all
+  seven. **Nobody gains or loses anything at the upgrade:** whoever held either right holds every part. Admin › Roles and
+  rights shows the parts, so a narrower custom role can now be made. Administration guide, section 14.3.
+- **The cloud-platform shape renders the page service, signed in with Entra ID (0.7.7 PL7e; ADR-163 step 7).** Until now
+  the render refused the shape, because the page service had no way to sign anyone in there. It now signs people in
+  through the Glass's one Web registration (ADR-148 Amendment 25), the ordinary way: the API's scope and `offline_access`,
+  so the session renews, with the idle hour and the eight-hour limit, as on every other install. The page service reaches
+  `login.microsoftonline.com` and nothing else outside the namespace, and holds the registration's client secret from the
+  namespace's Secret. Entra tells the service nothing when someone signs out of Entra, so a session ends at its next
+  refused renewal. **Not tried against a real Entra tenant.** Lite, Small and Cluster sign in exactly as before.
+  Administration guide, section 6a.7.
+- **The shared library released per area (0.7.7 item 2; ADR-160 decision 8, amended).** Each area's part of `packages/ux_foundations` has its own version and change log (`CHANGELOG.<area>.md`, from 1.0.0 at library 3.8.2); `parts.json` places each of the 62 components and patterns in one area or in `shared` (51 shared, 7 Case workspace, 2 Load data, 1 Admin, 1 Shell, none yet for Rules and alerts or Reports), and the library tests LV4 to LV6 fail on a part in no area, one logged in another area's file, a stale entry or a version that falls. Data only: no part, page or look changes; `CHANGELOG.md` keeps the library's own version.
+- **Layout fixes from the owner's notes (0.7.7 item 0.11).** The live graph's side panel headings (Inspector, Analyse) are 17px as the prototype draws them; the Domain model page's boxes and the Pipeline editor's block, canvas and palette are white in place of the pale blue (sources in the grey band, a 1px ink edge on the palette's boxes); Back to the dataset map in the Pipeline editor is a button; Screening lists' note sits 20px under its heading.
+- **Walls between the five areas of the pages service (0.7.7 step 1b; ADR-160 decision 7).** The import check that only reported one area reaching into another now fails: a new reach-across, an allowed one that is gone, or a file no area owns stops the build. 107 imports fell to 25, each left one recorded with its reason; no page, route or behaviour changes.
+- **Anyone who can deploy a rule in a case can also stop it, from the rule's page (0.7.7 W14, ADR-146 Amendment 14).** Stopping a live case rule used to need the case's Author; it now needs the case's Editor holding *Deploy alert rules*, the same as deploying it (and in a case whose dataset is drawn, an Editor is refused as at Deploy; an Author is not). A rule for every case is still asked to stop by an administrator and approved by a second one, and a private rule is still stopped by its owner alone. The rule's page shows *Stop this rule*, and the other steps, only to someone the route would let through, and says **Stopped** where it said retired. A stopped rule's open alerts stay open. No action is needed at the upgrade.
+- **Everyone who wrote any part of a rule's draft is a writer of it, and no writer deploys it (0.7.7 item 0.20, ADR-146 Amendment 12).** Until now only the last person to save a draft counted as its writer, so after a second Author saved it again, even unchanged, its first writer could deploy a rule they wrote. Now each draft keeps everyone who saved a change to it; none of them deploys it, or approves a waiting change they wrote part of, and another holder of Deploy alert rules does. A private rule's owner still deploys it alone. A save that changes nothing changes no writer and keeps the draft's test. The draft's page offers **Deploy the rule** only to someone whose Deploy will be accepted, and otherwise says why in its usual words ("You wrote this draft, so another holder of Deploy alert rules deploys it.", "It can be deployed once it is tested.", or that the rule's owner can't read its pattern); the draft's read says a yes or no (`may_deploy`, with `deploy_refusal`), never who wrote it.
+
+- **A rule must not name a pattern its owner cannot read (0.7.7 item 0.19).** A rule runs as its owner and reads its pattern as them, and a saved pattern is readable by its saver alone, so a co-Author's draft naming their own pattern went live and then failed every run. Such a draft is now refused when it is saved (the pattern draft's save, and a sentence's, whose drawn pattern is saved as its saver's) and again at Deploy and at an approval, with 409 `rule_owner_cannot_read_pattern` naming the owner. On a case with several Authors, only the rule's owner saves its draft as a sentence or over a pattern. A rule already live in that state is not changed; a scheduled one's page says "This rule can't run: its owner can't read the pattern it uses" after a run fails for it.
+
+- **See and manage Ask AI's safeguards can be given on its own (0.7.7).** `watch_ask` is offered on *Make a new role* and as a single grant; you can never give it to yourself, and each gift and each taking is audited by name. It changes who may do what.
+- **Show what is linked to it, on a sketch; Submit a direct link, from an analysis (0.7.7 W7).** In Field intelligence, the sketch's panel has **Show what is linked to it**, which places an item's linked items on your sketch (at most 50 at a time; more places nothing and says how many are linked), and on the graph, under a path found by **How are these connected?**, **Submit a direct link…** puts a link you believe in on one of your sketches as submitted data, with the analysis as its source. Both use routes that already existed; no route is added and nobody gains a right: each is shown only to a person its route would answer (the rights to submit data and to work on sketches, the Editor level, and a sketch of your own), and every refusal is said in words. Both work by keyboard, and the sketch's control without scripts.
+
+- **Take off this sketch (0.7.7 W7; D-379).** An item from the dataset placed on your sketch can be taken off it again: from the sketch's panel when the item is chosen, or from *Loaded items on this sketch*. It comes off this sketch only; the dataset, the case and your other sketches are untouched. Links you drew to it on this sketch go with it (withdrawn, never deleted), and the sketch says how many and asks once before. After **Show what is linked to it**, the banner offers **Take these off again** while the sketch is unchanged since. One new route, `POST …/boards/{board}/references/take-off`, for the sketch's creator alone with the rights its other writes ask; nobody gains a right. Drawn items keep *Withdraw*.
+
+- **Admin › API register replaces API reference (0.7.7 API-6; D-378, D-381).** Same address, same right (Administer the system), read only. It opens on a map with one square for each route, grouped by area, with its details beside it, and the same routes as a list below it (the list works with scripts off). It adds what uses each route (Used by), a page for each route, the ways in for other systems, what changed, and the routes no page uses with the reason. No route is added: it reads the registry route that served API reference, and shows each new field (area, audience, used by, reason, decision) where the registry carries it. Nobody gains a right.
+- **Admin › Roles and rights shows how many people hold each built-in role (p78, the owner's layout notes).** A **Held by** column beside each built-in role and the Super user preset, as each custom role already had, counted the same way: a person once for each role they hold, the preset by the people holding all three of its roles. `GET /v1/admin/roles` sends it as `holders` on each built-in role; no route is added, no other read is made and nothing more is audited. Who sees a number they did not see before: a reader of the Roles page (Manage people) now also sees how many hold each built-in role; the same people could already see how many hold a custom role, and every person and their roles in Admin › People. Administration guide, section 9.2.
+- **Lite's graph store fits a 16 GB machine (0.7.7 item 0.2).** Its heap now follows Docker's memory: a quarter, in whole GiB, from 4 to 8 (4 GiB at 16 GB, 6 at 24, 8 at 32 and more, as before). On a 16 GB Docker the 8 GiB heap left too little for a demo pack's load, and the graph store was stopped for memory part-way through it. `OSPREY_ARCADEDB_HEAP` in `deployment.env` stays yours, and `apply` keeps it. `ospreyflow doctor` and `ospreyflow demo add` now warn when Docker has less memory than a pack's load needs at the heap (the heap and about 10 GiB more, measured), and a load that loses the graph store says so in words and points to the doctor, rather than ending on a connection error. Administration guide, sections 2.1, 2.4 and 11.
+
+- **Public money, a demonstration for council counter-fraud (0.7.7 DEMO-P; D-391, 046).** `ospreyflow demo add
+  public-money` loads a synthetic council, about 650 rows from a fixed seed: one phone number followed to a ring of
+  companies, its owners and an insider. The case and its records are in Public money's own unit, "Public money (demo)".
+  Where it is loaded, the demo analyst, engineer and administrator are given that unit beside their own, and a senior
+  analyst's account is made, cleared OFFICIAL-SENSITIVE, in that unit alone (see the first part of this section). On a
+  server with no demo accounts, the first administrator is the case's Author, and the load says how they give themselves
+  the unit in Admin › People: nobody is given it by the load. The guide is `docs/demo/public-money.md`.
+- **The install screens (0.7.7 INS-1 and INS-2).** Every install goes forward one step at a time, says each step in
+  words, and keeps its log in `install.log` with no password, access key or one-time code in it. A server, a cloud server
+  and a cluster are asked and installed on screens of their own. A cloud server's or cluster's OpenTofu plan is counted on
+  a screen of its own, and only *Make it* makes anything. Each install ends on a Ready screen. A failed step says what still
+  works and offers to try that step again. Administration guide, sections 4, 5, 5a and 6.
+- **The first administrator's one-time code (0.7.7 INS-2).** The code reaches the install over a channel of its own,
+  never as a step's output or in a log. The server's Ready screen shows it masked until you press S, once, and forgets it
+  when you leave. A code never shown there is said once on the terminal however the install ends. A killed install or a
+  lost terminal can lose it: what to do then is in the administration guide, section 5a.7. A command to reset it is planned
+  for 0.7.8.
+- **Search everything you can open (0.7.7 W15; D-493).** Search results' second tab, **Everything you can open**, and
+  Home's search box find people, phones, vehicles, places and cases in every case you can open. Each result says why it
+  matched and which cases it is in. Nothing from a case you cannot open is found, named or counted. Home's box searches
+  everything for those who may search records, and case names for everyone else. No route is added and nobody gains a
+  right. User guide, section 5.5.
+
+**Security.**
+
+- **orjson is gone from the model gateway and Laurium's images.** It has faults its author has not fixed. Both now use meteorjson, a patched copy of it, from its maintainers' release of 3.13.0. Nothing changes in how either works.
+- **transformers is at 5.25.0.** The version before had a fault in a command OspreyFlow never runs; the recogniser that uses
+  the library finds the same names as before.
+- **The Small Azure template is stricter.** Its media storage account and its key vault are reachable from the server's network and the operator's own address ranges alone, which the operator now gives in `cloud.operator_cidrs`.
+
+**Removed.**
+
+- **The API's published OpenAPI document, `GET /v1/openapi.json`, is retired** (API-DOC, the owner's answer of 23 December 2026). The API has one document, `GET /v1/admin/api-reference`, read by holders of Manage system (an Administrator holds it), with each route's right and the register's words; Admin › API register draws it. **Who loses it:** a signed-in person without Manage system, who could read the published document before. A script or tool that read `/v1/openapi.json` reads `/v1/admin/api-reference` as an administrator instead.
+- **The old ways for an outside tool to read OspreyFlow's figures are taken out** (the owner's ruling, D-372 and D-380), so that
+  no account that is not a person reads them: the report sync and its image, its reporting tables and their read-only database
+  login, dashboard accounts with Admin › Dashboards and the right Manage dashboards, the report feed for machines
+  (`GET /v1/investigations/{id}/reports/feed`) and the installer's "Turn on the report sync?" question. Your reports in OspreyFlow
+  are unchanged (Figures, Trends, Published, Data feeds, the report canvas, report definitions), and **Download the figures (CSV)**
+  stays, as the figures route's CSV form, with the same right, ledger entry and audit entry. The one account that is not a person
+  left is an outside scheduler's, which starts a load (`POST /v1/runs`, ADR-141); a test now fails for any other added without a
+  decision record. Administration guide, sections 12 and 14.2.
+
+**Upgrading from 0.7.6.**
+
+- **The rights split: before going back to 0.7.6, change no custom role** (0.7.7 S1). A custom role saved after the
+  upgrade names the new parts, which 0.7.6 does not know: back on 0.7.6 it loses everything it held through
+  *Investigate* or *Administer system*. If you may need to go back, change no custom role until you are sure, or note
+  each role's rights first. A few things still need the whole of *Administer system*, so a role holding only some of
+  its parts reaches less than their names suggest; each part's words in Admin › Roles and rights say which.
+  Administration guide, section 14.3.
+- **A new cloud server makes no `bi.` record.** The dashboards' `bi.` name went with Superset in 0.7.6 (ADR-156), and Small's cloud templates no longer make its DNS record or ask for it. A server built earlier keeps its `bi.` record, which is a name nothing answers: it does no harm, and you may delete it from the zone.
+- **Lite's graph-store heap is not changed by the upgrade itself.** `ospreyflow update` and `ospreyflow start --build` never change a `deployment.env` value, so a deployment keeps the 8 GiB heap it was installed with. Run `ospreyflow apply` to size it to Docker's memory (4 GiB at 16 GB, 6 at 24; unchanged at 32 GB and more). A heap you set yourself in `OSPREY_ARCADEDB_HEAP` is kept, unless it is exactly the old default, `-Xms1G -Xmx8G -XX:+ExitOnOutOfMemoryError`, which cannot be told from it. `apply` restarts the services when it changes the heap.
+- **Small on Azure needs `cloud.operator_cidrs` in the answers.** The template's `operator_cidrs` variable is required and has no default: give the public IPv4 ranges you run the install from (such as `[203.0.113.7/32]`) before running `ospreyflow install --mode small --cloud azure` again, or it stops before OpenTofu runs. Run it from outside Azure, or from another region than the deployment's: Azure does not match a request from its own region against address rules. Administration guide, section 5.1.
+- **A link type proposed before datasets, still waiting, is closed at the upgrade.** A link type now belongs to a
+  dataset, and a data engineer of that dataset decides it in Load data's Model. Admin no longer lists, promotes, rejects
+  or retires a link type that names no dataset, so one still waiting could never be decided. At its first start, 0.7.7
+  turns down each waiting link type that names no dataset, with the reason "Closed at the upgrade to 0.7.7: a link type
+  now belongs to a dataset", recorded in the audit as made by the system. Links drawn with it stay in their case and read
+  as its name, as any declined type's do. The same happens at the next start after a 0.7.6 backup is restored. Link types
+  that name a dataset, and any already decided, are not touched. A link type live for the whole deployment stays live,
+  and can no longer be retired from Admin. Nothing to do.
+- **Rules screening lists: the HTTP routes to subscribe, refresh and schedule them are gone; one command does each job.**
+  The Rules lists keep their read (`GET /v1/screening-lists`). Subscribing, refreshing, scheduling and stopping a schedule are
+  done with `python -m scripts.refresh_screening_list "<list name>"` (with `--subscribe --source … --location … --as <person>`,
+  `--schedule daily|weekly --hour H --as <person>`, `--stop-schedule --as <person>`, and no option to refresh now;
+  `--list` prints the subscriptions). A schedule set with `--schedule` is still kept by the Conduit itself: its own
+  scheduler runs each stored Rules-list schedule at its slot as the person named by `--as`, and records a refused refresh
+  in words (that person can no longer sign in, no longer holds `load_screening_lists` or is no longer cleared for the
+  list), leaving the list as it was; nothing on the host needs to run it. The old
+  `GET …/screening-lists/{id}/imports` (a list's import history) is gone too: each refresh prints what happened in words and
+  records it in the audit as before. Scripts that called the old Admin or Studio routes (`/v1/admin/screening-lists…`,
+  `/v1/studio/screening-lists…`), the old Admin schedule routes (`/v1/admin/schedules…`), `POST /v1/submissions/{id}/reject`,
+  `POST …/resolution/link` and `…/resolution/split` must move to the kept routes or the command above.
+- **Seven routes nothing used are gone.** `POST /v1/investigations/{id}/views` (save a view), `PUT …/tab` (open or close a case's tab),
+  `GET …/conversations` (the list of a person's Ask conversations), `POST /v1/analytics/cross-filter` (`POST /v1/analytics/histogram`
+  answers one dimension of it), `POST …/rules/{rule_id}/change` and `POST …/rules/sentence/read` and `POST …/seed` (put items on the working set; `POST …/working-set/add-by-ids` does it by id). Nothing stored is deleted: saved views
+  are still listed and opened (`GET …/views`, `GET …/views/{view_id}`), conversations are still opened through `GET …/questions`,
+  a tab hidden before the upgrade stays hidden in the case list, and every rule and its versions are kept; a rule is changed in the
+  rule editor (draft, test, make live). Nothing to do, unless a script of your own called one of them.
+- **An outside tool that read OspreyFlow's figures (Power BI, for example) stops working.** A new reporting API is planned for a
+  later release.
+- **The `reporting:` block in `osprey.yaml` is no longer read.** It is not refused and not rewritten: every start says so until you
+  remove it. The report sync is stopped and removed, and the reporting tables and their login are dropped.
+- **Dashboard accounts are removed at the identity provider**, with every case access they held. With Keycloak the upgrade removes
+  each dashboard client. On Entra ID the app registration is your organisation's to remove: the first start names each one in the
+  Conduit's log, and a token that still holds `Dashboard.Read` is refused.
+- **After a restore from an older backup**, the same removals run again. Nothing to do.
+- **The right `manage_ontology` (*Manage ontology*) is retired.** It guarded nothing: the routes it guarded left in 0.7.7.
+  A custom role that named it keeps working and now holds nothing in its place; saving a role that names it is refused ("the
+  right Manage ontology is retired and guards nothing"). Nobody gains or loses access. **One thing to do:** if a person's account at
+  the identity provider still carries a single grant `right:manage_ontology`, remove that grant there: Admin › People refuses to save
+  that person's roles while it is present (the same as for the retired `manage_dashboards`); it gives them no access. A custom role
+  whose only right was `manage_ontology` now holds no rights, and saving it is refused (`no_rights`) until it names one.
+- **Alert rules: ask a third person to deploy the drafts open at the upgrade.** From 0.7.7, nobody who wrote any part of a
+  rule's draft deploys it (0.7.7 item 0.20). But for a draft already open at the upgrade, only the last person to save it is
+  known: earlier writers were never recorded. So such a draft's earlier writer could still deploy it. Ask a third person, who
+  wrote none of it, to deploy the drafts that were open then. Drafts saved after the upgrade need nothing. Administration guide,
+  section 14.2.
+- **Small and Enterprise: the front proxy tells a browser to use HTTPS alone** (ADR-163 step 4). Every name served
+  over HTTPS answers with `Strict-Transport-Security: max-age=31536000` (no `includeSubDomains`, no `preload`), in
+  place of Keycloak's own on the sign-in page. A browser that has visited refuses an untrusted or lapsed certificate
+  with no way past for a year: renew the certificate before it lapses. Never on Lite, never on plain HTTP.
+  Administration guide, section 14.2.
+- **Lite: the sign-in page no longer pins a browser to its name** (0.7.7 item 0.21). Since Lite answered over
+  HTTPS (0.7.7 item 0.13), its sign-in page passed on Keycloak's `Strict-Transport-Security`, so a browser that signed
+  in once kept it for the sign-in name for a year. Lite's front proxy now takes the header off the sign-in name's
+  answers (for Small and Enterprise, see the next item). **Only someone who signed in to a Lite on 0.7.7 and whose Lite was then
+  made again** (restored without its key, or installed afresh on the same computer) needs to act: the browser refuses
+  the sign-in page, with no way past, until its entry for the sign-in name is cleared. The sign-in name is
+  `id.ospreyflow.localhost`, or `id.` before your Lite's own name if it has one. Administration guide, section 14.2.
+  - **Chrome or Edge:** open `chrome://net-internals/#hsts`, and under "Delete domain security policies" enter
+    the sign-in name and choose Delete.
+  - **Firefox:** in History, right-click the site and choose "Forget About This Site"; or, with Firefox closed,
+    remove the name's line from the `SiteSecurityServiceState` file in your Firefox profile folder.
+  - **Safari:** clear the website data for it (Settings, Privacy, Manage Website Data).
+
+- **A record is brought into a case once: stop every 0.7.6 Conduit before the first 0.7.7 one starts** (0.7.7 W2-B).
+  *Bring into this case* now keeps a claim for each record and case. On its first start 0.7.7 makes the claims for the
+  copies already brought, from the audit log, once. A 0.7.6 Conduit still serving during a rolling update makes copies
+  without claims, which could then be brought again. On a very large audit log that read may pass its two minutes:
+  nothing is written, and the next start tries again. Administration guide, section 14.4.
+
+**Known issues.**
+
+- **A Bring stopped at the wrong moment keeps its record brought into that case for good** (0.7.7 W2-B). If the
+  Conduit stops between taking a Bring's claim and drawing its copy, or after drawing it and before registering it,
+  the record cannot be brought into that case again, and nobody sees a copy to withdraw. A person who tries is told
+  "This record has already been brought into this case." It is rare, and no one sees anything they should not.
+  A fix that finds whether the copy exists is planned for 0.7.8.
+- **A person who manages people could give the Ask safeguards right to a second account they control** (0.7.7;
+  `watch_ask`). The right cannot be given to oneself, by any road, and every gift and taking is audited by name. But
+  the check is on the account: someone who manages people can invite or link a second account and give it the right,
+  and the audit names that account, not the person behind it. Looked at again in 0.7.8. Administration guide, section 9.2.
+- **A take-off stopped part way says "Nothing was taken off" when some links were withdrawn** (0.7.7 W7 and item 0.28).
+  Taking an item off a sketch withdraws the links you drew to it, and a link a judgement or a dossier uses is locked. If a
+  judgement or a dossier starts to use one of those links at the same moment, the links before it are withdrawn, the item
+  stays on the sketch, and the sketch still says "Nothing was taken off". The audit records the take-off. Nothing is
+  deleted, and nobody sees anything they should not. Look at the sketch again to see which links are left. A fix is planned
+  for 0.7.8. User guide, section 5.14.
+- **A background job is not taken up again if its worker stops part way** (also in 0.7.6). This hits large metric and
+  pattern runs, the matching of likely duplicates after a load, replacing a large item, and expanding many items at once.
+  If the worker is killed while a job runs, no worker takes the job up again, even after a restart. Its record says
+  running for up to 24 hours, then is gone. Expanding many items at once is said as failed after about eleven minutes.
+  Do the action again: a new job runs as usual. The first item of 0.8.0. Administration guide, section 14.2.
+- **A run cut off by a crash goes on showing as running, and undoing any run of that dataset is refused** (also in
+  0.7.6). If the Conduit stops while a pipeline's run is loading, the run is never closed: the Runs page shows it as
+  running, and every undo in that dataset is refused with "A run of this dataset is running, or another undo of it is
+  under way." Restarting does not clear it, and no control in the service does. The first item of 0.8.0. Administration
+  guide, section 14.2.
+- **After the service has been down, a scheduled alert rule runs for its latest period only** (also in 0.7.6). The
+  periods missed are listed on the rule's page under *Schedule and runs* ("Missed: the deployment was not running
+  then; after downtime only the latest slot runs."), and nobody is told. A "first time" rule never raises what happened
+  in the missed periods. A count or amount rule ("within N days") catches only what falls within N days of the latest
+  period. After downtime, open *Schedule and runs* on each scheduled rule. Where periods were missed, the rule editor's
+  **Preview on the last 90 days** shows what the rule would have raised over the last 90 days, the missed periods
+  included, as a count with examples. It raises no alert, and it counts the whole 90 days, not only the missed periods.
+  The first item of 0.8.0. Administration guide, section 14.2.
+- **A scheduled alert rule that fails is not tried again for that period** (also in 0.7.6). The rule's page lists the
+  run as failed, and nobody is told. The next period reads only its own time. Make the same check as after downtime:
+  *Schedule and runs*, then the preview. The first item of 0.8.0. Administration guide, section 14.2.
+- **Giving the `osprey-admin` role is still a check on the role's name** (0.7.7). Only someone who holds the role can
+  give it, as in 0.7.6; it does not become a right of its own in this release. Looked at again in 0.7.8.
+- **Releases shows who made a release as a raw person id** (0.7.7). The *Made by* column of a dataset's Releases page names the person by their sign-in identifier (a long code) instead of their name. Nothing is hidden or wrong: it is only hard to read. Fixed in 0.8.0.
+
 ## v0.7.6 — 2026-12-22
 
 - **A one-marking install can load data.** With markings off, the install now renders the one label as its highest marking (it rendered the profile's top, SECRET, which the one-marking scheme does not list), and the Conduit takes the one label as the ceiling whatever an older install rendered. Every recipe load failed before this, so the demo's alerts and hotlists could not play.

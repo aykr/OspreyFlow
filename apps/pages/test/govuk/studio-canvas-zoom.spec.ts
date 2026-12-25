@@ -55,23 +55,35 @@ async function withPipeline(page: Page, run: () => Promise<void>): Promise<void>
   }
 }
 
+/** The steps every canvas shares (`canvas-camera.ts`'s STEPS): + and − move through them (0.7.6 UX01). */
+const STEPS = [25, 50, 75, 100, 125, 150, 200, 300, 400];
+const above = (from: number): number => STEPS.find((s) => s > from + 0.5) ?? 400;
+const below = (from: number): number => [...STEPS].reverse().find((s) => s < from - 0.5) ?? 25;
+
 async function zoomWalk(page: Page, svg: string): Promise<void> {
   const group = zoomGroup(page);
-  for (const name of ["Zoom out", "Zoom in", "Fit to view", "Full screen"]) await expect(group.getByRole("button", { name, exact: true })).toBeVisible();
-  const natural = await drawingWidth(page, svg);
-  await expect.poll(() => percent(page)).toBe(100);
+  // D-193's floor (3d59a6027, UX-12a): at the floor − says so in its name ("Zoom out (already at the smallest size)"), as SZ1 reads it.
+  await expect(group.getByRole("button", { name: /^Zoom out/ })).toBeVisible();
+  for (const name of ["Zoom in", "Fit to view", "Full screen"]) await expect(group.getByRole("button", { name, exact: true })).toBeVisible();
+  // sol2 015 (85e897da2): the pipeline canvas opens zoomed to fit its column, never above 100% and never below the zoom's least, so the
+  // opening percentage is the fit (read here), and + and − move from it through the shared steps.
+  const start = await percent(page);
+  expect(start, "opens at the fit, never above 100%").toBeLessThanOrEqual(100);
+  expect(start, "never below the zoom's least").toBeGreaterThanOrEqual(25);
+  const natural = (await drawingWidth(page, svg)) / (start / 100);
   await group.getByRole("button", { name: "Zoom in", exact: true }).click();
-  await expect.poll(() => percent(page)).toBe(125);
-  expect(await drawingWidth(page, svg)).toBe(Math.round(natural * 1.25));
-  await group.getByRole("button", { name: "Zoom out", exact: true }).click();
-  await group.getByRole("button", { name: "Zoom out", exact: true }).click();
-  // 0.7.6 UX01: − and + move through the steps every canvas shares (125, 100, 75), where they once multiplied by 1.25 (125, 100, 80).
-  await expect.poll(() => percent(page)).toBe(75);
+  const up = above(start);
+  await expect.poll(() => percent(page)).toBe(up);
+  expect(Math.abs((await drawingWidth(page, svg)) - natural * (up / 100))).toBeLessThan(2);
+  await group.getByRole("button", { name: /^Zoom out/ }).click();
+  await expect.poll(() => percent(page)).toBe(below(up));
   await group.getByRole("button", { name: "Fit to view", exact: true }).click();
   const scroll = page.locator(svg).locator("xpath=..");
   const room = await scroll.evaluate((el) => el.clientWidth);
-  expect(await drawingWidth(page, svg)).toBeLessThanOrEqual(room);
-  expect(await percent(page)).toBeLessThanOrEqual(100);
+  // Fit brings it back to the opening fit; D-193's floor is the larger of 50% and the whole drawing fitting, so a drawing more than twice the
+  // column wide is held at 50% and still scrolls sideways (here the fixture's is 2,504 px).
+  expect(await percent(page)).toBe(start);
+  expect(await drawingWidth(page, svg)).toBeLessThanOrEqual(Math.max(room, Math.round(natural * 0.5)));
 }
 
 test("SZ1: the dataset map has the shared zoom: each button named, the percentage and the drawing follow + and −, Fit brings it inside its box", async ({ page }) => {

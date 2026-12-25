@@ -26,7 +26,6 @@ ours:
   api: {dockerfile: services/api/Dockerfile, context: ., build_args: {CONDUIT_JAVA: omitted}}
   ner: {dockerfile: services/ner/Dockerfile, context: .}
   worker: {dockerfile: services/worker/Dockerfile, context: .}
-  report-sync: {dockerfile: services/report_sync/Dockerfile, context: .}
   # Built from its own folder alone, from the publisher's MIT files (the owner's ruling of 21
   # November 2026); the folder's own gate fails the build on the publisher's commercial parts.
   litellm: {dockerfile: deploy/litellm/Dockerfile, context: deploy/litellm}
@@ -38,8 +37,8 @@ ours:
 egress:
   # On every render: the bucket (S3) and IRSA's role (STS). `{region}` is the platform's.
   always: ["s3.{region}.amazonaws.com", "sts.{region}.amazonaws.com"]
-  # Entra ID's sign-in host, whose keys the Conduit reads to verify every token (P10 part 2), where
-  # the report sync gets its token (ADR-148 Amendment 10).
+  # Entra ID's sign-in host, whose keys the Conduit reads to verify every token (P10 part 2). (The
+  # report sync got its token there, ADR-148 Amendment 10, until it left in 0.7.7: item 8.3.)
   sign_in: ["login.microsoftonline.com"]
   # A model engine that names no `api_base` is reached at its provider's own host.
   engine_hosts:
@@ -53,7 +52,7 @@ egress:
   # ADR-148 Amendment 5 point 21: egress is each workload's own, one Calico policy a workload; DNS
   # is every pod's, and anything not named here is denied. Who reaches each kind of host: S3 and STS
   # (`always`) the bucket role's pods (IRSA), a model engine the gateway alone, a proxied map source
-  # the Conduit, Entra ID's sign-in host the Conduit (P10 part 2), a connector host and a declared S3
+  # the Conduit, Entra ID's sign-in host the Conduit (P10 part 2) and the page service (PL7e), a connector host and a declared S3
   # or Athena source (`connector_sources`) the Conduit alone: no other pod reads a connection
   # (ADR-140 Amendment 21; the worker's jobs read none); nothing reaches the mail server since P10
   # part 2 (Keycloak sent its sign-in mail).
@@ -65,13 +64,13 @@ egress:
   others: [backup, backup-claims, restore, restore-claims, search-rebuild, search-drift, seed]
   reach:
     identity: [litellm]
-    # The report sync's token (ADR-148 Amendment 10) too.
-    sign_in: [api, report-sync]
+    # The page service too (PL7e): it discovers Entra and redeems the sign-in's code there.
+    sign_in: [api, pages]
     # ClickHouse too: its BACKUP TO S3 runs as its own backup role (ADR-148 Amendment 7, P9), as do
     # P9's backup and restore pods.
     # The search index's rebuild and drift check (ADR-150) sign as the namespace's role, so reach STS.
     # The POC seed (ADR-148 Amendment 14) stages the HMP seed's files in the buckets, as that role.
-    always: [api, worker, report-sync, clickhouse, backup, backup-claims, restore, restore-claims,
+    always: [api, worker, clickhouse, backup, backup-claims, restore, restore-claims,
              search-rebuild, search-drift, seed]
     engines: [litellm]
     maps: [api]
@@ -82,7 +81,7 @@ egress:
   # The search index's rebuild and drift check reach the OpenSearch domain on these networks (3a).
   # The POC seed path's Job (ADR-148 Amendment 14) writes the case store.
   # The page service (ADR-152 Amendment 3; ADR-148 Amendment 23) keeps its sessions in the cache.
-  managed: [api, worker, report-sync, litellm, search-rebuild, search-drift, seed, pages]
+  managed: [api, worker, litellm, search-rebuild, search-drift, seed, pages]
   # Their ports: RDS's PostgreSQL and ElastiCache's (the Terraform's own); the OpenSearch domain's
   # 443 is added when the deployment searches with it.
   managed_ports: [5432, 6379]
@@ -99,7 +98,6 @@ egress:
     pages: [api]
     api: [arcadedb, clickhouse, litellm, ner, laurium]
     worker: [arcadedb, clickhouse, ner]
-    report-sync: [api]
     arcadedb: [arcadedb]
     clickhouse: [clickhouse, clickhouse-keeper]
     clickhouse-keeper: [clickhouse-keeper]
@@ -132,7 +130,6 @@ resources:
   pages: {cpu: 100m, memory: 256Mi, memory_limit: 512Mi}
   api: {cpu: 500m, memory: 2Gi, memory_limit: 4Gi}
   worker: {cpu: 500m, memory: 2Gi, memory_limit: 4Gi}
-  report-sync: {cpu: 100m, memory: 256Mi, memory_limit: 512Mi}
   ner: {cpu: 250m, memory: 1Gi, memory_limit: 2Gi}
   litellm: {cpu: 250m, memory: 512Mi, memory_limit: 1Gi}
   # Laurium 0.6.0, LangChain and spaCy's small English model in one process (ADR-135 Amendment 6).
@@ -148,12 +145,13 @@ resources:
 # so it exits on one.
 arcadedb_heap_fraction: 0.75
 
-# Our Secret (ADR-148 Amendment 5 point 22): read whole (`envFrom`) by the Conduit, the workers and
-# the report sync alone, which read the stores' passwords and the gateway's keys. A workload given
+# Our Secret (ADR-148 Amendment 5 point 22): read whole (`envFrom`) by the Conduit and the workers
+# alone (and the report sync, until it left in 0.7.7), which read the stores' passwords and the
+# gateway's keys. A workload given
 # only some keys names them under `named` (Superset was, until it left the product in 0.7.6,
 # ADR-156); the Glass and the recogniser read no secret and get the ConfigMap alone.
 secrets:
-  whole: [api, worker, report-sync]
+  whole: [api, worker]
   named: {}
 
 # The proof-of-concept shape (`cloud_platform.shape: poc`, ADR-148 Amendment 5): the folders that

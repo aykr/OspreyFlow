@@ -1,6 +1,7 @@
 // A person's own same-as decisions on the live graph's GOV.UK page, with scripts on (slice GG2h3; ADR-080; scenario GW160 to GW169):
 // *Link as the same* and *Mark as not the same* on two selected items, and *Confirm as the same* and *Mark as not the same* from a same-as
-// link's menu, each asking why before it sends one `POST …/resolution/link` or `…/split` through the page service's forwarder. Against
+// link's menu, each asking why before it sends one `POST …/matches/confirm` or `…/matches/not-the-same` (M1, 0.7.7; before them
+// `…/resolution/link` and `…/split`) through the page service's forwarder. Against
 // the real page service and forwarder, the fixture stream and the manual fixture (`manualResolutionConduit.ts`), whose every body is the
 // real route's. Synthetic throughout (rule 9): a supplier's contacts.
 import { expect, test } from "@playwright/test";
@@ -46,6 +47,21 @@ const SNAPSHOT = {
 /** What a fresh sync sends after a write: the two shown as one (a stand-in drawn in their place). */
 const AFTER = { ...SNAPSHOT, nodes: [SNAPSHOT.nodes[0], SNAPSHOT.nodes[2]], edges: [SNAPSHOT.edges[1]] };
 const REASON = "Same passport number (synthetic)";
+/** W1 (0.7.7): the same-as link's provenance, as the match panel fixture answers it in the real route's order. */
+const MATCH_WORLD = {
+  threshold: 0.95,
+  links: {
+    [SAME]: {
+      source: DANA,
+      target: DW,
+      provenance: {
+        link_id: SAME, where: "resolution_engine", where_words: "Found by the resolution engine, across the store", score: 0.97,
+        fields: [{ name: "name", agreed: "partly", weight: 3.2 }], library: "Splink 4.0.0", weights: "default", trained_version: null,
+        rules: "The ontology's rules", words: "",
+      },
+    },
+  },
+};
 
 const canvasOf = (page: Page): Locator => page.getByRole("application", { name: "The case's live graph" });
 const notice = (page: Page): Locator => page.locator("#live-graph-notice");
@@ -111,11 +127,12 @@ function run(body: Body, options: { level?: "viewer" | "editor"; rights?: string
         await expect(page.locator(READY)).toHaveCount(1);
         await body(page, server, sent);
       },
-      { snapshots: [SNAPSHOT], level: options.level ?? "editor", rights: options.rights ?? RESOLVER.rights, manual: { hidden: [SECRET], after: [AFTER] } },
+      { snapshots: [SNAPSHOT], level: options.level ?? "editor", rights: options.rights ?? RESOLVER.rights, manual: { hidden: [SECRET], after: [AFTER] }, matchPanel: MATCH_WORLD },
     );
   };
 }
-const writes = (sent: string[]): string[] => sent.filter((line) => line.includes("/resolution/"));
+// M1 (0.7.7): the kept routes, `…/matches/confirm` and `…/matches/not-the-same`, as `…/resolution/` before them.
+const writes = (sent: string[]): string[] => sent.filter((line) => line.includes("/resolution/") || line.includes("/matches/"));
 /** The fresh syncs the page asked for after its first (the first frame of a connection is one too). */
 const resyncs = (server: LiveServer): number => -1 + (server.streams[0]?.sent ?? []).filter((frame) => /"last_acknowledged_seq":null/.test(frame)).length;
 
@@ -132,7 +149,7 @@ test.describe("a person's own same-as decisions on the live graph", () => {
     await reason(page).fill(`  ${REASON} `);
     await page.keyboard.press("Enter");
     await expect(notice(page)).toHaveText("Marked Dana Whitlock and D. Whitlock as not the same. The graph is brought up to date from the case.");
-    expect(server.manualCalls.map((c) => [c.route, c.status])).toEqual([["split", 200]]);
+    expect(server.manualCalls.map((c) => [c.route, c.status])).toEqual([["not-the-same", 201]]);
     // The body equals the pair and the trimmed reason: the route takes a reason, so it is asserted whole.
     expect(server.manualCalls[0]?.body).toEqual({ node_a: DANA, node_b: DW, reason: REASON });
     expect(writes(sent)).toHaveLength(1);
@@ -159,18 +176,19 @@ test.describe("a person's own same-as decisions on the live graph", () => {
     expect(server.manualCalls).toEqual([]);
   }));
 
-  test("GW163: a same-as link's menu, Confirm as the same: one POST …/resolution/link of its two ends, with the reason", run(async (page, server, sent) => {
+  test("GW163: a same-as link's menu, Why we think so, then Confirm in the match panel: one POST …/matches/confirm of its two ends", run(async (page, server, sent) => {
     await linkMenu(page);
-    await page.getByRole("menuitem", { name: "Confirm as the same" }).focus();
+    // W1 (0.7.7; M1, the owner's answer to Q1): *Confirm* is one press in the match panel, for a second analyst; it no longer asks why.
+    await expect(page.locator("#live-graph-link-menu").getByRole("menuitem")).toHaveText(["Why we think so", "Mark as not the same"]);
+    await page.getByRole("menuitem", { name: "Why we think so" }).focus();
     await page.keyboard.press("Enter");
-    await expect(reason(page)).toBeFocused();
-    await reason(page).fill(REASON);
-    await page.getByRole("button", { name: "Confirm as the same" }).focus();
+    await expect(page.locator("#live-explain-heading")).toBeFocused();
+    await page.locator("#live-explain").getByRole("button", { name: "Confirm, the same person" }).focus();
     await page.keyboard.press("Enter");
-    await expect(notice(page)).toHaveText(/^Linked Dana Whitlock and D\. Whitlock as the same\./);
-    expect(server.manualCalls.map((c) => [c.route, c.body])).toEqual([["link", { node_a: DANA, node_b: DW, reason: REASON }]]);
-    // Not the inferred node's confirm, a different thing.
-    expect(sent.filter((line) => /\/confirm\b/.test(line))).toEqual([]);
+    await expect(page.locator("#live-explain")).toContainText("Sent to Submitted data as Added. Another analyst verifies it.");
+    expect(server.manualCalls.map((c) => [c.route, c.body, c.status])).toEqual([["confirm", { node_a: DANA, node_b: DW }, 201]]);
+    // Not the inferred node's confirm (`…/nodes/{id}/confirm`), a different thing.
+    expect(sent.filter((line) => /\/nodes\/[^/ ]+\/confirm\b/.test(line))).toEqual([]);
   }));
 
   test("GW164: Mark as not the same from the link's menu sends one split, and the case's fresh sync follows", run(async (page, server) => {
@@ -180,13 +198,13 @@ test.describe("a person's own same-as decisions on the live graph", () => {
     await reason(page).fill("Different dates of birth (synthetic)");
     await page.keyboard.press("Enter");
     await expect(notice(page)).toHaveText(/^Marked Dana Whitlock and D\. Whitlock as not the same\./);
-    expect(server.manualCalls.map((c) => [c.route, c.status])).toEqual([["split", 200]]);
+    expect(server.manualCalls.map((c) => [c.route, c.status])).toEqual([["not-the-same", 201]]);
     await expect.poll(() => resyncs(server)).toBe(1);
   }));
 
   test("GW165: Escape in the reason box sends nothing, and the focus is back on the canvas at the link", run(async (page, server) => {
     await linkMenu(page);
-    await page.getByRole("menuitem", { name: "Confirm as the same" }).focus();
+    await page.getByRole("menuitem", { name: "Mark as not the same" }).focus();
     await page.keyboard.press("Enter");
     await reason(page).fill(REASON);
     await page.keyboard.press("Escape");
@@ -209,8 +227,11 @@ test.describe("a person's own same-as decisions on the live graph", () => {
       await expect(page.getByRole("menuitem", { name: "Mark as not the same" })).toHaveCount(0);
       await expect(page.locator("#live-graph-selection").getByRole("button", { name: "Link as the same" })).toHaveCount(0);
       await page.keyboard.press("Escape");
-      // The same-as link's menu does not open for them: the backslash is the item's own menu.
-      await linkMenuRefused(page);
+      // W1 (0.7.7): the same-as link's menu offers them *Why we think so* alone, a read their right to investigate already gives
+      // them (the match's provenance, at the Viewer level); never *Mark as not the same*, and the panel draws no Confirm for them.
+      await linkMenu(page);
+      await expect(page.locator("#live-graph-link-menu").getByRole("menuitem")).toHaveText(["Why we think so"]);
+      await page.keyboard.press("Escape");
       const status = await handPost(page, "link", { node_a: DANA, node_b: DW, reason: REASON });
       expect(status).toBe(403);
       expect(server.manualCalls.map((c) => c.status)).toEqual([403]);
@@ -252,27 +273,14 @@ test.describe("a person's own same-as decisions on the live graph", () => {
     expect([...OFFERED_LINK_MENU_ACTIONS]).toEqual([
       "backslash-opens-the-menu-of-a-selected-same-as-link",
       "context-menu-key-and-shift-f10-open-a-selected-links-menu",
-      "confirm-asks-why-and-sends-the-reason",
       "mark-not-same-asks-why-and-sends-the-reason",
-      "reason-is-required-before-confirming",
       "escape-cancels-the-reason-box-and-sends-nothing",
+      "explain-this-link-shows-the-cluster",
     ]);
     for (const id of OFFERED_LINK_MENU_ACTIONS) expect(LINK_MENU_ACTIONS).toContain(id);
   });
 });
 
-/** With no entry offered, the backslash on a reached same-as link opens the item's own menu, never the link's. */
-async function linkMenuRefused(page: Page): Promise<void> {
-  await canvasOf(page).focus();
-  await walkTo(page, "Dana Whitlock");
-  for (let i = 0; i < 4; i += 1) {
-    await page.keyboard.press("l");
-    if (((await page.locator("#live-graph-announce").textContent()) ?? "").startsWith("Same as")) break;
-  }
-  await page.keyboard.press("\\");
-  await expect(page.locator("#live-graph-link-menu")).toBeHidden();
-  await page.keyboard.press("Escape");
-}
 
 /** A post made by hand through the page service's forwarder, with the page's own token, as a script in the page could send it. */
 async function handPost(page: Page, route: "link" | "split", body: Record<string, unknown>): Promise<number> {

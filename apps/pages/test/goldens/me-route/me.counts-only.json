@@ -5,6 +5,9 @@
         "clearance": "SECRET",
         "id": "engineer",
         "org_unit": "unit-1",
+        "org_units": [
+          "unit-1"
+        ],
         "receivable_handling_codes": [],
         "roles": [
           "data_engineer"
@@ -28,12 +31,12 @@
           "accept_types",
           "add_ingest_files",
           "add_site_plans",
+          "ask_model",
           "create_case",
           "decide_held_rows",
           "deploy_rules",
           "edit_pipelines",
           "edit_target_model",
-          "investigate",
           "load_screening_lists",
           "merge_datasets",
           "merge_submitted",
@@ -41,6 +44,7 @@
           "publish_pipelines",
           "read_alert_queue",
           "read_data_feeds",
+          "read_documents",
           "read_held_rows",
           "read_reports",
           "read_rule_audit",
@@ -49,8 +53,16 @@
           "run_analysis",
           "run_pipelines",
           "schedule_pipelines",
+          "search_records",
           "verify_pipelines",
-          "work_cases"
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_cases",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
         ]
       },
       "method": "GET",

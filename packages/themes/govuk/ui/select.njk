@@ -1,4 +1,4 @@
-{#- select: name, label, items [{ value, text, selected }]; id; hint; error; labelHidden (the label said to a screen reader alone,
+{#- select: name, label, items [{ value, text, selected }]; id; hint; error; labelSmall (the label bold, at a panel's small heading size: 0.7.7 W7); labelHidden (the label said to a screen reader alone,
     for a choice in a table's cell, whose row and column say it to the eye). For a long list only: fewer than about seven choices
     are radios (REQ-006; the kit's page check fails a shorter select), except a choice in a grid's cell (0.7.5 B2 FC13, Admin › Menu:
     the prototype's grid of each role's level in each place, which radios would make unreadable), and `filter`.
@@ -7,7 +7,7 @@
     which the kit's REQ-006 check lets through. Without it a select draws exactly what it drew before. attributes: more attributes on the select (a script's own hook, as the button's). describedBy (with filter; 082): the id of the words after the select that say what it is a number of ("steps"), read with its label. -#}
 {% from "govuk/components/select/macro.njk" import govukSelect %}
 {% macro select(p) -%}
-{{ govukSelect({ id: p.id or p.name, name: p.name, items: p.items, label: { text: p.label, classes: "govuk-visually-hidden" if p.labelHidden else ("govuk-label--s" if p.filter else none) },
+{{ govukSelect({ id: p.id or p.name, name: p.name, items: p.items, label: { text: p.label, classes: "govuk-visually-hidden" if p.labelHidden else ("govuk-label--s" if (p.filter or p.labelSmall) else none) },
   attributes: ({ "data-filter-select": "", "aria-describedby": p.describedBy } if p.describedBy else { "data-filter-select": "" }) if p.filter else p.attributes,
   hint: { text: p.hint } if p.hint else none, errorMessage: { text: p.error } if p.error else false }) }}
 {%- endmacro %}

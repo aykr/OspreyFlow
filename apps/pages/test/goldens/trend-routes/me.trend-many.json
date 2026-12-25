@@ -1,0 +1,81 @@
+{
+  "answers": [
+    {
+      "body": {
+        "place_order": [
+          "glass",
+          "ingest",
+          "rules",
+          "admin"
+        ],
+        "rights": [
+          "add_ingest_files",
+          "add_site_plans",
+          "ask_model",
+          "confirm_inferred",
+          "create_case",
+          "deploy_rules",
+          "edit_graph",
+          "export",
+          "export_override",
+          "extract_files",
+          "keep_watches",
+          "manage_strength_influencers",
+          "propose_types",
+          "read_alert_queue",
+          "read_data_feeds",
+          "read_documents",
+          "read_reports",
+          "read_rule_audit",
+          "record_assessment",
+          "remove_case",
+          "resolve_entities",
+          "run_analysis",
+          "search_records",
+          "submit_data",
+          "trace_ownership",
+          "triage_alerts",
+          "verify_submitted",
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_cases",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
+        ]
+      },
+      "method": "GET",
+      "path": "/v1/me/rights",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "created_at": "2026-11-01T09:00:00Z",
+          "created_by": "someone-synthetic",
+          "created_by_name": null,
+          "dataset_ids": [],
+          "datasets": [],
+          "domains": [],
+          "id": "case-estuary",
+          "level": "editor",
+          "name": "A synthetic case",
+          "tab_hidden": false
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations",
+      "query": {},
+      "status": 200
+    }
+  ],
+  "clearance": "OFFICIAL",
+  "level": "editor",
+  "reader": "trend-many",
+  "route": "trend-routes",
+  "world": "me",
+  "written_by": "python -m scripts.page_goldens --write trend-routes"
+}

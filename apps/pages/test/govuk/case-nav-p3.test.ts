@@ -17,6 +17,7 @@ import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { closeAll, openPage, recording } from "../kit/page.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
@@ -40,7 +41,7 @@ const withRights = (name: string, rights: string[]) => {
 
 describe("P3: one row of case navigation, a Case disclosure, one graph toolbar menu (R225)", () => {
   it("P3-1: one nav, This case: the five views, Reports and Dossiers as tabs, then Case; the page's own tab said, not linked", async () => {
-    const d = doc((await openPage("/cases/timeline?case=c-quay", { recording: withRights("timeline-days", ["investigate", "read_reports"]) })).html);
+    const d = doc((await openPage("/cases/timeline?case=c-quay", { recording: withRights("timeline-days", [...INVESTIGATE_PARTS, "read_reports"]) })).html);
     expect(d.querySelector("nav[aria-label='Views of this case']"), "the second nav is gone").toBeNull();
     expect(d.querySelectorAll("main nav[aria-label='This case']")).toHaveLength(1);
     expect(row(d)).toEqual([

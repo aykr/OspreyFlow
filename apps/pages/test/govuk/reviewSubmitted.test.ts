@@ -9,7 +9,8 @@
  *    value is its id with the content token in a hidden field, and *Reject*;
  *  - RV4: the asking page for *Reject*: what is rejected, the reason's box with its hint, the item kept, *Reject* and *Cancel*; an item
  *    not in the queue is said in words, with a 404;
- *  - RV5: the reject post: the queue read, then one `POST /v1/submissions/{item}/reject` with the reason alone, then a 303 to the queue,
+ *  - RV5: the reject post: the queue read, then one `POST /v1/investigations/{case}/submissions/{item}/reject?via=merge_queue` (P2 of
+ *    0.7.7) with the reason alone, then a 303 to the queue,
  *    which says the item is rejected once;
  *  - RV6: each refusal of a rejection in words with nothing done: no reason and one too long (the box kept), the adder's own, an item no
  *    longer there, the right, an ended session, no answer;
@@ -51,6 +52,8 @@ const OTHER_DATASET = "second-ds";
 const PATH = "/studio/review-submitted";
 const PAGE = `${PATH}?dataset=${DATASET}`;
 const QUEUE = "/v1/submissions/queue";
+/** P2 (0.7.7): the case's own reject, come in from the merge queue, under the item's case. */
+const SIM_REJECT = "/v1/investigations/" + CASE_ID + "/submissions/i-sim8812/reject";
 const MERGE = "/v1/submissions/merge";
 const RIGHTS = [...ALL_RIGHTS, "merge_submitted"];
 const at = (clock: string): string => `2026-12-07T${clock}:00Z`;
@@ -175,6 +178,9 @@ describe("Review submitted data (FC11 step 4; R94; scenario RV)", () => {
     const labels = (form: string): string[] => [...form.matchAll(/<th scope="row"[^>]*>\s*(?:<strong>)?([^<]+?)\s*(?:<\/strong>)?\s*<br>/g)].map((m) => unescapeHtml(m[1] as string).trim());
     expect(labels(wing)).toEqual(["USED_IN", "SIM card 8812", "SIM card 1930", "SIM card 4407", "Seized handset", "07700 900418 Used in SIM card 8812"]);
     expect(labels(quay)).toEqual(["Visit log 21 March"]);
+    // ET-S (INT's read, item 1): a new entity type's row says the class it sits under, as the case's Submitted data says it.
+    const typed = await make({}, { rows: [...ROWS(), row({ item_id: "i-drone", kind: "type_proposal", label: "Drone", type: "New type", new_type_class: "object" })] });
+    expect(textIn((await typed.get(PAGE)).text)).toContain("under Object");
     expect(html.indexOf("Wing review")).toBeLessThan(html.indexOf("Quay watch"));
     // The switch: another dataset's queue is the page opened on that dataset, and only its rows.
     const other = textIn((await w.get(`${PATH}?dataset=${OTHER_DATASET}`)).text);
@@ -234,10 +240,11 @@ describe("Review submitted data (FC11 step 4; R94; scenario RV)", () => {
     expect([done.status, done.headers["location"]]).toEqual([303, PAGE]);
     expect(writes(w)).toHaveLength(1);
     const [sent] = writes(w);
-    expect([sent?.method, sent?.path, JSON.parse(sent?.body ?? "{}")]).toEqual(["POST", "/v1/submissions/i-sim8812/reject", { reason: "Already loaded from the prison register." }]);
+    expect([sent?.method, sent?.path, JSON.parse(sent?.body ?? "{}")]).toEqual(["POST", SIM_REJECT, { reason: "Already loaded from the prison register." }]);
+    expect(sent?.query.get("via")).toBe("merge_queue");
     const index = (p: string): number => w.conduit.calls.findIndex((c) => c.path === p);
     expect(index(QUEUE)).toBeGreaterThanOrEqual(0);
-    expect(index(QUEUE)).toBeLessThan(index("/v1/submissions/i-sim8812/reject"));
+    expect(index(QUEUE)).toBeLessThan(index(SIM_REJECT));
     const after = await w.get(PAGE);
     expect(bannerOf(after.text)).toBe("SIM card 8812 is rejected. Priya Shah sees your reason in the case.");
     expect(placeOf(after.text)).not.toContain('value="i-sim8812"');
@@ -275,11 +282,11 @@ describe("Review submitted data (FC11 step 4; R94; scenario RV)", () => {
     expect(textOf(over.text)).toContain("Sign in again");
     expect(writes(ended)).toEqual([]);
     const lapsed = await make();
-    lapsed.conduit.planted.set("/v1/submissions/i-sim8812/reject", { status: 401, body: { detail: "Not authenticated" } });
+    lapsed.conduit.planted.set(SIM_REJECT, { status: 401, body: { detail: "Not authenticated" } });
     const gone = await rejectPost(lapsed, "i-sim8812", "Because");
     expect([gone.status, textIn(gone.text).includes("Sign in again")]).toEqual([401, true]);
     const silent = await make();
-    silent.conduit.planted.set("/v1/submissions/i-sim8812/reject", "dropped");
+    silent.conduit.planted.set(SIM_REJECT, "dropped");
     const none = await rejectPost(silent, "i-sim8812", "Because");
     expect(none.status).toBe(502);
     expect(textIn(none.text)).toContain("It may not have been rejected: read the queue again to see.");

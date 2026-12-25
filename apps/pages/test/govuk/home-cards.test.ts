@@ -26,7 +26,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
@@ -36,6 +36,7 @@ import { byRole, casesConduit } from "./casesConduit.js";
 
 import { ME, homeConduit } from "./homeConduit.js";
 import type { Figures, Stoppable } from "./homeConduit.js";
+import { withParts } from "@ospreyflow/glass-shared";
 
 const alert = (id: string, status: string, assignee: string | null) => ({
   alert: { id, status, assignee, typology: "structuring", created_at: "2026-11-30T09:00:00Z" },
@@ -107,14 +108,18 @@ function cardsOf(doc: Document): Card[] {
 const ALL = ["investigate", "edit_pipelines", "read_held_rows", "read_alert_queue", "triage_alerts", "administer_system"];
 
 describe("Home's lead (v9, adviser 045 item 3; FE6's purpose paragraph went with it)", () => {
-  it("HC0: under the heading, one paragraph says what the search finds (your cases and the help guides), its Search in bold, for every reader; no identity line follows", async () => {
+  it("HC0: under the heading, one paragraph says what the search finds (anything in your cases for a holder of search_records, else your cases by name; and the help guides), its Search in bold; no identity line follows", async () => {
     for (const rights of [ALL, ["read_alert_queue", "author_rules"], []]) {
       const doc = await homeFor(rights);
       const lead = doc.querySelector("main h1 + p");
-      expect(words(lead), rights.join()).toBe("Search finds your cases by their names, and the help guides by their words.");
-      // The search goes to the case list, which draws S.7's Help guides for the words (048 item 1): v9's placeholder and line say so.
+      // W15 (hand-off 024): for a holder of search_records (ALL holds the whole investigate, its parts with it) Home's search is the
+      // everything search (`POST /v1/search`), and v9's own lead and placeholder say what it finds. Hand-off 032 (answer 1): anyone else
+      // keeps the case list's search of names and the words that say so, as before.
+      // INT's read of W15 (low 1): the oracle is Home's own, `search_records` among the rights read as their parts, never the retired whole.
+      const everything = withParts(rights).includes("search_records");
+      expect(words(lead), rights.join()).toBe(everything ? "Search finds things by their words: a name, a number, a place or a help topic." : "Search finds your cases by their names, and the help guides by their words.");
       const box = doc.querySelector("main [role=search] input[name=q]:not([type=hidden])");
-      expect(box?.getAttribute("placeholder"), rights.join()).toBe("A case's name or a help topic");
+      expect(box?.getAttribute("placeholder"), rights.join()).toBe(everything ? "A name, number, registration, place, case or help topic" : "A case's name or a help topic");
       expect(words(doc.getElementById(box?.getAttribute("aria-describedby") ?? "")), rights.join()).toBe(
         "Across every case you can open, and the help guides. Only what you may open is ever found.",
       );
@@ -196,13 +201,19 @@ describe("Home's cards (ruling R18)", () => {
     expect(some?.lines.join(" ")).not.toMatch(/pipeline/);
   });
 
-  it("HC4: Rules and alerts draws the alerts waiting for you large (open, or claimed by you), with the team's queue under it", async () => {
+  it("HC4: Rules and alerts says only what is the person's (063): with none claimed the alerts open in their cases' queues, with some what they hold and what waits in the team's queue", async () => {
     const queue = [alert("a1", "open", null), alert("a2", "claimed", ME), alert("a3", "claimed", "someone-else"), alert("a4", "closing", "someone-else"), alert("a5", "closed", ME)];
     const card = cardsOf(await homeFor(["read_alert_queue", "triage_alerts"], { queue })).find((c) => c.name === "Rules and alerts");
-    expect(card?.figure).toBe("2");
-    expect(card?.lines).toEqual(["2 alerts waiting for you", "4 in your team's queue, 1 claimed by you"]);
+    expect(card?.figure).toBe("1");
+    expect(card?.lines).toEqual(["1 claimed by you", "1 open in your team's queue"]);
+    const unclaimed = [alert("b1", "open", null), alert("b2", "open", null), alert("b3", "claimed", "someone-else")];
+    const open = cardsOf(await homeFor(["read_alert_queue", "triage_alerts"], { queue: unclaimed })).find((c) => c.name === "Rules and alerts");
+    expect(open?.figure).toBe("2");
+    expect(open?.lines).toEqual(["2 alerts open in your cases' queues"]);
     const quiet = cardsOf(await homeFor(["read_alert_queue", "triage_alerts"])).find((c) => c.name === "Rules and alerts");
-    expect([quiet?.figure, ...(quiet?.lines ?? [])]).toEqual(["0", "0 alerts waiting for you", "0 in your team's queue, 0 claimed by you"]);
+    expect([quiet?.figure, ...(quiet?.lines ?? [])]).toEqual(["0", "0 alerts open in your cases' queues"]);
+    // "Waiting for you" is said of nothing here: no alert is the person's until they claim it.
+    expect(JSON.stringify([card, open, quiet])).not.toContain("waiting for you");
   });
 
   it("HC7: one figure style: every card with a number draws it as the figure, in the one figure class, and nothing else on a card is drawn large", async () => {

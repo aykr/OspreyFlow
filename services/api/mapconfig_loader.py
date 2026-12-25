@@ -50,7 +50,11 @@ _LOCAL_SOURCE_ROUTE_PREFIX = "/v1/map/local-source"
 
 def public_view(provider: MapProvider) -> PublicMapProvider:
     source = provider.source if provider.proxy == "none" else None
+    built: bool | None = None
     if source is not None and source.startswith("file://"):
+        # The adviser's 066: the same test as `get_map_local_source_route`'s 404, so a page knows a
+        # basemap not built without asking for it.
+        built = Path(source.removeprefix("file://")).is_file()
         source = f"{_LOCAL_SOURCE_ROUTE_PREFIX}/{provider.id}"
     return PublicMapProvider(
         id=provider.id,
@@ -62,4 +66,5 @@ def public_view(provider: MapProvider) -> PublicMapProvider:
         licence_note=provider.licence.note,
         client_scope=provider.licence.client_scope,
         source=source,
+        built=built,
     )

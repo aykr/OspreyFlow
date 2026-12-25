@@ -16,7 +16,8 @@ import { describe, expect, it } from "vitest";
 import { placeHref, studioHomeHref } from "../../server/views/studioWords.js";
 
 const PAGES = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const ROOTS = ["server", "modules", "tree-govuk", "views"].map((d) => join(PAGES, d));
+// ADR-163 step 1: the shell's frame files live in `areas/shell/server/`, so the area folders are read as `server/` is.
+const ROOTS = ["server", "areas", "modules", "tree-govuk", "views"].map((d) => join(PAGES, d));
 const HANDOFF = /\?investigation=|view=ingest|data-opens-model|opensModel|openInWorkspace|workspaceStudioHref|workspaceHref/;
 
 function* files(dir: string): Generator<string> {

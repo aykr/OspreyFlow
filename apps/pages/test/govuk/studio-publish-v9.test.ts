@@ -92,7 +92,7 @@ describe("Run now and schedules as v9 draws it (p62)", () => {
     const file = trackerFile();
     if (file === null) return; // the product alone has no tracker (see `kit/trackerFile.ts`)
     const rows = readFileSync(file, "utf8");
-    expect(rows).toMatch(/\{id: studio-publish, [^}]*path: "\/studio\/publish\?dataset=\{ds\}"[^}]*note: "Run now and schedules"/);
-    expect(rows).toMatch(/\{id: studio-publish-export, [^}]*path: "\/studio\/publish-export\?dataset=\{ds\}"[^}]*note: "Publish and export"/);
+    expect(rows).toMatch(/\{id: "p62", [^}]*path: "\/studio\/publish\?dataset=\{ds\}"[^}]*note: "Run now and schedules"/);
+    expect(rows).toMatch(/\{id: "p99", [^}]*path: "\/studio\/publish-export\?dataset=\{ds\}"[^}]*note: "Publish and export/);
   });
 });

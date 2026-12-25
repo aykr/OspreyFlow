@@ -25,7 +25,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { HISTORY_WORDS } from "../../server/views/caseHistoryWords.js";
 import { LIVE_WORDS } from "../../server/views/liveGraphWords.js";
 import { testClock } from "../support/clock.js";
@@ -503,7 +503,7 @@ describe("restoring a step of a case's history (scenario CS, GR1e2)", () => {
     expect(await ask(H(EDITED, "h-grow"))).toEqual({ status: 200, body: { seq: 4, op: "snapshot", nodes: [], edges: [], withheld: null } });
     const none = await world({ rights: [] });
     const refusedRight = await fetch(`${none.conduit.url}${H(EDITED, "h-seed")}`, { method: "POST", headers: { Authorization: `Bearer ${none.reader.token}` } });
-    expect({ status: refusedRight.status, body: await refusedRight.json() }).toEqual({ status: 403, body: rightRefusal("investigate") });
+    expect({ status: refusedRight.status, body: await refusedRight.json() }).toEqual({ status: 403, body: rightRefusal("work_graph") });
     // The page's words for each, never the Conduit's.
     for (const [who, fields, said] of [
       [viewer, restoring(VIEWED, "h-route"), HISTORY_WORDS.needsEditor],

@@ -190,10 +190,11 @@ describe("a place's Provenance on the case map (FC4; C-2135, C-2237b, C-0057)", 
   it("MPV5: the right the view's read refuses for is said, a 403, never Page not found", async () => {
     const rec = mapWorld();
     const map = await openPage(MAP, { recording: rec });
-    answerNow(rec, VIEW, () => ({ detail: { error: "right_required", right: "investigate" } }), 403);
+    // S1-P: the members read asks the graph's part, which its refusal names (rule 15), and the page names as Admin does.
+    answerNow(rec, VIEW, () => ({ detail: { error: "right_required", right: "work_graph" } }), 403);
     const { res } = await follow(map, addresses(map)[1] as string);
     expect(res.status).toBe(403);
-    expect(textOf(res.text)).toContain("investigate cases");
+    expect(textOf(res.text)).toContain("You need the right “Work graph” to see where an item comes from.");
     expect(textOf(res.text)).not.toContain("Page not found");
   });
 
@@ -229,7 +230,7 @@ describe("a place's Provenance on the case map (FC4; C-2135, C-2237b, C-0057)", 
     // The members' read refusing the right: said.
     const right = await openPage(`/cases/map/provenance?case=k-depots&graph=now&item=${SHAPED}`, { recording: graphMapWorldNoInvestigate() });
     expect(right.status).toBe(403);
-    expect(right.text).toContain("investigate cases");
+    expect(right.text).toContain("You need the right “Work graph” to see where an item comes from.");
     // The case's own read naming a right: the map gives its 404 (it refuses before it looks for a right), and so does the address (S1).
     const own = await mapsOwn404();
     const refusedCase: Answer = { request: "GET /v1/investigations/k-depots", status: 403, body: { detail: { error: "right_required", right: "investigate" } } };

@@ -8,6 +8,8 @@
 // shown with its id (rule 7, and the explain overlay's "belt and braces": a row for an item the reader's graph does not hold would say
 // that something is there).
 
+import { withParts } from "../admin/splitRights";
+
 /** The compute route's measures that rank (its `communities` is a label for each item, not a figure, and is not offered). */
 export type ComputeRankMetric = "degree" | "weighted_degree" | "betweenness" | "eigenvector" | "pagerank" | "clustering_coefficient" | "clique_metric";
 export type RankMetric = ComputeRankMetric | "connection_strength" | "shared_attribute_rarity" | "mentions";
@@ -17,8 +19,9 @@ export interface RankChoice {
   label: string;
   /** What the figure means, said under the choice. */
   says: string;
-  /** The right the route asks (`GET /v1/me/rights`): `run_analysis` for the compute route, `investigate` for the rest. */
-  needs: "run_analysis" | "investigate";
+  /** The right the route asks (`GET /v1/me/rights`): `run_analysis` for the compute route, the graph's part (`work_graph`; S1-P) for
+   * the rest (the strength and rarity routes; the page's own graph). */
+  needs: "run_analysis" | "work_graph";
   /** Where the figure comes from: the compute route, the strength route, the rarity route, or the page's own graph. */
   source: "compute" | "strength" | "rarity" | "graph";
 }
@@ -37,9 +40,9 @@ export const RANK_CHOICES: readonly RankChoice[] = [
     needs: "run_analysis",
     source: "compute",
   },
-  { metric: "connection_strength", label: "Connection strength", says: "Each link's strength with the influencers in the legend; an item takes its strongest link.", needs: "investigate", source: "strength" },
-  { metric: "shared_attribute_rarity", label: "Shared-attribute rarity", says: "How rare what two items share is, over what you may see; an item takes its rarest pairing.", needs: "investigate", source: "rarity" },
-  { metric: "mentions", label: "Mentions", says: "How many Mentioned in links an item has on the graph now.", needs: "investigate", source: "graph" },
+  { metric: "connection_strength", label: "Connection strength", says: "Each link's strength with the influencers in the legend; an item takes its strongest link.", needs: "work_graph", source: "strength" },
+  { metric: "shared_attribute_rarity", label: "Shared-attribute rarity", says: "How rare what two items share is, over what you may see; an item takes its rarest pairing.", needs: "work_graph", source: "rarity" },
+  { metric: "mentions", label: "Mentions", says: "How many Mentioned in links an item has on the graph now.", needs: "work_graph", source: "graph" },
 ];
 
 const COUNT = new Intl.NumberFormat("en-GB");
@@ -62,10 +65,12 @@ export const RANK_WORDS = {
   mentionsNote: "Expand an item along Mentioned in to count every mention of it.",
 } as const;
 
-/** The measures offered: the seven network measures with `run_analysis` and `investigate`, the other three with `investigate`. */
+/** The measures offered: the seven network measures with `run_analysis` and the graph's part (`work_graph`: the compute route asks
+ * both), the other three with the graph's part. A whole (`investigate`) is read as its parts (`withParts`), as the Conduit reads it. */
 export function offeredChoices(rights: readonly string[]): RankChoice[] {
-  if (!rights.includes("investigate")) return [];
-  return RANK_CHOICES.filter((choice) => rights.includes(choice.needs));
+  const held = withParts(rights);
+  if (!held.includes("work_graph")) return [];
+  return RANK_CHOICES.filter((choice) => held.includes(choice.needs));
 }
 
 export interface Ranked {

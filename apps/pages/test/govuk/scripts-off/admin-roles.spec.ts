@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { MANAGE_PEOPLE, rolesConduit } from "../adminRolesConduit.js";
-import { MemorySessionStore } from "../../../server/sessionStore.js";
+import { MemorySessionStore } from "../../../areas/shell/server/sessionStore.js";
 import { main } from "../../../server/start.js";
 import type { Running } from "../../../server/start.js";
 import { generateSecret } from "../../support/secret.js";
@@ -35,6 +35,8 @@ async function withRoles(run: (base: string) => Promise<void>): Promise<void> {
     people: [
       { id: "p-ash", name: "Ash Example", username: "ash.example", roles: ["role:role-desk"] },
       { id: "p-bo", name: "Bo Sample", username: "bo.sample", roles: ["role:role-desk"] },
+      // p78 (adviser 047): a holder of a built-in role, so Held by counts someone; no custom role, so no team changes.
+      { id: "p-cy", name: "Cy Test", username: "cy.test", roles: ["analyst"] },
     ],
   });
   const io = { log: () => undefined, error: () => undefined, exit: () => undefined };
@@ -175,6 +177,18 @@ test.describe("Admin › Roles with scripts switched off", () => {
       await expect(page.getByRole("button", { name: "Save cover" })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("alert").filter({ hasText: "Cover saved." })).toHaveCount(1);
+    });
+  });
+
+  test("P78-H3: Held by beside each built-in role with no script, after Rights, in a custom role's words (p78, adviser 047)", async ({ page }) => {
+    await withRoles(async (base) => {
+      await openRoles(page, base);
+      const built = page.locator("table").filter({ has: page.locator("caption", { hasText: "Built-in roles" }) });
+      await expect(built.locator("thead th")).toHaveText(["Role", "Rights", "Held by", "Copy"]);
+      await expect(built.locator("tbody tr").filter({ hasText: "Analyst" }).first().locator("td").nth(1)).toHaveText("1 person");
+      await expect(built.locator("tbody tr").filter({ hasText: "Reports Viewer" }).locator("td").nth(1)).toHaveText("0 people");
+      const custom = page.locator("table").filter({ has: page.locator("caption", { hasText: "Custom roles" }) });
+      await expect(custom.locator("tbody tr").filter({ hasText: "Northern desk" }).locator("td").nth(2)).toHaveText("2 people");
     });
   });
 });

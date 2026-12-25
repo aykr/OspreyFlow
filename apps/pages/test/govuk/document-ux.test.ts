@@ -83,7 +83,7 @@ describe("the document reader and adding a file, and the UX rows (batch 3, slice
   it("DX3: a refusal for want of a right says which right and to ask an administrator; a document not there stays not found", async () => {
     const reader = await openPage(READER, { recording: "document-no-right" });
     expect(reader.status).toBe(403);
-    expect(reader.text).toContain(RIGHT_NEEDED_WORDS.happened("investigate", DOCUMENT_WORDS.rightDoing));
+    expect(reader.text).toContain(RIGHT_NEEDED_WORDS.happened("read_documents", DOCUMENT_WORDS.rightDoing));
     expect(reader.text).toContain(RIGHT_NEEDED_WORDS.todo);
     expect(reader.text).not.toContain("Page not found");
     const form = await openPage(ADD, { recording: "document-add-no-right" });

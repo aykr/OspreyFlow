@@ -38,7 +38,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
@@ -49,6 +49,7 @@ import { boardView } from "../../server/views/boardsWords.js";
 import { LEVEL_REFUSAL, NOT_CREATOR, NOT_FOUND_BOARD, NOT_FOUND_CASE, boardsConduit, openedOf, rightRefusal } from "./boardsConduit.js";
 import type { Assertion, Board, BoardsConduit, BoardsConduitOptions, Call, Item, Link, Reader } from "./boardsConduit.js";
 import { withoutCaseBar } from "../support/caseBar.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 // ------------------------------------------------------------------------------------------------ the words
 
@@ -129,7 +130,7 @@ interface WorldOptions extends Partial<Omit<BoardsConduitOptions, "readers">> {
   as?: string;
 }
 
-const BOTH = ["investigate", "submit_data"];
+const BOTH = [...INVESTIGATE_PARTS, "submit_data"];
 
 async function world(options: WorldOptions = {}): Promise<World> {
   const token = bearer();
@@ -254,7 +255,7 @@ function labelled(form: Form | undefined): Record<string, string> {
 }
 
 /** A part of the page with the `hidden` attribute (FE3's drop form, which only a script shows): never a stop, as in a browser. */
-const HIDDEN_PART = /<(section|div|p)\b[^>]*\shidden\b[^>]*>[\s\S]*?<\/\1>/g;
+const HIDDEN_PART = /<(section|div|p|form)\b[^>]*\shidden\b[^>]*>[\s\S]*?<\/\1>/g;
 
 /** Every stop of the page, in its order: a link, a button, a field that is not hidden. */
 function stops(html: string): string[] {
@@ -396,7 +397,8 @@ function formProblems(html: string, csrf: string): string[] {
     if (form.method !== "post" && !search) found.push(`a form with the method ${form.method}`);
     if (!search && !form.action.startsWith(`${PATH}?case=`)) found.push(`a form to ${form.action}`);
     if (!search && form.hidden["_csrf"] !== csrf) found.push("a form without this session's anti-forgery token");
-    if (!/<button type="submit"[^>]*>[^<]+<\/button>/.test(form.inner)) found.push("a form with no submit button");
+    // 0.7.7 W7: a button may say whom it acts on to a screen reader alone (Take off this sketch, in each loaded item's row).
+    if (!/<button type="submit"[^>]*>[^<]+(?:<span class="visually-hidden"[^>]*>[^<]*<\/span>\s*)?<\/button>/.test(form.inner)) found.push("a form with no submit button");
     for (const [name, label] of Object.entries(labelled(form))) if (label === "") found.push(`the field ${name} has no label`);
     for (const fieldset of form.inner.matchAll(/<fieldset\b[^>]*>([\s\S]*?)<\/fieldset>/g)) if (!/<legend\b[^>]*>[^<]*\S[\s\S]*?<\/legend>/.test(fieldset[1] as string)) found.push("a group without its legend");
     for (const radio of form.inner.matchAll(/<input\b([^>]*type="radio"[^>]*)>/g)) {
@@ -465,7 +467,7 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     // Blake's shared board, to Alex; Alex's own board, to Alex without the right to draw: nothing, and no drawing page.
     const unknown = await getAs(w, NOWHERE);
     expect(nothingOfferedProblems((await getAs(w, boardOf("b-shift"))).text)).toEqual([]);
-    const unrighted = await world({ rights: ["investigate"] });
+    const unrighted = await world({ rights: [...INVESTIGATE_PARTS] });
     expect(nothingOfferedProblems((await getAs(unrighted, boardOf())).text)).toEqual([]);
     for (const path of [addOf("b-shift"), addTypeOf("Person", "b-shift"), linkOf("b-shift"), changeOf("i-crew", "b-shift"), withdrawOf("i-crew", "b-shift")]) {
       expect(notFoundProblems(await getAs(w, path), unknown), path).toEqual([]);
@@ -483,7 +485,8 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     expect(choose.status).toBe(200);
     expect(h1Of(choose.text)).toBe("Add an item to this sketch");
     expect(linksOf(choose.text).filter((l) => l.href.includes("&type=")).map((l) => [l.text, l.href])).toEqual(["Person", "Vessel", "Organisation"].map((t) => [t, addTypeOf(t)]));
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, CASE_LIST_READ, ...FRAME_READS]);
+    // ET-S (0.7.7): the person's rights, read once, decide whether another type may be typed (`propose_types`).
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, CASE_LIST_READ, "GET /v1/me/rights", ...FRAME_READS]);
     w.conduit.calls.splice(0);
     const page = await getAs(w, addTypeOf("Person"));
     expect(page.status).toBe(200);
@@ -513,8 +516,9 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     const unknown = await getAs(w, NOWHERE);
     w.conduit.calls.splice(0);
     expect(notFoundProblems(await getAs(w, addTypeOf("Spaceship")), unknown)).toEqual([]);
-    // RR1-F4: and the person's level, read once the board is, before the type is looked for.
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, CASE_LIST_READ]);
+    // RR1-F4: and the person's level, read once the board is, before the type is looked for; ET-S (0.7.7): then their rights, whether
+    // they may propose a type not on the list (`propose_types`), before it is the 404 page.
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, CASE_LIST_READ, "GET /v1/me/rights"]);
   });
 
   it("BD33: each drawing form offers the board's markings whatever ceiling its answer names: the ceiling is never read", async () => {
@@ -825,7 +829,7 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
       expect(writes(w.conduit.calls)).toHaveLength(1);
     }
     expect(w.conduit.audits).toEqual([]);
-    for (const options of [{ rights: ["investigate"] }, { viewerCases: [CASE] }] as WorldOptions[]) {
+    for (const options of [{ rights: [...INVESTIGATE_PARTS] }, { viewerCases: [CASE] }] as WorldOptions[]) {
       const o = await world(options);
       const res = await postAs(o, boardOf(), { _csrf: o.csrf, action: "withdraw", item: "i-tall" });
       expect(res.status, JSON.stringify(options)).toBe(403);
@@ -936,6 +940,12 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
       "input: find",
       "button: Search",
       "a: All the case's documents",
+      // 0.7.7 W7 (control 5): the panel's Show what is linked to it, its items as radios (a short choice) and its button.
+      "input: node=n-vessel",
+      "input: node=d-crew",
+      "input: node=d-tall",
+      "input: node=d-sensitive",
+      "button: Show what is linked to it",
       "a: Open Submitted data",
       "a: Change Tall man",
       "a: Picture Tall man",
@@ -943,6 +953,8 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
       "a: Change Lark",
       "a: Picture Lark",
       "a: Withdraw Lark",
+      // 0.7.7 W7 (seat 2 030): each loaded item's Take off this sketch, in its row (the panel's own waits, hidden, for a chosen item).
+      "button: Take off this sketch Morning Star",
       "button: Share with the case",
       "a: Delete this sketch",
       "a: Back to this case's sketches",
@@ -1180,7 +1192,7 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
       const ceilingList = { ...form, inner: form.inner.replace("</select>", '<option value="SECRET">Secret</option></select>') };
       expect(marks(ceilingList).map((r) => r.value)).not.toEqual(marks(form).map((r) => r.value));
       const notFound = await getAs(w, NOWHERE);
-      const cannot = await postAs(await world({ rights: ["investigate"] }), boardOf(), { _csrf: "", action: "withdraw", item: "i-tall" });
+      const cannot = await postAs(await world({ rights: [...INVESTIGATE_PARTS] }), boardOf(), { _csrf: "", action: "withdraw", item: "i-tall" });
       expect(notFoundProblems({ status: 403, text: notFound.text }, notFound)).not.toEqual([]);
       expect(notFoundProblems(cannot, notFound)).not.toEqual([]);
       await postAs(w, boardOf(), { _csrf: w.csrf, action: "withdraw", item: "i-tall" });

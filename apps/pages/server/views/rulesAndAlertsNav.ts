@@ -63,7 +63,8 @@ const leaf = (id: LeafId, text: string, path: string, tail = "", right: string |
 /** The Reports leaves, in the final prototype's order and words (FC12; relay 14:41, Q-F2): Reports (the case's report canvas list),
  * Figures, Trends, Published and Data feeds (Dashboards left in 0.7.5: ADR-156); each with the right it needs. */
 export const REPORTS_LEAVES: readonly Leaf[] = [
-  leaf("canvas", "Reports", "/reports/canvas", "", "investigate"),
+  // S1-P: the canvas's list asks the case reports' part (`GET …/canvas-reports`, `write_case_reports`).
+  leaf("canvas", "Reports", "/reports/canvas", "", "write_case_reports"),
   leaf("figures", "Figures", "/reports"),
   leaf("trends", "Trends", "/reports/trends", "", "run_analysis"),
   leaf("published", "Published", "/reports/published", "", "read_reports"),
@@ -121,7 +122,7 @@ export interface PlaceTree {
   /** With a case chosen, a plain way to another case (the owner's R109): the list of cases the place chooses from, keeping whether the
    * open or the closed alerts were shown. Absent with none chosen, when the page is itself that choice. */
   change?: { text: string; href: string };
-  groups: { heading: string; items: TreeItem[] }[];
+  groups: { heading: string; items: TreeItem[]; /** With no case chosen: what the group's links do (`CHOOSE_A_CASE_FIRST`). */ note?: string }[];
 }
 
 /** R109: the words of the way to another case, said only with a case chosen ("Choose a case" is said only with none). */
@@ -136,9 +137,32 @@ export type ReportsRights = "every-served" | { rights: ReadonlySet<string> | und
 /** The leaf's address in `caseId`. */
 export const leafHref = (l: Leaf, caseId: string): string => `${l.path}?case=${encodeURIComponent(caseId)}${l.tail}`;
 
-/** With no case chosen (the all-cases queue, where the navigation lands: gap row 12): the queue's own leaves, which need no case; every
- * other leaf's page needs one, so it is words until a case is chosen. */
-const caselessHref = (l: Leaf): string | null => (l.id === "alerts-open" ? "/alert-queue" : l.id === "alerts-closed" ? "/alert-queue?status=closed" : null);
+/**
+ * With no case chosen (the all-cases queue, where the navigation lands: gap row 12): the queue's own leaves need no case, and go where they
+ * say. Every other leaf's page needs one: 0.7.7 (the owner's yes of 22 December 2026, T.1 p65; hand-offs seat5 007 and 009) draws the leaves
+ * of `CASE_CHOOSING_GROUPS` as links to the queue's own choosing step (`/alert-queue?then=<leaf>`: the cases the person may open, each leading
+ * to that leaf's page for the case), under a line that says so. This replaces "hold review S2", which left such a leaf out, for those groups
+ * only; a group left out of the set is still left out with no case chosen. Adding a group is one word in the set.
+ */
+export const CASE_CHOOSING_GROUPS: ReadonlySet<string> = new Set(["Reports", "Alert rules"]);
+/** The line under a group's heading with no case chosen, said to someone who cannot see where its links lead. */
+export const CHOOSE_A_CASE_FIRST = "Choose a case first";
+const GROUP_OF = new Map<string, string>();
+export const CHOOSING_STEP = "/alert-queue?then=";
+const caselessHref = (l: Leaf): string | null =>
+  l.id === "alerts-open" ? "/alert-queue" : l.id === "alerts-closed" ? "/alert-queue?status=closed" : CASE_CHOOSING_GROUPS.has(groupOf(l)) ? `${CHOOSING_STEP}${l.id}` : null;
+/** The group a leaf is drawn in. */
+function groupOf(l: Leaf): string {
+  const known = GROUP_OF.get(l.id);
+  if (known !== undefined) return known;
+  for (const g of TREE) for (const m of g.leaves) GROUP_OF.set(m.id, g.heading);
+  return GROUP_OF.get(l.id) ?? "";
+}
+/** The leaf a choosing step (`?then=<id>`) leads to, or `undefined` for anything that is not a leaf of a case-choosing group. */
+export function leafToChoose(id: string): Leaf | undefined {
+  for (const g of TREE) if (CASE_CHOOSING_GROUPS.has(g.heading)) for (const l of g.leaves) if (l.id === id) return l;
+  return undefined;
+}
 
 /**
  * The tree for a person on `current` (`null`: a page of the place that is no leaf of its own, such as an alert or a rule) in `caseId`:
@@ -147,7 +171,8 @@ const caselessHref = (l: Leaf): string | null => (l.id === "alerts-open" ? "/ale
 export function placeTree(served: ReadonlySet<string>, caseId: string | null, current: LeafId | null, reports: ReportsRights = "every-served"): PlaceTree {
   const drawn = (l: Leaf, inReports: boolean): boolean => {
     if (l.id === current) return true;
-    // With no case chosen, a leaf whose page needs a case is left out, not drawn as words that look like a destination (hold review S2).
+    // With no case chosen, a leaf whose page needs a case is left out unless its group chooses one first (hold review S2, replaced for
+    // the groups of `CASE_CHOOSING_GROUPS` by the owner, 22 December 2026).
     if (caseId === null && caselessHref(l) === null) return false;
     // On a page that read the rights (the Reports pages), Alert rules' and Alerts' leaves too only where the reader can open the page,
     // by the navigation's own table (the frame answers review, should-fix 2); the frame does the same for a page that reads none.
@@ -169,6 +194,7 @@ export function placeTree(served: ReadonlySet<string>, caseId: string | null, cu
         ...(l.right !== null ? { right: l.right } : {}),
         ...(l.level !== undefined ? { level: l.level } : {}),
       })),
+    ...(caseId === null && CASE_CHOOSING_GROUPS.has(group.heading) ? { note: CHOOSE_A_CASE_FIRST } : {}),
   })).filter((group) => group.items.length > 0);
   // The caption over the heading is the queue's alone, as the final prototype draws it (step 1; the G4-RA review's S-a).
   const queue = current === "alerts-open" || current === "alerts-closed";

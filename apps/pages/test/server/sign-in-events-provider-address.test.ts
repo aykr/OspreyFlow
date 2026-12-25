@@ -25,12 +25,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { Secret } from "../../server/config.js";
-import { IdentityProviderRefused, IdentityProviderUnavailable } from "../../server/identity.js";
-import type { CodeFlowProvider } from "../../server/identity.js";
-import { LOGIN_COOKIE_NAME } from "../../server/loginState.js";
-import { createOidcFlow } from "../../server/oidc.js";
-import type { SessionEventReporter } from "../../server/sessionEvents.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { IdentityProviderRefused, IdentityProviderUnavailable } from "../../areas/shell/server/identity.js";
+import type { CodeFlowProvider } from "../../areas/shell/server/identity.js";
+import { LOGIN_COOKIE_NAME } from "../../areas/shell/server/loginState.js";
+import { createOidcFlow } from "../../areas/shell/server/oidc.js";
+import type { SessionEventReporter } from "../../areas/shell/server/sessionEvents.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { captureOutput } from "../support/capture.js";
 import type { Captured } from "../support/capture.js";
 import { unusedFlowParts } from "../support/flowStubs.js";

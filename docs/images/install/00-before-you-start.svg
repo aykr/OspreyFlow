@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: before you start</title>
+<desc id="d">Before you start: what will happen (five short screens of answers, then an install of seven steps that runs on its own, then the address and who to sign in as), and that Ctrl+Q stops it at any time. The screen, line by line:
+OspreyFlow install
+
+  [ Your answers ]   &gt;   Install   &gt;   Ready
+  ░░░░░░░░░░░░░░░░░░░░░░░░░░  Five short steps, then you can leave it
+  ────────────────────────────────────────────────────────────
+
+  What will happen
+
+    1  Your answers    five short screens
+                       Nothing is changed until the end of step 5.
+    2  Install         seven steps, on its own
+                       You can walk away. Nothing else is asked.
+    3  Ready           the address, and who to sign in as
+
+  You can stop at any time with Ctrl+Q.
+
+  ────────────────────────────────────────────────────────────
+  Enter  start</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  [ Your answers ]   &gt;   Install   &gt;   Ready</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  ░░░░░░░░░░░░░░░░░░░░░░░░░░  Five short steps, then you can leave it</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  What will happen</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">    1  Your answers    five short screens</text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">                       Nothing is changed until the end of step 5.</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">    2  Install         seven steps, on its own</text>
+<text x="18" y="229" xml:space="preserve" style="white-space:pre">                       You can walk away. Nothing else is asked.</text>
+<text x="18" y="247" xml:space="preserve" style="white-space:pre">    3  Ready           the address, and who to sign in as</text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">  You can stop at any time with Ctrl+Q.</text>
+<text x="18" y="319" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="337" xml:space="preserve" style="white-space:pre">  Enter  start</text>
+</g>
+</svg>

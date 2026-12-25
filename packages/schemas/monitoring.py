@@ -32,6 +32,18 @@ from schemas.sentences import RuleCadence
 #: ADR-146 decision 3 (L2.11): `draft`, saved and not yet asked to go live; at most one per rule.
 RuleChangeStatus = Literal["draft", "pending", "approved", "rejected", "applied"]
 
+#: 0.7.7 item 0.20 (ADR-146 Amendment 12): why *Make live* would refuse this reader's Deploy of a
+#: draft, as the route's own refusal code: they wrote part of it (R113), it is untested, the rule's
+#: owner cannot read its pattern (item 0.19), it would share a private rule (S1), or it cannot be
+#: made live as it stands (changed since, retired, or no draft).
+DeployRefusal = Literal[
+    "rule_writer_cannot_deploy",
+    "rule_untested",
+    "rule_owner_cannot_read_pattern",
+    "private_rule_cannot_be_shared",
+    "rule_change_refused",
+]
+
 
 class RuleVersion(BaseModel):
     """One change to one rule, kept whole (decision 7: "rules keep their versions, and each change
@@ -61,6 +73,12 @@ class RuleVersion(BaseModel):
     #: Resolved when the read is served, never stored (ADR-106).
     proposed_by_name: str | None = None
     decided_by_name: str | None = None
+    #: 0.7.7 item 0.20 (ADR-146 Amendment 12): on the draft's own read alone (`GET
+    #: …/rules/{id}/draft`), whether the reader's Deploy would be accepted, as *Make live* decides
+    #: it but read without its locks (the route still decides), and why not where not. A yes or no
+    #: and a code, never who wrote the draft. `None` on every other read.
+    may_deploy: bool | None = None
+    deploy_refusal: DeployRefusal | None = None
 
 
 class RuleChangeRejection(BaseModel):

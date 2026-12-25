@@ -6,6 +6,7 @@
 // A place is offered to whoever holds one of its rights and every right it `needs`. Hiding is never
 // the control: each hidden place's routes refuse the person anyway (Rules and Monitoring's by its
 // own gate, `services/api/rules_place.py`).
+import { withParts } from "../admin/splitRights";
 import table from "./places.json" with { type: "json" };
 
 export type PlaceId = "glass" | "ingest" | "rules" | "admin";
@@ -33,8 +34,10 @@ export const PLACE_NAME: Record<PlaceId, string> = Object.fromEntries(PLACES.map
 
 /** The places a person's rights open, in the switcher's order. While the rights are not yet known,
  * or could not be read (`null`), none: a place is offered only on a right the Conduit has named. */
-export function placesFor(rights: ReadonlySet<string> | null): PlaceId[] {
-  if (rights === null) return [];
+export function placesFor(given: ReadonlySet<string> | null): PlaceId[] {
+  if (given === null) return [];
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it (`places.json` names the parts).
+  const rights = new Set(withParts(given));
   return PLACES.filter(
     (place) => place.rights.some((right) => rights.has(right)) && (place.needs ?? []).every((right) => rights.has(right)),
   ).map((place) => place.id);

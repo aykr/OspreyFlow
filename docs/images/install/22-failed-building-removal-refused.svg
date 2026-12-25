@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: failed building removal refused</title>
+<desc id="d">After a removal is refused because the folder holds a file the installer did not make: the screen names the file and says nothing was removed, with the folder beside it. The screen, line by line:
+OspreyFlow install
+
+  Your answers   &gt;   [ Install ]   &gt;   Ready
+  █████░░░░░░░░░░░░░░░░░░░░░  Stopped at step 2 of 7
+  ────────────────────────────────────────────────────────────
+  done     1  Check this computer            4 s
+  STOPPED  2  Build the service              after 1 of 4 parts
+  to come  3  Start the service
+  to come  4  Download the AI models
+  to come  5  Load Prison Intelligence
+  to come  6  Build the map of Berkshire
+  to come  7  Final checks
+  ────────────────────────────────────────────────────────────
+  Nothing is running yet.
+
+  What happened   a part of the service could not be built
+  Not removed     This folder has a file the installer did not make (mine.txt),
+                  so nothing was removed.
+  Folder: ~/.ospreyflow/deployments/lite
+
+  &gt; Try step 2 again
+    Stop here
+  Later: ospreyflow doctor --name lite
+  The full log is in ~/.ospreyflow/deployments/lite-install.log</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  Your answers   &gt;   [ Install ]   &gt;   Ready</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  █████░░░░░░░░░░░░░░░░░░░░░  Stopped at step 2 of 7</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="121" xml:space="preserve" style="white-space:pre">  done     1  Check this computer            4 s</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  STOPPED  2  Build the service              after 1 of 4 parts</text>
+<text x="18" y="157" xml:space="preserve" style="white-space:pre">  to come  3  Start the service</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">  to come  4  Download the AI models</text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">  to come  5  Load Prison Intelligence</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">  to come  6  Build the map of Berkshire</text>
+<text x="18" y="229" xml:space="preserve" style="white-space:pre">  to come  7  Final checks</text>
+<text x="18" y="247" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="265" xml:space="preserve" style="white-space:pre">  Nothing is running yet.</text>
+<text x="18" y="301" xml:space="preserve" style="white-space:pre">  What happened   a part of the service could not be built</text>
+<text x="18" y="319" xml:space="preserve" style="white-space:pre">  Not removed     This folder has a file the installer did not make (mine.txt),</text>
+<text x="18" y="337" xml:space="preserve" style="white-space:pre">                  so nothing was removed.</text>
+<text x="18" y="355" xml:space="preserve" style="white-space:pre">  Folder: ~/.ospreyflow/deployments/lite</text>
+<text x="18" y="391" xml:space="preserve" style="white-space:pre">  &gt; Try step 2 again</text>
+<text x="18" y="409" xml:space="preserve" style="white-space:pre">    Stop here</text>
+<text x="18" y="427" xml:space="preserve" style="white-space:pre">  Later: ospreyflow doctor --name lite</text>
+<text x="18" y="445" xml:space="preserve" style="white-space:pre">  The full log is in ~/.ospreyflow/deployments/lite-install.log</text>
+</g>
+</svg>

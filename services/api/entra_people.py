@@ -26,9 +26,10 @@ claims carry them, through the deployment's claim mapping), remove a person (the
 with no roles, at their next sign-in: disable them here instead, or in Entra), or join an
 organisation account.
 
-**Dashboard identities** (ADR-148 Amendment 10) are registered here by their Entra app
-registration's application id and a slug-shaped name, one a tenant, with what they read with; Entra
-holds each one's secret. The deployment's own applications (the Glass's, the API's) are refused.
+**Dashboard identities** (ADR-148 Amendment 10) were registered here until 0.7.7 item 8.3 removed
+dashboard accounts: their table, `entra_dashboards`, is dropped where it is held (`BOOTSTRAP_SQL`),
+so an upgraded or restored deployment keeps none. The app registrations are the organisation's to
+remove.
 
 **Every query names the tenant.** A row of another tenant's same object id grants nothing
 (`test_entra_people_live.py`, rule 3).
@@ -37,6 +38,7 @@ holds each one's secret. The deployment's own applications (the Glass's, the API
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -51,7 +53,6 @@ from principal_auth import (
     ACCESS_TOKEN_NAMESPACE,
     ClaimMapping,
     SeenPerson,
-    StoredDashboard,
     StoredOwner,
     StoredPerson,
     access_token_person_id,
@@ -60,13 +61,11 @@ from principal_auth import (
 )
 from schemas.admin import (
     AccessInput,
-    DashboardIdentity,
     InviteInput,
     OrganisationArrival,
     PersonAccessInput,
     PersonAccount,
     PersonValueSource,
-    RegisteredDashboard,
     SignInDelivery,
 )
 from schemas.domain import Principal
@@ -76,7 +75,6 @@ from .audit import AuditWriter
 from .custom_roles import PEOPLE_LOCK, organisation_managers, people_managers, rights_on
 from .identity_admin import (
     CredentialCheck,
-    DashboardExistsError,
     FindsPeople,
     IdentityAdminRefused,
     PersonActionRefused,
@@ -84,7 +82,6 @@ from .identity_admin import (
     UnknownRoleError,
     allowed_role,
     codes_kept,
-    dashboard_slug,
 )
 
 #: The role the first administrators are given (`schemas.rights.ROLE_RIGHTS`).
@@ -102,6 +99,7 @@ ACCESS_REFRESH = timedelta(hours=1)
 _NEVER = datetime(1970, 1, 1, tzinfo=UTC)
 #: Two Conduits starting together create the table once (`pg_advisory_xact_lock`).
 BOOTSTRAP_LOCK = 0x0E7A_9E09
+_log = logging.getLogger(__name__)
 
 
 def access_current(person: PersonAccount, now: datetime | None = None) -> bool:
@@ -137,17 +135,8 @@ CREATE TABLE IF NOT EXISTS entra_people (
     added_by text,
     PRIMARY KEY (tenant_id, oid)
 );
-CREATE TABLE IF NOT EXISTS entra_dashboards (
-    tenant_id text NOT NULL,
-    application_id text NOT NULL,
-    name text NOT NULL,
-    clearance text NOT NULL,
-    org_unit text NOT NULL,
-    receivable_handling_codes text[] NOT NULL DEFAULT '{}',
-    registered_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (tenant_id, application_id),
-    UNIQUE (tenant_id, name)
-);
+-- 0.7.7 item 8.3: dashboard accounts are removed; an upgraded or restored deployment keeps none.
+DROP TABLE IF EXISTS entra_dashboards;
 CREATE TABLE IF NOT EXISTS entra_sign_in (
     tenant_id text PRIMARY KEY,
     admit_guests boolean NOT NULL DEFAULT false,
@@ -155,10 +144,6 @@ CREATE TABLE IF NOT EXISTS entra_sign_in (
     changed_at timestamptz
 );
 """
-
-#: A dashboard identity's handling codes, as Keycloak's registration gives them
-#: (`identity_admin.IdentityAdmin.create_dashboard`).
-DASHBOARD_CODES = ("P",)
 
 #: Said for every Admin › People action Entra holds.
 ENTRA_HOLDS_ACCOUNTS = (
@@ -516,15 +501,6 @@ def _stored(row: Mapping[str, Any]) -> StoredPerson:
     )  # fmt: skip
 
 
-def _dashboard(row: Mapping[str, Any]) -> StoredDashboard:
-    return StoredDashboard(
-        application_id=str(row["application_id"]),
-        clearance=str(row["clearance"]),
-        org_unit=str(row["org_unit"]),
-        receivable_handling_codes=tuple(row["receivable_handling_codes"]),
-        name=str(row["name"]),
-    )
-
 
 def check_administrator_access(
     by_administrator: frozenset[str],
@@ -577,6 +553,23 @@ def check_administrator_access(
         raise AccessBeyondTheSetter("handling_code_you_do_not_hold", {"codes": beyond})
 
 
+#: 0.7.7 item 8.3: what the log says of each dashboard registration dropped with its table.
+REMOVED_REGISTRATION_WORDS = (
+    "dashboard accounts were removed in 0.7.7: the dashboard registration %s (application %s) is "
+    "no longer read; its Entra ID app registration is your organisation's to remove"
+)
+
+
+async def _name_the_removed_dashboard_registrations(conn: asyncpg.Connection) -> None:
+    """Before `entra_dashboards` is dropped (0.7.7 item 8.3), each registration it holds is named
+    in the log, once, so the organisation knows which app registrations to remove: this service
+    never made them and cannot remove them. Nothing when the table is already gone."""
+    if await conn.fetchval("SELECT to_regclass('entra_dashboards')") is None:
+        return
+    for row in await conn.fetch("SELECT name, application_id FROM entra_dashboards ORDER BY name"):
+        _log.warning(REMOVED_REGISTRATION_WORDS, row["name"], row["application_id"])
+
+
 @dataclass
 class EntraPeopleStore:
     """The `entra_people` table, every statement bound to one tenant."""
@@ -605,6 +598,7 @@ class EntraPeopleStore:
         pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=4)
         async with pool.acquire() as conn, conn.transaction():
             await conn.execute("SELECT pg_advisory_xact_lock($1)", BOOTSTRAP_LOCK)
+            await _name_the_removed_dashboard_registrations(conn)
             await conn.execute(BOOTSTRAP_SQL)
             await conn.execute(
                 "ALTER TABLE entra_people ADD COLUMN IF NOT EXISTS access_read_at timestamptz"
@@ -646,60 +640,6 @@ class EntraPeopleStore:
     async def ping(self) -> None:
         async with self.pool.acquire() as conn:
             await conn.execute("SELECT 1")
-
-    # --- dashboard identities (ADR-148 Amendment 10; `principal_auth.DashboardSource`) ---------
-
-    async def dashboard(self, tenant_id: str, application_id: str) -> StoredDashboard | None:
-        """A registered dashboard identity of this store's tenant; None for any other tenant."""
-        if tenant_id != self.tenant_id:
-            return None
-        async with self.pool.acquire() as conn:
-            row = await conn.fetchrow(
-                "SELECT application_id, name, clearance, org_unit, receivable_handling_codes "
-                "FROM entra_dashboards WHERE tenant_id = $1 AND application_id = $2",
-                self.tenant_id, application_id,
-            )  # fmt: skip
-        return _dashboard(row) if row is not None else None
-
-    async def dashboards(self) -> list[StoredDashboard]:
-        async with self.pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT application_id, name, clearance, org_unit, receivable_handling_codes "
-                "FROM entra_dashboards WHERE tenant_id = $1 ORDER BY registered_at, application_id",
-                self.tenant_id,
-            )
-        return [_dashboard(row) for row in rows]
-
-    async def register_dashboard(
-        self, application_id: str, name: str, *, clearance: str, org_unit: str
-    ) -> StoredDashboard:
-        if not is_object_id(application_id):
-            raise ValueError("a dashboard identity is named by its application id")
-        if not name or dashboard_slug(name) != name:
-            raise ValueError(f"a dashboard's name is a slug, as Keycloak's: {name!r} is not one")
-        try:
-            async with self.pool.acquire() as conn:
-                row = await conn.fetchrow(
-                    "INSERT INTO entra_dashboards (tenant_id, application_id, name, clearance, "
-                    "org_unit, receivable_handling_codes) VALUES ($1, $2, $3, $4, $5, $6) "
-                    "ON CONFLICT (tenant_id, application_id) DO NOTHING RETURNING "
-                    "application_id, name, clearance, org_unit, receivable_handling_codes",
-                    self.tenant_id, application_id, name, clearance, org_unit,
-                    list(DASHBOARD_CODES),
-                )  # fmt: skip
-        except asyncpg.UniqueViolationError as clash:  # UNIQUE (tenant_id, name)
-            raise DashboardExistsError(name) from clash
-        if row is None:
-            raise DashboardExistsError(application_id)
-        return _dashboard(row)
-
-    async def remove_dashboard(self, application_id: str) -> bool:
-        async with self.pool.acquire() as conn:
-            done = await conn.execute(
-                "DELETE FROM entra_dashboards WHERE tenant_id = $1 AND application_id = $2",
-                self.tenant_id, application_id,
-            )  # fmt: skip
-        return str(done).endswith(" 1")
 
     # --- the resolver's read (`principal_auth.RoleSource`) ------------------------------------
 
@@ -1376,47 +1316,12 @@ class EntraPeopleAdmin(FindsPeople):
     ) -> tuple[PersonAccount, OrganisationArrival]:
         raise _refused("There is no organisation account to join.")
 
-    # ADR-148 Amendment 10: a dashboard identity is its own Entra app registration, which holds its
-    # secret; Admin › Dashboards registers it by application id with what it reads with.
-    async def list_dashboards(self) -> list[DashboardIdentity]:
-        return [_identity(d) for d in await self.store.dashboards()]
-
-    async def create_dashboard(
-        self, name: str, *, clearance: str, org_unit: str, application_id: str | None = None
-    ) -> RegisteredDashboard:
-        if application_id is None:
-            raise UnknownRoleError(
-                "on Entra ID a dashboard identity is its own app registration: give its "
-                "application id (the registration holds its secret)"
-            )
-        if application_id.lower() in self.own_clients:
-            raise UnknownRoleError(
-                f"{application_id} is this deployment's own application (the Glass's or the "
-                "API's), never a dashboard identity: give the dashboard's own app registration"
-            )
-        stored = await self.store.register_dashboard(
-            application_id, dashboard_slug(name), clearance=clearance, org_unit=org_unit
-        )
-        return RegisteredDashboard(dashboard=_identity(stored), secret=None)
-
-    async def delete_dashboard(self, client_id: str) -> None:
-        if not await self.store.remove_dashboard(client_id):
-            raise PersonActionRefused(
-                "no_such_dashboard", f"{client_id} is not a registered dashboard identity."
-            )
-
-
-def _identity(stored: StoredDashboard) -> DashboardIdentity:
-    """Its account, which a case Author grants Viewer to, is its application id: what its token's
-    principal is (`principal_auth.principal_from_claims`)."""
-    return DashboardIdentity(
-        client_id=stored.application_id,
-        account_id=stored.application_id,
-        name=stored.name or None,
-        clearance=stored.clearance,
-        org_unit=stored.org_unit,
-        receivable_handling_codes=list(stored.receivable_handling_codes),
-    )
+    async def remove_dashboard_clients(self) -> list[str]:
+        """0.7.7 item 8.3: on Entra ID a dashboard identity is the organisation's own app
+        registration, which this service never made and does not remove; the registrations this
+        deployment held are named once, when their table is dropped
+        (`_name_the_removed_dashboard_registrations`)."""
+        return []
 
 
 #: Who an audit row of the start's own grant names: no person did it.

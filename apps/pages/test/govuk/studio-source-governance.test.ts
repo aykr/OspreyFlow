@@ -162,6 +162,21 @@ describe("A source's governance and default marking by form (Scenario SN)", () =
     expect(at(">Cancel<", 0)).toBeGreaterThan(0);
   });
 
+  it("LM3 (C.1b, adviser 062; p95): on a deployment with one marking the leaf offers no Save with nothing to save: it says there is one marking, and keeps Change source and Cancel", async () => {
+    const w = await world(person({ rights: RIGHTS, sources: [MARKED(), ...SOURCES().slice(1)], clearance: "SECRET" }), [], { tree: "govuk", frame: { phase: "none", marking: "PROTECT", singleMarking: true } });
+    open.push(w);
+    seedGovernance(w.me, { needsAttention: [], raceOn: [] });
+    const place = placeOf((await w.get(`/studio/sources?dataset=${DATASET}&source=src-calls&view=markings`)).text);
+    expect(textOf(place)).toContain("This deployment has one marking, so there is none to choose here.");
+    expect(place).not.toMatch(/<button[^>]*>\s*Save\s*<\/button>/);
+    expect(textOf(place)).toContain("Change source");
+    expect(textOf(place)).toContain("Cancel");
+    // With more than one marking the choice and its Save are drawn, as before.
+    const many = await make({ clearance: "OFFICIAL-SENSITIVE" });
+    const choice = placeOf((await many.get(`/studio/sources?dataset=${DATASET}&source=src-calls&view=markings`)).text);
+    expect(choice).toMatch(/<button[^>]*>\s*Save\s*<\/button>/);
+  });
+
   it("LM1 (R125): Markings and handling codes, a leaf of Pipelines: with a source, its marking and handling code first in the governance form, the leaf open; with none, Choose a source", async () => {
     const w = await make({ clearance: "OFFICIAL-SENSITIVE" });
     const leaf = `/studio/sources?dataset=${DATASET}&source=src-calls&view=markings`;

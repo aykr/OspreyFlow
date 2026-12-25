@@ -5,7 +5,7 @@
  *   POST /cases/graph/batch?case=<id>
  *       *Run as a batch job* on the live page's refusal (GG2f1a), or *Start it again* on a failed job: a plain form with `_csrf`, the
  *       refused request in its fields (`node`, `depth`, the one `type` if any) and an optional `name`. The server half sends exactly that
- *       `ExpandRequest`, its three fields picked by name as `packages/glass-shared/src/workingset/batchExpansionApi.ts` picks them (a misspelt field would run the expansion over
+ *       `ExpandRequest`, its three fields picked by name, as the workspace's client picked them (a misspelt field would run the expansion over
  *       every type), then a `303` to the job's page. A `409 batch_expansion_running` is a `303` to the running job's page, the route's own
  *       `detail` said there once.
  *   GET  /cases/graph/batch?case=<id>&job=<id>
@@ -21,8 +21,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -75,13 +75,13 @@ async function ask(conduit: Conduit, call: Call): Promise<Reply | undefined> {
 
 async function conduitAs(req: Request, failed: () => void): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     failed();
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: batch expansion: the person's access could not be prepared (502)");
@@ -108,17 +108,19 @@ async function batchGet(req: Request, res: Response): Promise<void> {
   if (reply.status >= 400) return notFound(res);
   const job = reply.status === 200 ? jobOf(jobId, reply.json) : undefined;
   if (job === undefined) return unreadable();
-  const said = req.session.batchSaid?.job === jobId ? req.session.batchSaid.says : undefined;
-  if (said !== undefined) delete req.session.batchSaid;
-  const started = req.session.batchStarted?.[jobId];
-  // RR1-F4 (D-225): *Start it again* is a new start, the route's `investigate` at the Editor level: kept for the job's own starter, and
+  const state = requestContext(req).pageState;
+  const held = state.get("batchSaid");
+  const said = held?.job === jobId ? held.says : undefined;
+  if (said !== undefined) state.clear("batchSaid");
+  const started = requestContext(req).pageState.get("batchStarted")?.[jobId];
+  // RR1-F4 (D-225): *Start it again* is a new start, the route's `work_graph` at the Editor level: kept for the job's own starter, and
   // drawn only while they still hold both (a reader made a Viewer since is drawn none). Read only where it would be drawn.
   let again = started !== undefined && started.caseId === caseId;
   if (again) {
     const rights = await rightsOfPerson(conduit);
     const level = rights === "ended" ? "ended" : await levelOfPerson(conduit, caseId);
     if (rights === "ended" || level === "ended") return ended(res);
-    again = mayDo(rights, "investigate") && atLeast(level, "editor");
+    again = mayDo(rights, "work_graph") && atLeast(level, "editor");
   }
   const words = job.state === "refused" ? refusedSaid(job.words) : job.words;
   const pageData = JSON.stringify({ page: "batch-expansion", case: caseId, job: jobId, words: { nothingSaved: BATCH_WORDS.nothingSaved } }).replace(/</g, "\\u003c");
@@ -162,7 +164,7 @@ async function batchPost(req: Request, res: Response): Promise<void> {
   // *Start it again*: the request kept for that job, or nothing (a form that is none of the page's).
   let asked: Started;
   if (fields["again"] !== undefined) {
-    const kept = plain(fields["again"]) ? req.session.batchStarted?.[fields["again"]] : undefined;
+    const kept = plain(fields["again"]) ? requestContext(req).pageState.get("batchStarted")?.[fields["again"]] : undefined;
     if (kept === undefined || kept.caseId !== caseId) return notFound(res);
     asked = kept;
   } else {
@@ -184,15 +186,15 @@ async function batchPost(req: Request, res: Response): Promise<void> {
   if (reply.status === 401) return ended(res);
   const body = reply.json as { id?: unknown; error?: unknown; detail?: unknown } | undefined;
   if (reply.status === 409 && body?.error === "batch_expansion_running" && plain(body.id)) {
-    req.session.batchSaid = { job: body.id, says: typeof body.detail === "string" ? body.detail : "" };
+    requestContext(req).pageState.set("batchSaid", { job: body.id, says: typeof body.detail === "string" ? body.detail : "" });
     res.redirect(303, jobHref(caseId, body.id));
     return;
   }
   if (reply.status === 403) return refused(403, BATCH_WORDS.editorNeeded);
   if (reply.status === 404) return notFound(res);
   if (reply.status !== 202 || !plain(body?.id)) return refused(502, BATCH_WORDS.notStarted);
-  const kept = Object.entries(req.session.batchStarted ?? {}).slice(-(KEPT - 1));
-  req.session.batchStarted = { ...Object.fromEntries(kept), [body.id]: asked };
+  const kept = Object.entries(requestContext(req).pageState.get("batchStarted") ?? {}).slice(-(KEPT - 1));
+  requestContext(req).pageState.set("batchStarted", { ...Object.fromEntries(kept), [body.id]: asked });
   res.redirect(303, jobHref(caseId, body.id));
 }
 

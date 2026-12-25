@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: 12c ready code forgotten</title>
+<desc id="d">The same end after the code was shown and Enter pressed: the screen says the code was shown and is forgotten. The screen, line by line:
+OspreyFlow install
+
+  Your answers   &gt;   Install   &gt;   [ Ready ]
+  ██████████████████████████  All 7 steps done
+  ────────────────────────────────────────────────────────────
+
+  OspreyFlow is ready
+
+    Open it          https://osprey.example.internal
+    Sign in as       admin
+    One-time code    shown, and forgotten
+                     It is not kept in any file, or in the log.
+                     They choose a password at first sign-in.
+
+    Ask your network team to
+      point osprey.example.internal and
+      id.osprey.example.internal at this server
+      decide who may reach port 443
+
+    Next             invite people in Admin &gt; People
+    Back it up       ospreyflow backup
+  ────────────────────────────────────────────────────────────
+  S  show the code   Enter  I have passed it on, finish</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  Your answers   &gt;   Install   &gt;   [ Ready ]</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  ██████████████████████████  All 7 steps done</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  OspreyFlow is ready</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">    Open it          https://osprey.example.internal</text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">    Sign in as       admin</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">    One-time code    shown, and forgotten</text>
+<text x="18" y="229" xml:space="preserve" style="white-space:pre">                     It is not kept in any file, or in the log.</text>
+<text x="18" y="247" xml:space="preserve" style="white-space:pre">                     They choose a password at first sign-in.</text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">    Ask your network team to</text>
+<text x="18" y="301" xml:space="preserve" style="white-space:pre">      point osprey.example.internal and</text>
+<text x="18" y="319" xml:space="preserve" style="white-space:pre">      id.osprey.example.internal at this server</text>
+<text x="18" y="337" xml:space="preserve" style="white-space:pre">      decide who may reach port 443</text>
+<text x="18" y="373" xml:space="preserve" style="white-space:pre">    Next             invite people in Admin &gt; People</text>
+<text x="18" y="391" xml:space="preserve" style="white-space:pre">    Back it up       ospreyflow backup</text>
+<text x="18" y="409" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="427" xml:space="preserve" style="white-space:pre">  S  show the code   Enter  I have passed it on, finish</text>
+</g>
+</svg>

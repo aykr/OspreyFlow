@@ -48,17 +48,17 @@ function rightProblems(page: { status: number; html: string }, name: string, cod
 const hasForm = (html: string): boolean => new JSDOM(html).window.document.querySelector("main textarea[name='question']") !== null;
 
 describe("the case's Ask page says which right a refusal is for (slice A2)", () => {
-  it("A2a: without the right to investigate, the conversation's read says the right and to ask an administrator, not Page not found", async () => {
+  it("A2a: without work_brief (S1: the part the conversation's read asks), the conversation's read says the right and to ask an administrator, not Page not found", async () => {
     const page = await openPage(ASK, { recording: "ask-no-investigate" });
-    expect(rightProblems(page, "Investigate", "investigate")).toEqual([]);
+    expect(rightProblems(page, "Work brief", "work_brief")).toEqual([]);
     await checkPage(page);
     // After the refused read nothing more is asked (the frame's own read of the handling scheme aside).
     expect(page.calls.filter((c) => c !== "GET /v1/handling-scheme")).toEqual(["GET /v1/investigations/c-harbour/questions", "GET /v1/me/rights"]);
 
     // Rule 15: the check is red for the not-found page the page drew before, and for the right's code in place of its name.
     const notFound = await openPage("/nothing-is-served-here", { recording: "ask-no-investigate" });
-    expect(rightProblems({ status: 403, html: notFound.html }, "Investigate", "investigate")).toContain("the refusal is said as a page that could not be found");
-    expect(rightProblems({ ...page, html: page.html.replace(/“Investigate”/g, "investigate") }, "Investigate", "investigate")).toContain("the right's code investigate is on the page");
+    expect(rightProblems({ status: 403, html: notFound.html }, "Work brief", "work_brief")).toContain("the refusal is said as a page that could not be found");
+    expect(rightProblems({ ...page, html: page.html.replace(/“Work brief”/g, "work_brief") }, "Work brief", "work_brief")).toContain("the right's code work_brief is on the page");
   }, 30_000);
 
   it("A2b: no level, another unit or no such case stays the page of a path nothing serves, naming no right", async () => {
@@ -100,7 +100,7 @@ describe("the case's Ask page says which right a refusal is for (slice A2)", () 
     const button = (on: { html: string }, words: string): string =>
       (Array.from(new JSDOM(on.html).window.document.querySelectorAll("main button")).find((b) => (b.textContent ?? "").trim() === words)?.textContent ?? "").trim();
     const shown = await submit(shownPage, { button: button(shownPage, ACTION_WORDS.showAll) }, {});
-    expect(rightProblems(shown, "Investigate", "investigate")).toEqual([]);
+    expect(rightProblems(shown, "Work graph", "work_graph")).toEqual([]);
     await checkPage(shown);
     // The review's 403 is the case's level, not a right: said as the level, and no right is named.
     const reviewed = await submit(reviewPage, { button: button(reviewPage, REVIEW_WORDS.accept) }, {});

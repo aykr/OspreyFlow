@@ -180,7 +180,6 @@ def _minted(config: OspreyConfig, environ: Mapping[str, str]) -> dict[str, str]:
         pages_secret_lines,
         provider_secret_lines,
     )
-    from harness.reporting import reporting_secrets
 
     client = generate_client_secret()
     arcadedb = generate_client_secret()
@@ -199,7 +198,7 @@ def _minted(config: OspreyConfig, environ: Mapping[str, str]) -> dict[str, str]:
         # ADR-135 Amendment 15: the read-only role's password, the Conduit's alone.
         "OSPREY_LITELLM_TOKENS_READ_PASSWORD": generate_client_secret(),
     }
-    minted.update(_pairs(reporting_secrets(config) + analytics_secret_lines(config)))
+    minted.update(_pairs(analytics_secret_lines(config)))
     # ADR-152 Amendment 3 item 3: the page service's two secrets, on every install, made as
     # `apply` makes Lite's (`pages_secret_lines`) and kept as every other value is.
     minted.update(_pairs(pages_secret_lines()))
@@ -417,6 +416,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )  # fmt: skip
     parser.add_argument("--email", help="the first administrator's email")
     parser.add_argument("--timeout", default="30m")
+    # INS-2 part 3 (seat 1's 060): the install's own channel for the first administrator's code,
+    # as `harness.first_admin --code-fd`, so it is never a line of this step's output.
+    parser.add_argument(
+        "--code-fd", type=int,
+        help="write the username and the code, tab-separated, to this open descriptor and close "
+        "it; the code is then not printed",
+    )  # fmt: skip
     parser.add_argument(
         "--allow-unpinned", action="store_true",
         help="a developer's flag: images by tag where no digest can be found",
@@ -441,7 +447,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         print("The load balancer has no address yet (`kubectl get service proxy`); point at it:")
     print(f"  {names.host}, {names.identity_host}")
-    if done.first_admin_code:
+    if args.code_fd is not None:
+        with os.fdopen(args.code_fd, "w", encoding="utf-8") as channel:
+            if done.first_admin_code:
+                channel.write(f"admin\t{done.first_admin_code}\n")
+        if done.first_admin_code:
+            print(
+                "\nThe first administrator is admin. Their one-time code is shown once, at the end."
+            )
+    elif done.first_admin_code:
         print(f"\nThe first administrator is admin. Their one-time code: {done.first_admin_code}")
         print("They choose their own password at their first sign-in; the code is not kept.")
     return 0

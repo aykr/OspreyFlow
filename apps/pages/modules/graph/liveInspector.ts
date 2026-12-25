@@ -19,11 +19,14 @@ import {
   linkHistoryOf,
   linkInspection,
   linkNotesOf,
+  inspectorName,
   nodeInspection,
   sharedContactsOf,
 } from "@ospreyflow/glass-shared";
-import { CHANGE_WORDS, initialDraft } from "@ospreyflow/glass-shared";
+import { CHANGE_WORDS, initialDraft, withParts } from "@ospreyflow/glass-shared";
 import { changeable, openChange } from "./liveLinkChange.js";
+import { WRITE_WORDS, addPair, confirmItem, writesOffered } from "./liveInspectorWrite.js";
+import type { Level } from "./liveExpand.js";
 import type {
   ContactTypeLike,
   InspectorForm,
@@ -52,6 +55,9 @@ export const OFFERED_INSPECTOR_ACTIONS = [
   "choose-a-linked-item-from-the-inspector-by-keyboard",
   "open-an-items-relationships-from-the-inspector-by-keyboard",
   "show-an-item-on-the-map-from-the-inspector-by-keyboard",
+  // 0.7.7 W8 (controls 6 and 7): a person who shares contacts added to the case, and an item a model found confirmed.
+  "ask-who-shares-contacts-and-add-a-pair-by-keyboard",
+  "confirm-an-item-a-model-found-by-keyboard",
 ] as const;
 export const OFFERED_LINK_EVENTS_ACTIONS = ["events-list-newest-first-and-show-more-by-keyboard"] as const;
 /** GG3d2: a link's notes, as server forms the module also draws, and a link's change. */
@@ -62,8 +68,6 @@ export const OFFERED_LINK_CHANGE_ACTIONS = ["enter-on-change-this-link-opens-the
 export const NOT_OFFERED_INSPECTOR_ACTIONS: Readonly<Record<string, string>> = {
   // The live page's link menu is GG2f1's: a hand-over from it into a part of the inspector is its own.
   "a-menu-hand-over-opens-its-part": "GG2f1",
-  // The ask is offered and proved by keys here (IK3); the id's second half, adding the pair to the graph, is GG2f's.
-  "ask-who-shares-contacts-and-add-a-pair-by-keyboard": "GG2f1",
   "set-an-entitys-own-picture-by-keyboard": "GG4f1",
   "remove-an-entitys-own-picture-by-keyboard": "GG4f1",
   "explain-a-links-strength-by-keyboard": "GG4i1",
@@ -137,6 +141,8 @@ export interface InspectorOptions {
 /** FE4 (R97; the final prototype's graph screen): the item's Expand, green, and its Provenance, grey, beside it. FC4 (C-2135):
  * Provenance is the address of the item's Provenance page, a link styled as a secondary button. */
 export interface InspectorLead {
+  /** Control 7: *Confirm this item* for an item a model found, and the confirmation it opens (the drawing of 22 December). */
+  confirm?: { open: boolean; name: string; ask: () => void; cancel: () => void; run: () => void };
   expand?: () => void;
   provenance?: string;
   /** PV-GRAPH item 5: a link's other end, named in Links in this case, selected on the graph in place of a new page. */
@@ -157,9 +163,9 @@ export function drawInspection(box: HTMLElement, view: InspectorView | null, act
   heading.id = "inspector-heading";
   const leadRow: HTMLElement[] = [];
   const jumpRow: HTMLElement[] = [];
-  if (view && (lead.expand || lead.provenance)) {
+  if (view && (lead.expand || lead.provenance || lead.confirm)) {
     const p = el("p", "inspector__lead");
-    const button = (kind: "expand" | "provenance", words: string, className: string, run: () => void): HTMLButtonElement => {
+    const button = (kind: "expand" | "provenance" | "confirm", words: string, className: string, run: () => void): HTMLButtonElement => {
       const b = el("button", className, words);
       b.type = "button";
       b.setAttribute("data-inspector-lead", kind);
@@ -174,7 +180,36 @@ export function drawInspection(box: HTMLElement, view: InspectorView | null, act
       a.setAttribute("data-inspector-lead", "provenance");
       p.append(a);
     }
+    const confirm = lead.confirm;
+    if (confirm && !confirm.open) {
+      p.append(document.createTextNode(" "), button("confirm", WRITE_WORDS.confirmThis, "govuk-button govuk-button--secondary", confirm.ask));
+    }
     leadRow.push(p);
+    if (confirm?.open) {
+      const panel = el("div", "govuk-inset-text inspector__confirm");
+      panel.setAttribute("data-inspector-confirm", "");
+      panel.append(el("p", "govuk-body", WRITE_WORDS.confirmQuestion(confirm.name)), el("p", "govuk-body inspector__says", WRITE_WORDS.confirmSays));
+      const yes = el("button", "govuk-button", WRITE_WORDS.confirmIt);
+      yes.type = "button";
+      yes.setAttribute("data-inspector-lead", "confirm-it");
+      yes.addEventListener("click", confirm.run);
+      const no = el("a", "govuk-link", WRITE_WORDS.cancel);
+      no.href = "#";
+      no.addEventListener("click", (event) => {
+        event.preventDefault();
+        confirm.cancel();
+      });
+      panel.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          confirm.cancel();
+        }
+      });
+      const row = el("p");
+      row.append(yes, document.createTextNode(" "), no);
+      panel.append(row);
+      leadRow.push(panel);
+    }
   }
   // PV-GRAPH item 5: the item's marking beside its heading, and the row of links after Expand and Provenance, as the template draws them.
   // N3 (0.7.5): the heading and its marking on one line.
@@ -220,6 +255,16 @@ export function drawInspection(box: HTMLElement, view: InspectorView | null, act
           }
         }
         li.append(document.createTextNode(" "), a);
+      }
+      if (item.inCase) li.append(document.createTextNode(" "), el("span", "inspector__line", item.inCase));
+      if (item.add) {
+        const add = item.add;
+        const b = el("button", "govuk-button govuk-button--secondary", add.words);
+        b.type = "button";
+        b.setAttribute("data-inspector-action", "add-pair");
+        if (add.name) b.setAttribute("aria-label", add.name);
+        b.addEventListener("click", () => act(add));
+        li.append(document.createTextNode(" "), b);
       }
       for (const more of item.links ?? []) {
         const a = el("a", "govuk-link", more.words);
@@ -344,7 +389,7 @@ function noteForm(f: InspectorForm, csrf: string): HTMLFormElement {
 
 /** GG3d2: whether the reader may write here, read once as the person: an Editor or Author of the case (the case list's `level`) holding
  * `edit_graph` (`GET /v1/me/rights`). A read that fails offers nothing; the route decides all the same. */
-export async function readWriting(caseId: string, fetcher: Fetcher = (u, i) => fetch(u, i)): Promise<{ may: boolean; author: boolean; risk: { may: boolean } | { unread: true } }> {
+export async function readWriting(caseId: string, fetcher: Fetcher = (u, i) => fetch(u, i)): Promise<{ may: boolean; author: boolean; risk: { may: boolean } | { unread: true }; level?: Level; held?: readonly string[] }> {
   const json = async (url: string): Promise<unknown> => {
     try {
       const answer = await fetcher(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
@@ -359,7 +404,7 @@ export async function readWriting(caseId: string, fetcher: Fetcher = (u, i) => f
   const held = (rights as { rights?: unknown } | undefined)?.rights;
   const may = (level === "editor" || level === "author") && Array.isArray(held) && held.includes("edit_graph");
   // GG3d3: the same read says whether the risk page may be linked (`trace_ownership`), or that it could not be told.
-  return { may, author: may && level === "author", risk: Array.isArray(held) ? { may: held.includes("trace_ownership") } : { unread: true } };
+  return { may, author: may && level === "author", risk: Array.isArray(held) ? { may: held.includes("trace_ownership") } : { unread: true }, ...(level === "viewer" || level === "editor" || level === "author" ? { level } : {}), ...(Array.isArray(held) ? { held: withParts(held as string[]) } : {}) };
 }
 
 /** The inspector's state for one page: the selection shown, its answers, and the guard. */
@@ -395,6 +440,13 @@ export function attachInspector(options: InspectorOptions): { select(selected: S
   let notes: InspectorAnswer<unknown> = { kind: "waiting" };
   let asks: ContactsAsk[] = [];
   let focusAfter: string | null = null;
+  // Controls 6 and 7: the people added to the case since this item was selected, whether its confirmation is open, a write in flight, and
+  // the item whose confirmation the panel's sentence outlives (its replacement arrives by the stream).
+  let added = new Set<string>();
+  let confirming = false;
+  let busy = false;
+  let keepSaidFor: string | null = null;
+  const offeredWrites = (): { share: boolean; confirm: boolean } => writesOffered(writing.level, writing.held);
   const opened = new Set<string>();
   box.addEventListener("toggle", (event) => {
     const part = (event.target as HTMLElement | null)?.getAttribute?.("data-part");
@@ -419,13 +471,16 @@ export function attachInspector(options: InspectorOptions): { select(selected: S
         changeOffered: writing.may && current.edge !== undefined && changeable(current.edge),
       });
     const jumps = options.jumps?.(current.id, current.details);
-    return nodeInspection({ place, nodeId: current.id, details: current.details, contactTypes: contactTypes(current.details.type, edgeTypes), types: edgeTypes, asks, risk: writing.risk, ...(jumps ? { jumps } : {}) });
+    return nodeInspection({ place, nodeId: current.id, details: current.details, contactTypes: contactTypes(current.details.type, edgeTypes), types: edgeTypes, asks, risk: writing.risk, ...(jumps ? { jumps } : {}), ...(offeredWrites().share ? { share: { added } } : {}) });
   };
   /** FE4 (R97): the item's lead row: Expand where the page offers it, and Provenance (FC4, C-2135: its page) for every item. */
   const leadOf = (next: InspectorView | null): InspectorLead => {
     if (current.kind !== "node" || next === null) return {};
     const nodeId = current.id;
+    const found = current.details.provenance?.state === "inferred" && offeredWrites().confirm;
+    const itemName = inspectorName(current.details);
     return {
+      ...(found ? { confirm: { open: confirming, name: itemName, ask: () => { confirming = true; focusAfter = WRITE_WORDS.cancel; draw(); }, cancel: () => { confirming = false; focusAfter = WRITE_WORDS.confirmThis; draw(); }, run: () => void confirmNode(nodeId, itemName) } } : {}),
       ...(options.go ? { go: options.go } : {}),
       ...(options.expand?.offered(nodeId) ? { expand: () => options.expand?.run(nodeId) } : {}),
       provenance: provenanceHref(caseId, nodeId),
@@ -436,7 +491,7 @@ export function attachInspector(options: InspectorOptions): { select(selected: S
     const focusedWords = focusAfter;
     const next = view();
     // A change to the store that leaves the panel's words as they were redraws nothing, so a reader's place in the panel is kept.
-    const said = JSON.stringify(next) + (current.kind === "node" && options.expand?.offered(current.id) ? "+expand" : "");
+    const said = JSON.stringify(next) + (current.kind === "node" && options.expand?.offered(current.id) ? "+expand" : "") + (confirming ? "+confirming" : "") + (leadOf(next).confirm ? "+confirm" : "");
     if (said === drawn && focusedWords === null) return;
     drawn = said;
     // Where the reader is in the panel, found again in the new drawing: the same part, the same kind of control, the same words.
@@ -451,7 +506,7 @@ export function attachInspector(options: InspectorOptions): { select(selected: S
     box.setAttribute("data-inspector-shown", current.kind === "none" ? "" : current.kind);
     if (focusedWords !== null) {
       focusAfter = null;
-      const again = Array.from(box.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === focusedWords);
+      const again = Array.from(box.querySelectorAll<HTMLElement>("button, a.govuk-link")).find((b) => b.textContent === focusedWords);
       (again ?? box.querySelector<HTMLElement>("summary"))?.focus();
     }
   };
@@ -465,7 +520,38 @@ export function attachInspector(options: InspectorOptions): { select(selected: S
       draw();
     });
   };
+  /** Control 7: confirms the item open, and says what came of it where a write's outcome is said. */
+  async function confirmNode(nodeId: string, name: string): Promise<void> {
+    if (busy) return;
+    busy = true;
+    const said = await confirmItem({ caseId, nodeId, name, csrf, fetcher: options.fetcher });
+    busy = false;
+    if (options.said) options.said.textContent = said.says;
+    if (said.done) keepSaidFor = `node:${nodeId}`;
+    if (current.kind === "node" && current.id === nodeId) {
+      confirming = false;
+      focusAfter = WRITE_WORDS.confirmThis;
+      draw();
+    }
+  }
+  /** Control 6: adds the person who shares contacts, with what they share, and says what came of it. */
+  async function addShared(otherId: string, edgeType: string, name: string): Promise<void> {
+    if (busy || current.kind !== "node") return;
+    const nodeId = current.id;
+    busy = true;
+    const said = await addPair({ caseId, nodeId, otherId, edgeType, name, csrf, fetcher: options.fetcher });
+    busy = false;
+    if (options.said) options.said.textContent = said.says;
+    if (said.done && current.kind === "node" && current.id === nodeId) {
+      added = new Set([...added, otherId]);
+      draw();
+    }
+  }
   function act(action: InspectorAction): void {
+    if (current.kind === "node" && action.kind === "add-pair" && action.otherId !== undefined && action.edgeType !== undefined) {
+      void addShared(action.otherId, action.edgeType, action.who ?? "");
+      return;
+    }
     if (current.kind === "link" && action.kind === "change-link" && current.edge && options.changeSlot) {
       const shown = current;
       const edge = current.edge;
@@ -518,13 +604,17 @@ export function attachInspector(options: InspectorOptions): { select(selected: S
       if (key === shownKey) return draw();
       // A new selection: the reads of the one before are aborted and their answers dropped; nothing of theirs is kept. An open change
       // form is of the link it was opened on, so it closes too.
+      const previousKey = shownKey;
       shownKey = key;
       if (closeChange) {
         options.changeSlot?.replaceChildren();
         closeChange = null;
       }
-      if (!relinking && options.said) options.said.textContent = "";
+      if (!relinking && keepSaidFor !== previousKey && options.said) options.said.textContent = "";
       relinking = false;
+      keepSaidFor = null;
+      added = new Set();
+      confirming = false;
       generation += 1;
       controller?.abort();
       controller = null;

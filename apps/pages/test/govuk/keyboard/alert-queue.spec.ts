@@ -131,7 +131,10 @@ test.describe("the alert queue page with scripts", () => {
   test("QK2: with no case, Tab reaches a link to each case, and Enter on one opens its queue", async ({ page }) => {
     await withService(async (s) => {
       await openQueue(page, s.base, "/alert-queue");
-      expect(await tabOrder(page)).toEqual(["a: Skip to main content", "a: Home", "a: Your account", "button: Sign out", "input: ", "button: Search", "button: Hide the menu", "a: Closed alerts", ...cases.map((c) => `a: ${c.name}`), "a: Back to Home", ...FOOTER_TAB_STOPS]);
+      // The menu with no case chosen (user guide 2.23): Alert rules' and Reports' leaves too, under "Choose a case first" (adviser 034).
+      const ruleLeaves = ["One kind of item", "Several items", "Hotlists", "Screening lists", "All alert rules"].map((t) => `a: ${t}`);
+      const reportLeaves = ["Figures", "Trends", "Published", "Data feeds"].map((t) => `a: ${t}`);
+      expect(await tabOrder(page)).toEqual(["a: Skip to main content", "a: Home", "a: Your account", "button: Sign out", "input: ", "button: Search", "button: Hide the menu", ...ruleLeaves, "a: Closed alerts", ...reportLeaves, ...cases.map((c) => `a: ${c.name}`), "a: Back to Home", ...FOOTER_TAB_STOPS]);
       await page.getByRole("link", { name: "Wing review" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`/alert-queue\\?case=${WING}$`));

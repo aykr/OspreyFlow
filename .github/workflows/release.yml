@@ -61,7 +61,6 @@ jobs:
           - { service: ner, dockerfile: services/ner/Dockerfile }
           # ADR-114 Amendment 10 point 6: the workers as images of their own (Enterprise's chart).
           - { service: worker, dockerfile: services/worker/Dockerfile }
-          - { service: report-sync, dockerfile: services/report_sync/Dockerfile }
           # The model gateway, built from the publisher's MIT files alone (the owner's ruling of 21 November
           # 2026): its commercially licensed folder and package are never in it (its own licence gate fails
           # the build on either), and it is built from its own folder. Scanned and signed below like every image.
@@ -83,9 +82,10 @@ jobs:
         run: |
           docker buildx build --pull --build-arg OSPREY_UPGRADE_STAMP="$(date -u +%F)" --platform linux/amd64 --load -f ${{ matrix.dockerfile }} \
             -t "${{ steps.name.outputs.image }}:scan" "${{ matrix.context || '.' }}"
-      - uses: aquasecurity/trivy-action@v0.24.0
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: v0.76.1
+          cache: "false"
           image-ref: ${{ steps.name.outputs.image }}:scan
           scan-type: image
           scanners: vuln

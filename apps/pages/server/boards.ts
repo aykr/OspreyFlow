@@ -69,7 +69,6 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
 import { arrangePost, undoPost } from "./boardsArrange.js";
 import type { BoardUndo } from "./boardsArrange.js";
 import { ARRANGE_LAYOUTS } from "./views/boardArrange.js";
@@ -81,11 +80,13 @@ import type { FromGraph, ListContext } from "./boardsFromGraph.js";
 import { FROM_GRAPH_WORDS } from "./views/boardsFromGraphWords.js";
 import type { DrawContext } from "./boardsDraw.js";
 import { decideGet, decidePost, decidingAsked } from "./boardsMatches.js";
+import { expandPost } from "./boardsExpand.js";
+import { sketchKey, takeOffAgainOffered, takeOffAgainPost, takeOffPost } from "./boardsTakeOff.js";
 import { choosePost, pictureAsked, pictureGet, uploadPost } from "./boardsPictures.js";
-import { formKind } from "./csrf.js";
 import { atLeast, levelOfPerson } from "./mayDo.js";
 import { drainBody } from "./upload.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, formKind, requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -146,13 +147,13 @@ function answers(res: Response, title: string, caseId: string, oneBoard: boolean
 /** The Conduit, asked as the person; `undefined` when the page has already answered that it cannot ask it. */
 async function conduitAs(req: Request, unreadable: (status?: number) => void): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     unreadable(503);
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: boards: the person's access could not be prepared (502)");
@@ -287,11 +288,11 @@ async function boardsGet(req: Request, res: Response): Promise<void> {
     if (view === undefined) return unreadable();
     // B6 (0.7.5 group 4): the case's Board tab (`&tab=1`) opens the board this reader had open last, when that board is still among those
     // the list sent them; otherwise (never one, or it is gone) the list. The list stays one link away (the board's own back link).
-    const last = req.session.lastBoard?.[caseId];
+    const last = requestContext(req).pageState.get("lastBoard")?.[caseId];
     if (req.query["tab"] === "1" && Object.keys(req.query).every((k) => k === "case" || k === "tab") && last !== undefined) {
       const kept = boardRowsOf(caseId, list.json);
       if (kept?.some((b) => b.id === last)) return res.redirect(303, boardHref(caseId, last));
-      delete req.session.lastBoard?.[caseId];
+      delete requestContext(req).pageState.get("lastBoard")?.[caseId];
     }
     // Asked once the list is the reader's to see. Rights that cannot be read offer nothing, and the page says so.
     const rights = await ask(conduit, { path: v1("me", "rights") });
@@ -306,8 +307,8 @@ async function boardsGet(req: Request, res: Response): Promise<void> {
     // choice of a view went with the views).
     const make: NewBoardForm | undefined = mayMake === true ? newBoardForm(caseId, { name: "" }) : undefined;
     // The delete's banner: said once, by the list of the case it was deleted from, and only when that list is drawn.
-    const deleted = req.method === "GET" && req.session.boardDeleted === caseId;
-    if (deleted) delete req.session.boardDeleted;
+    const deleted = req.method === "GET" && requestContext(req).pageState.get("boardDeleted") === caseId;
+    if (deleted) requestContext(req).pageState.clear("boardDeleted");
     // A person without a right a new board needs is told which, and whom to ask (REQ-044), in place of the form.
     const missing = mayMake === false && rights?.status === 200 ? missingMakeRight(rights.json) : undefined;
     const noMake = missing === undefined ? undefined : BOARDS_WORDS.needsRightToMake(missing);
@@ -328,9 +329,21 @@ async function boardsGet(req: Request, res: Response): Promise<void> {
     return;
   }
   // What a drawing write did (slice GG4d): said once, by the board it was done on, and only when the board itself is drawn.
-  const said = req.session.boardSaid;
+  const said = requestContext(req).pageState.get("boardSaid");
   const saying = said !== undefined && said.board === `${caseId}\n${boardId as string}` ? said.words : undefined;
-  if (saying !== undefined) delete req.session.boardSaid;
+  if (saying !== undefined) requestContext(req).pageState.clear("boardSaid");
+  // 0.7.7 W7 (seat 2 030): what *Show what is linked to it* just placed is offered to be taken off again while the sketch is unchanged since
+  // (`boardsTakeOff.ts`); a press that placed nothing, or any other write said, ends an earlier offer.
+  const key = sketchKey(caseId, boardId as string);
+  if (saying !== undefined && said !== undefined) {
+    const door = requestContext(req).pageState;
+    if (said.placed !== undefined && said.placed.length > 0) door.set("takeOffAgain", { ...(door.get("takeOffAgain") ?? {}), [key]: { ids: said.placed, shape: undefined, words: said.words } });
+    else {
+      const kept = door.get("takeOffAgain");
+      if (kept !== undefined) delete kept[key];
+    }
+  }
+  const again = takeOffAgainOffered(requestContext(req).pageState, key, view);
   // Its matches, the case's drawn watches and the person's own id (slice GG4f1), once each, in that order. A part that cannot be read says
   // so and the rest of the board is drawn (rule 2: never a part drawn as empty); an ended session ends the page.
   const matchesRead = await ask(conduit, { path: v1("investigations", caseId, "boards", boardId as string, "matches") });
@@ -366,10 +379,10 @@ async function boardsGet(req: Request, res: Response): Promise<void> {
   const moduled = view.module ? { pageData: JSON.stringify(view.module).replace(/</g, "\\u003c"), moves: true } : {};
   // FE3 (R94): the names of the reader's own items, for the banner after a file dropped on one (`boardsPictures.ts`).
   if (view.module && view.draw && view.draw.mine.length > 0) {
-    req.session.dropping = { board: `${caseId}\n${boardId as string}`, labels: Object.fromEntries(view.draw.mine.map((m) => [m.elementId, m.label])) };
+    requestContext(req).pageState.set("dropping", { board: `${caseId}\n${boardId as string}`, labels: Object.fromEntries(view.draw.mine.map((m) => [m.elementId, m.label])) });
   }
-  req.session.lastBoard = { ...(req.session.lastBoard ?? {}), [caseId]: boardId as string };
-  res.render("boards", context(view.name, { ...withWatches(view, watches, me), ...back }, { said: saying, findAt: view.draw === undefined ? undefined : { caseId, boardId: boardId as string }, found, matches, standsUnread, suggested, submittedHref: submittedHref(caseId), documentsHref: documentsHref(caseId), matchesUnread: matches === undefined, pictures, picturesUnread: pictures === undefined, promotions, promotionsUnread: promotions === undefined, ...moduled, saidMore: said?.board === `${caseId}\n${boardId as string}` ? said.more : undefined, saidList: said?.board === `${caseId}\n${boardId as string}` ? said.list : undefined, arranged: req.session.boardArranged?.[`${caseId}\n${boardId as string}`], undo: undoSaid(view, req.session.boardUndo?.[`${caseId}\n${boardId as string}`]), caseHeading: true }));
+  requestContext(req).pageState.set("lastBoard", { ...(requestContext(req).pageState.get("lastBoard") ?? {}), [caseId]: boardId as string });
+  res.render("boards", context(view.name, { ...withWatches(view, watches, me), ...back }, { said: saying ?? again?.words, takeOffAgain: again, saidTitle: saying !== undefined ? said?.title : undefined, saidRefused: said !== undefined && said.board === `${caseId}\n${boardId as string}` && said.refused === true, findAt: view.draw === undefined ? undefined : { caseId, boardId: boardId as string }, found, matches, standsUnread, suggested, submittedHref: submittedHref(caseId), documentsHref: documentsHref(caseId), matchesUnread: matches === undefined, pictures, picturesUnread: pictures === undefined, promotions, promotionsUnread: promotions === undefined, ...moduled, saidMore: said?.board === `${caseId}\n${boardId as string}` ? said.more : undefined, saidList: said?.board === `${caseId}\n${boardId as string}` ? said.list : undefined, arranged: requestContext(req).pageState.get("boardArranged")?.[`${caseId}\n${boardId as string}`], undo: undoSaid(view, requestContext(req).pageState.get("boardUndo")?.[`${caseId}\n${boardId as string}`]), caseHeading: true }));
 }
 
 /** The most results *Add to this sketch* lists: the route counts the rest, and the case's own search shows them (rule 2). */
@@ -499,6 +512,23 @@ async function boardsPost(req: Request, res: Response): Promise<void> {
     if (conduit === undefined) return;
     return choosePost(drawContext(req, res, conduit, caseId, boardId, unreadable, ended));
   }
+  // *Show what is linked to it* (0.7.7 W7): the board's own address and no other.
+  if (action === "expand") {
+    if (!plain(boardId) || Object.keys(req.query).some((key) => key !== "case" && key !== "board")) return notFound(res);
+    const { unreadable, ended } = answers(res, BOARDS_WORDS.about, caseId, true);
+    const conduit = await conduitAs(req, unreadable);
+    if (conduit === undefined) return;
+    return expandPost(drawContext(req, res, conduit, caseId, boardId, unreadable, ended));
+  }
+  // *Take off this sketch* and *Take these off again* (0.7.7 W7; seat 2 030): the board's own address and no other.
+  if (action === "take-off" || action === "take-off-again") {
+    if (!plain(boardId) || Object.keys(req.query).some((key) => key !== "case" && key !== "board")) return notFound(res);
+    const { unreadable, ended } = answers(res, BOARDS_WORDS.about, caseId, true);
+    const conduit = await conduitAs(req, unreadable);
+    if (conduit === undefined) return;
+    const ctx = drawContext(req, res, conduit, caseId, boardId, unreadable, ended);
+    return action === "take-off" ? takeOffPost(ctx) : takeOffAgainPost(ctx);
+  }
   // A decision of *Looks like a loaded item* (slice GG4f1): the board's own address and no other.
   if (action === "decide-match") {
     if (!plain(boardId) || Object.keys(req.query).some((key) => key !== "case" && key !== "board")) return notFound(res);
@@ -556,7 +586,7 @@ async function boardsPost(req: Request, res: Response): Promise<void> {
     return;
   }
   if (reply.status !== 204) return unreadable();
-  req.session.boardDeleted = caseId;
+  requestContext(req).pageState.set("boardDeleted", caseId);
   res.redirect(303, boardsHref(caseId));
 }
 

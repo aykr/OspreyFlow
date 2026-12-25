@@ -8,16 +8,21 @@
  * Each link is drawn only where the tree serves its page (`served`): a link to a path nothing serves would be a dead link. Submitted data
  * (FC11) and the case's Dossiers (FS2) join as their pages land. Presentation only, never a gate: each page's own read decides.
  */
+import { withParts } from "@ospreyflow/glass-shared";
 import type { Right } from "@ospreyflow/glass-shared";
 
 import { atLeast } from "./mayDo.js";
 import type { Level } from "./mayDo.js";
 import { mayDo } from "./offerRule.js";
+import { DOSSIERS_PARTS } from "./views/caseParts.js";
+
+/** A link's or a view's needs as a list. */
+const rightsOf = (needs: string | readonly string[]): readonly string[] => (typeof needs === "string" ? [needs] : needs);
 
 export interface CaseTab {
   text: string;
-  /** A right the view's page asks (R103, R121): not drawn for a reader known not to hold it. */
-  needs?: string;
+  /** The right(s) the view's page asks (R103, R121; S1-P: the parts its routes ask): not drawn for a reader known not to hold every one. */
+  needs?: string | readonly string[];
   /** `null` for the page the person is on: said, not linked. */
   href: string | null;
   current: boolean;
@@ -26,13 +31,14 @@ export interface CaseTab {
 export interface CaseLink {
   text: string;
   href: string;
-  /** A right the page's own read asks: a reader without it is not offered the link (R54: nothing offered leads to Page not found). */
-  needs?: string;
-  /** P7: a second right the link needs as well (Reports' canvas asks investigate as well as read_reports). */
+  /** The right(s) the page's own reads ask: a reader without every one is not offered the link (R54: nothing offered leads to Page not
+   * found; S1-P: a page that must make several reads asks each read's part). */
+  needs?: string | readonly string[];
+  /** P7: a second right the link needs as well (Reports' canvas asks write_case_reports as well as read_reports). */
   alsoNeeds?: string;
   /** Hand-off 060: the level on the case the page needs as well (Add items from a list: Editor), for the frame's own check. */
   atLeast?: "editor" | "author";
-  /** P7: a right whose holder is offered another link instead (a holder of investigate is sent to the canvas, not to the figures). */
+  /** P7: a right whose holder is offered another link instead (a holder of write_case_reports is sent to the canvas, not to the figures). */
   unless?: string;
   /** Where the reader is, within the page (FC2's Analyse on `&analyse=…`; the review of FC2, S6): still a link, said `aria-current`. */
   current?: boolean;
@@ -51,33 +57,38 @@ export interface CaseTabs {
 }
 
 /** The views, in the prototype's order: each its path, and the paths that are the same view (the map's near-a-place page is the map's). */
-// R121: the graph and its map ask investigate (R103: the views and the working set); the timeline and the boards are a holder's alone.
-const VIEWS: readonly { text: string; path: string; also?: readonly string[]; tail?: string; needs?: string }[] = [
-  { text: "Graph", path: "/cases/graph", needs: "investigate" },
+// R121: the graph and its map ask the graph's part (R103: the views and the working set; S1-P: `work_graph`), as do the timeline and the
+// submitted list; the boards ask the sketches' part (`work_boards`).
+const VIEWS: readonly { text: string; path: string; also?: readonly string[]; tail?: string; needs?: string | readonly string[] }[] = [
+  { text: "Graph", path: "/cases/graph", needs: "work_graph" },
   // R68 (option b): the Map tab is the graph's map, the items on the graph now, as the Graph | Map switch was; the tabs replace that switch.
-  { text: "Map", path: "/cases/map", also: ["/cases/map/near"], tail: "&graph=now", needs: "investigate" },
-  { text: "Timeline", path: "/cases/timeline", needs: "investigate" },
+  { text: "Map", path: "/cases/map", also: ["/cases/map/near"], tail: "&graph=now", needs: "work_graph" },
+  { text: "Timeline", path: "/cases/timeline", needs: "work_graph" },
   // B6 (0.7.5 group 4): the tab opens the reader's last board in this case (`&tab=1`, `boards.ts`); the list is one link away on the board.
   // UX12 (v9: "Renamed from Board (UX-13); each board is a sketch").
-  { text: "Field intelligence", path: "/cases/boards", tail: "&tab=1", needs: "investigate" },
-  // The Conduit's list route asks investigate (`_READS_BOARDS`): not offered to a reader without it (R54; the sweep's B8S1).
-  { text: "Submitted data", path: "/cases/submitted", needs: "investigate" },
+  { text: "Field intelligence", path: "/cases/boards", tail: "&tab=1", needs: "work_boards" },
+  // The Conduit's list route asks `work_graph` (`_as_part(_READS_BOARDS, Right.WORK_GRAPH)`): not offered to a reader without it (R54; the
+  // sweep's B8S1).
+  { text: "Submitted data", path: "/cases/submitted", needs: "work_graph" },
 ];
 
 /** P3 (R223, R225; the approved render): the case's own pages under Case, in the render's order. "Explore the case's data" went (the same
  * page as Where to start), and the graph's tools went to the graph's toolbar (`liveGraph.ts`'s `graphTools`). */
-const CASE_PAGES: readonly { text: string; path: string; hash?: string; tail?: string; needs?: string; atLeast?: "editor" | "author"; here?: (query: Record<string, unknown>) => boolean }[] = [
-  { text: "Where to start", path: "/cases/explore", hash: "#starters", needs: "investigate" },
+const CASE_PAGES: readonly { text: string; path: string; hash?: string; tail?: string; needs?: string | readonly string[]; atLeast?: "editor" | "author"; here?: (query: Record<string, unknown>) => boolean }[] = [
+  { text: "Where to start", path: "/cases/explore", hash: "#starters", needs: "work_graph" },
   // The render's "Case history" would share its name with the case page's part of that name, the whole case's history
   // (`/cases/case-history`; WCAG 2.4.4, case-parts C1f), so this page keeps its own name, the one the graph's tools gave it.
-  { text: "History and restore", path: "/cases/history", needs: "investigate" },
-  { text: "Assessment", path: "/cases/assessment", needs: "investigate" },
-  { text: "Documents", path: "/cases/documents", needs: "investigate" },
-  // R54: the sites list asks investigate (`sitePlans.ts`): a reader known not to hold it is not offered it (the viewer sweep, FV1).
-  // The real list route asks `investigate` (`services/api/app.py`, GET /v1/investigations/{id}/sites): offered to no one it would refuse (R54).
-  { text: "Site plans", path: "/cases/sites", needs: "investigate" },
-  { text: "Add items from a list", path: "/cases/graph/add", needs: "investigate", atLeast: "editor" },
-  { text: "Case settings", path: "/cases", tail: "&settings=1", needs: "investigate", here: (query) => query["settings"] !== undefined },
+  { text: "History and restore", path: "/cases/history", needs: "work_graph" },
+  // S1-P: the assessment's three lists ask the brief's part (`GET …/judgements`, `…/gaps`, `…/assumptions`: `work_brief`).
+  { text: "Assessment", path: "/cases/assessment", needs: "work_brief" },
+  { text: "Documents", path: "/cases/documents", needs: "read_documents" },
+  // R54: the sites list asks the graph's part (`sitePlans.ts`): a reader known not to hold it is not offered it (the viewer sweep, FV1).
+  // The real list route asks `work_graph` (`services/api/app.py`, GET /v1/investigations/{id}/sites): offered to no one it would refuse (R54).
+  { text: "Site plans", path: "/cases/sites", needs: "work_graph" },
+  { text: "Add items from a list", path: "/cases/graph/add", needs: "work_graph", atLeast: "editor" },
+  // The settings must read the case's access history (`GET …/access/history`, `work_graph`); what the case is for and its record are
+  // left out on their own refusal.
+  { text: "Case settings", path: "/cases", tail: "&settings=1", needs: "work_graph", here: (query) => query["settings"] !== undefined },
 ];
 
 /** The case's own pages that are not items of the Case menu: on these the Case tab is current (uxf 024). Any other such page says so in its own render (`caseHere: true`). */
@@ -114,13 +125,14 @@ export function caseTabsFor(path: string, caseId: string, served: ReadonlySet<st
   });
   const inReports = path === "/reports" || path.startsWith("/reports/");
   const links = [
-    // R100: Reports before Dossiers. The case's Dossiers (FS2) are read with investigate (R100), so offered only to its holder (R54).
-    // P7 (R223): Reports opens on its list, the report canvas, for a holder of investigate (its route asks it); a reader of published reports
-    // alone keeps the figures page, which is what they could open before.
+    // R100: Reports before Dossiers. The case's Dossiers (FS2) read its purpose, its dossiers and its results, each refused the page
+    // (S1-P: `DOSSIERS_PARTS`), so offered only to a holder of all three parts (R54).
+    // P7 (R223): Reports opens on its list, the report canvas, for a holder of `write_case_reports` (its route asks it); a reader of
+    // published reports alone keeps the figures page, which is what they could open before.
     // Pattern 3: on any Reports page (the figures, the canvas, the trends, the feeds, the published list) the Reports tab is marked, and still a link.
-    ...(served.has("/reports/canvas") ? [{ text: "Reports", href: `/reports/canvas${q}`, needs: "read_reports", alsoNeeds: "investigate", ...(inReports ? { here: true } : {}) }] : []),
-    ...(served.has("/reports") ? [{ text: "Reports", href: `/reports${q}`, needs: "read_reports", ...(served.has("/reports/canvas") ? { unless: "investigate" } : {}), ...(inReports ? { here: true } : {}) }] : []),
-    ...(served.has("/cases/dossiers") ? [{ text: "Dossiers", href: `/cases/dossiers${q}`, needs: "investigate", ...(path === "/cases/dossiers" ? { current: true } : {}) }] : []),
+    ...(served.has("/reports/canvas") ? [{ text: "Reports", href: `/reports/canvas${q}`, needs: "read_reports", alsoNeeds: "write_case_reports", ...(inReports ? { here: true } : {}) }] : []),
+    ...(served.has("/reports") ? [{ text: "Reports", href: `/reports${q}`, needs: "read_reports", ...(served.has("/reports/canvas") ? { unless: "write_case_reports" } : {}), ...(inReports ? { here: true } : {}) }] : []),
+    ...(served.has("/cases/dossiers") ? [{ text: "Dossiers", href: `/cases/dossiers${q}`, needs: DOSSIERS_PARTS, ...(path === "/cases/dossiers" ? { current: true } : {}) }] : []),
   ];
   // Case's own pages: the page the reader is on is still a link there, said `aria-current` (the render), so Case can be drawn as here.
   const more = CASE_PAGES.filter((m) => served.has(m.path)).map((m) => {
@@ -131,14 +143,16 @@ export function caseTabsFor(path: string, caseId: string, served: ReadonlySet<st
 }
 
 /** The navigation for a reader with `rights` (`null`: unread): a link whose page asks a right they do not hold is left out (R54). */
-export function caseTabsForRights(tabs: CaseTabs, rights: ReadonlySet<string> | null, level?: Level): CaseTabs {
+export function caseTabsForRights(tabs: CaseTabs, given: ReadonlySet<string> | null, level?: Level): CaseTabs {
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it (the frame's own read already is).
+  const rights: ReadonlySet<string> | null = given === null ? null : new Set(withParts(given));
   // The shared offer rule (`offerRule.ts`): every right a link needs, and the level where it names one; the level unread offers no such link.
   const offered = (l: CaseLink): boolean =>
-    (l.needs === undefined || mayDo(rights, l.needs as Right)) &&
+    (l.needs === undefined || mayDo(rights, ...(rightsOf(l.needs) as Right[]))) &&
     (l.alsoNeeds === undefined || mayDo(rights, l.alsoNeeds as Right)) &&
     (l.unless === undefined || rights?.has(l.unless) !== true) &&
     (l.atLeast === undefined || atLeast(level, l.atLeast));
   // R121: a view is left out only for a reader known not to hold its right; with rights unread, the views stay and each page says.
-  const view = (v: CaseTab): boolean => v.current || v.needs === undefined || rights === null || rights.has(v.needs);
+  const view = (v: CaseTab): boolean => v.current || v.needs === undefined || rights === null || rightsOf(v.needs).every((r) => rights.has(r));
   return { views: tabs.views.filter(view), links: tabs.links.filter(offered), more: tabs.more.filter(offered), ...(tabs.caseHere === true ? { caseHere: true } : {}) };
 }

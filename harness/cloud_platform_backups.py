@@ -57,8 +57,8 @@ ROLE_SUFFIX = {SERVICE_ACCOUNT: "backup", CLICKHOUSE_SERVICE_ACCOUNT: "backup-cl
 OUTPUT_SECRET = "ospreyflow-backup-output"
 OUTPUT_KEYS = {"bucket": "bucket", "kms_key": "kms_key_arn"}
 #: ClickHouse's backup user, used by the runner alone. Its password is **a Secret of its own**
-#: (backups.tf), never a key of the shared Secret, which the Conduit, the workers, the report sync
-#: and the workspace load whole (`envFrom`): ClickHouse and the backup's own pods alone name it (the
+#: (backups.tf), never a key of the shared Secret, which the Conduit, the workers and the
+#: workspace load whole (`envFrom`): ClickHouse and the backup's own pods alone name it (the
 #: lane-reviewer's round-2 blocker). CLICKHOUSE_BACKUP_PASSWORD: the variable ClickHouse reads.
 CLICKHOUSE_BACKUP_USER = "backup"
 CLICKHOUSE_BACKUP_PASSWORD = "OSPREY_CLICKHOUSE_BACKUP_PASSWORD"
@@ -397,7 +397,7 @@ def writers(
     naming its `claim`, in a container or an init container); every one that calls a store or a
     writer, by
     profile.yaml's `egress.paths` (the rows its egress is rendered from), so one that writes
-    through the Conduit (the report sync, the Glass) is a writer too; and the backups' own runs.
+    through the Conduit (the Glass) is a writer too; and the backups' own runs.
     ClickHouse and its Keeper run through their restore and are not."""
     if paths is None:
         from harness.cloud_platform.settings import load_profile

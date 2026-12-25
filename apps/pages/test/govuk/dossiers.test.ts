@@ -31,7 +31,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { ALL_PAGES } from "../../server/allPages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type { OpenedPage, RecordedConduit } from "../kit/page.js";
 import { checkPage } from "../kit/pageRules.js";
 import { follow, submit } from "../kit/scriptsOff.js";
@@ -270,7 +270,8 @@ describe("the case's Dossiers (FS2)", () => {
     expect(hidden.text).not.toContain("Source 41");
     const reports = await open(await signedIn("reports"), PATH);
     expect(reports.status).toBe(403);
-    expect(reports.text).toContain("You need the right to investigate");
+    // S1-P: the page's first refused read, what the case is for, asks the brief's part, which the refusal names.
+    expect(reports.text).toContain("You need the right “Work brief” to see a case's dossiers.");
     const stranger = await open(await signedIn("stranger"), PATH);
     expect(stranger.status).toBe(404);
     const malformed = await signedIn("alex");
@@ -375,7 +376,9 @@ describe("the case's Dossiers (FS2)", () => {
       ["How are these connected? Vance, Ryan to Fairlop, Dominic 2 steps: through Seized handset", "Priya Shah 3 DecemberRun it again How are these connected? Vance, Ryan to Fairlop, Dominic"],
     ]);
     // 0.7.5 group 7: each saved result carries the way back to the graph, where it is run again.
-    expect(mainOf(alex.html).querySelector("#results-table a")?.getAttribute("href")).toBe(`/cases/graph?case=${CASE}`);
+    // (0.7.7 W4: the result's own title is now the first link, to its page; the way back to the graph is the one that says Run it again.)
+    const again = Array.from(mainOf(alex.html).querySelectorAll("#results-table a")).find((a) => textIn(a).startsWith("Run it again"));
+    expect(again?.getAttribute("href")).toBe(`/cases/graph?case=${CASE}`);
     expect(alex.text).not.toContain("Source 41");
     const priya = await open(await signedIn("priya"), PATH);
     expect(priya.text).toContain("Saved results (2)");
@@ -437,5 +440,41 @@ describe("the case's Dossiers (FS2)", () => {
     const versions = await open(w, `${PATH}&dossier=d-callum&versions=1`);
     expect(versions.text).toContain("Reopened the dossier");
     expect(versions.text).not.toContain("Closed as Working");
+  });
+});
+
+
+describe("0.28: an entry whose item has been withdrawn (adviser 036; INT 124)", () => {
+  const MARK = "An item that was here has been withdrawn.";
+
+  function withAnswer(world: World): World {
+    const handset = world.dossiers.find((d) => d.id === "d-handset")!;
+    const last = handset.versions[handset.versions.length - 1]!;
+    last.content.entries.push({
+      id: "e-answer", kind: "answer", side: "for", ref: "q-ask", comment: "",
+      answer: { question: "Who uses the phone?", words: "Callum Vance, by the call records.", sources: ["07700 900418"], rests: ["n-phone"] },
+    });
+    return world;
+  }
+
+  it("the item's place and the answer's are drawn as the words alone: no link, kind or marking", async () => {
+    const world = withAnswer(dossiersWorld());
+    world.withdrawn = ["n-phone"];
+    const page = await open(await signedIn("priya", world), `${PATH}&dossier=d-handset`);
+    expect(page.status).toBe(200);
+    const main = mainOf(page.html);
+    // The fake's version history keeps the change sentences its fixture was written with; the service builds them from the
+    // entries as this reader is shown them. Everything else on the page is what the service's answer draws.
+    main.querySelector("#versions-table")?.remove();
+    const text = textIn(main);
+    expect(text).toContain(MARK);
+    // The item's name is not drawn as an entry (another entry's own comment names the number, as written).
+    expect(Array.from(main.querySelectorAll("a")).some((a) => textIn(a) === "07700 900418")).toBe(false);
+    expect(text).not.toContain("Callum Vance, by the call records");
+    expect(text).not.toContain("Phone number");
+    expect(Array.from(main.querySelectorAll("a")).some((a) => (a.getAttribute("href") ?? "").includes("n-phone"))).toBe(false);
+    const marks = Array.from(main.querySelectorAll("th, td")).filter((el) => textIn(el) === MARK);
+    expect(marks.length).toBeGreaterThan(0);
+    for (const el of marks) expect(el.querySelector("a")).toBeNull();
   });
 });

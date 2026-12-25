@@ -75,7 +75,6 @@ from harness.profiles import (
     store_memory,
 )
 from harness.realm import CONDUIT_CLIENT_ID, STARTING_UNITS
-from harness.reporting import reporting_env, reporting_services
 from harness.site import (
     PROXY_IMAGE,
     highest_marking,
@@ -1548,9 +1547,7 @@ def compose_services(config: OspreyConfig, images: Sequence[ServiceImage]) -> di
                 user="0",
             )
         services[entry.service] = service
-    # ADR-111 Amendment 2: report-sync (the Conduit's own image), when switched on.
     api = next(entry for entry in images if entry.service == "api")
-    services.update(reporting_services(config, api_image=api.image))
     # ADR-135 Amendment 6 (P12 part 2): Laurium's service, when it is the extraction engine.
     services.update(
         laurium_services(
@@ -1757,7 +1754,7 @@ def egress_needs(config: OspreyConfig) -> set[str]:
     external = config.external
     if external.postgres is not None:
         # 05 §3a: everything that reads Postgres reaches the managed server.
-        needs |= {"api", "keycloak", "keycloak-db", "report-sync"}
+        needs |= {"api", "keycloak", "keycloak-db"}
     if external.object_store is not None:
         needs |= {"api", "ingest"}  # staging, site images, the tile cache, media: the cloud's S3
     if external.media is not None:
@@ -1819,10 +1816,9 @@ _KEYCLOAK_DATABASE_SQL_OPENING = (
 #:
 #: What each service connects as, read before this was written: the gateway as `litellm` to
 #: `litellm` (`DATABASE_URL`) and the token reader to it; Keycloak as `keycloak` to `keycloak`
-#: (`KC_DB_URL`); the Conduit's services (the Conduit, report-sync, the workers) as the login the
-#: steps run as (`POSTGRES_USER`); and the report mart's reader, `REPORT_MART_READER`, in the
-#: Conduit's database, so that role is granted `CONNECT` by name where it exists
-#: (`report_sync.mart.Mart.ensure_reader` grants it when it makes the role). **On a managed
+#: (`KC_DB_URL`); and the Conduit's services (the Conduit, the workers) as the login the steps run
+#: as (`POSTGRES_USER`). (The report mart's reader, granted `CONNECT` here until 0.7.7, is dropped
+#: by the same steps: `REPORTING_RETIRED_SQL`.) **On a managed
 #: server** a login may not own every database: a revoke it may not make leaves PUBLIC's grant in
 #: place, and the step says so in words (the
 #: catalogue is asked after, so the words are only ever true) on its error output and goes on. It
@@ -1844,8 +1840,7 @@ _CLOSED_DATABASE_WORDS = (
 def _database_closed_to_public(*, name: str, roles: Sequence[str], extra: str = "") -> str:
     """The psql text that closes the database `name` to PUBLIC and opens it by name to `roles` (and
     to the login the step runs as). `name` is a literal, or `:cdb` (the variable the Conduit's
-    database name arrives in). `extra` is more statements that use `:"db"` (the mart reader's
-    grant)."""
+    database name arrives in). `extra` is more statements that use `:"db"`."""
     grants = "".join(f'GRANT CONNECT ON DATABASE :"db" TO {role};\n' for role in roles)
     return (
         f"\\set db {name}\n"
@@ -1867,17 +1862,78 @@ def _database_closed_to_public(*, name: str, roles: Sequence[str], extra: str = 
 #: The revoke itself, one statement on one line (a test takes it out to show its probes red).
 _PUBLIC_REVOKE = 'REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;\n'
 
-#: The Conduit's own database (the postgres image makes it) and the report mart's reader (made by
-#: report-sync when reporting is on): PUBLIC's defaults off, `CONNECT` to the step's login and to
-#: the mart's reader where that role exists. The step is given both names
-#: (`_conduit_database_variables`).
-_CONDUIT_DATABASE_CLOSED = _database_closed_to_public(
-    name=":cdb",
-    roles=(),
-    extra=(
-        "SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db', :'mart') "
-        "WHERE EXISTS (SELECT FROM pg_roles WHERE rolname = :'mart')\\gexec\n"
-    ),
+#: The Conduit's own database (the postgres image makes it): PUBLIC's defaults off, `CONNECT` to
+#: the step's login. The step is given its name (`_conduit_database_variables`).
+_CONDUIT_DATABASE_CLOSED = _database_closed_to_public(name=":cdb", roles=())
+
+#: **The report sync's tables and reader, retired** (0.7.7 item 8.3; the owner's ruling, D-372 and
+#: D-380). Before 0.7.7 the report sync (`services/report_sync`) made two schemas in the Conduit's
+#: database, `osprey_reports` (the mart: `figures`, `pulls`, and the `hide_removed` policy) and
+#: `osprey_report_control` (`removed_dashboards`, and the function the policy asks), and a login an
+#: outside tool read the mart as, `osprey_reports_reader`, with `CONNECT`, `USAGE`, `SELECT` and the
+#: schema's default privileges. Both database steps (`keycloak-db`, `litellm-db`) drop them at every
+#: start, in the Conduit's database, and `harness.restore` does again after loading an older backup.
+#: It is idempotent: a second run finds nothing and is refused nothing.
+#:
+#: Plain SQL with no psql variable, so the steps, the restore and the live test run the same text.
+#: The schemas go first (`CASCADE`: their tables, policy, function, and the default privileges and
+#: grants the reader held in them); then the reader's `CONNECT` on this database, and the login. The
+#: steps run as the login that made all three (the Conduit's, `POSTGRES_USER`): it owns the schemas,
+#: granted the `CONNECT`, and, on a managed server's `CREATEROLE` login (PostgreSQL 16), administers
+#: the role it made, so it may drop it. The two steps run at once, so the advisory lock takes them
+#: in turn. A refusal is that statement's own error and stops nothing (the steps run it after
+#: `ON_ERROR_STOP off`), and the step says what is left in words (`_REPORTING_LEFT_WORDS`).
+#:
+#: **No wait without end** (INT's S1, 0.7.7 item 8.3). `DROP SCHEMA ... CASCADE` takes an exclusive
+#: lock on every table of the schema, so an outside reader idle in a transaction (a Power BI
+#: gateway, a documented option) would hold the step for ever, and `keycloak-db` and `litellm-db`
+#: start before Keycloak and the gateway. `lock_timeout` comes first: each statement waits at most
+#: 10 seconds for a lock, then is that statement's refusal, and the step says what is left. It
+#: covers the advisory lock too, which is a lock like any other (measured on PostgreSQL 16): a peer
+#: that holds it longer (itself waiting on a reader) is waited on for 10 seconds, then the drops run
+#: without it, and are idempotent. Not `pg_try_advisory_lock`: a step that skipped while its peer
+#: was still dropping would ask the catalogue too soon and warn of tables that were going. A
+#: statement that drops a policy on the mart (the control schema's `CASCADE`) waits too, so a step
+#: blocked by a reader takes about 20 seconds, then goes on.
+RETIRED_REPORT_SCHEMAS = ("osprey_reports", "osprey_report_control")
+RETIRED_REPORT_READER = "osprey_reports_reader"
+REPORTING_RETIRED_SQL = (
+    "SET lock_timeout = '10s';\n"
+    "SET client_min_messages = warning;\n"
+    "SELECT pg_advisory_lock(hashtext('ospreyflow: the report sync retired'));\n"
+    + "".join(f"DROP SCHEMA IF EXISTS {schema} CASCADE;\n" for schema in RETIRED_REPORT_SCHEMAS)
+    + "DO $retired$ BEGIN "
+    f"IF EXISTS (SELECT FROM pg_roles WHERE rolname = '{RETIRED_REPORT_READER}') THEN "
+    "EXECUTE format('REVOKE ALL ON DATABASE %I FROM "
+    f"{RETIRED_REPORT_READER}', current_database()); "
+    f"DROP ROLE {RETIRED_REPORT_READER}; "
+    "END IF; END $retired$;\n"
+    "SELECT pg_advisory_unlock(hashtext('ospreyflow: the report sync retired'));\n"
+)
+
+#: What the step says when a drop was refused (asked of the catalogue after, so only ever true). No
+#: apostrophe: psql reads one in a meta-command's words as the start of a quoted string.
+_REPORTING_LEFT_WORDS = (
+    "\\warn this login could not drop all the tables of the report sync (the schemas "
+    + " and ".join(RETIRED_REPORT_SCHEMAS)
+    + f") and their login {RETIRED_REPORT_READER}, which left OspreyFlow in 0.7.7, in the "
+    "database :cdb; nothing reads them, and nothing is stopped. A login "
+    "that owns them can run DROP SCHEMA ... CASCADE and DROP ROLE.\n"
+)
+
+#: The drops as a step runs them (both steps, after the Conduit's database is closed to PUBLIC):
+#: in the Conduit's database, when it exists; compose's `$$` for each `$` of the `DO` block.
+_REPORTING_RETIRED_STEP = (
+    "\\if :db_missing\n"
+    "\\else\n"
+    '\\connect :"cdb"\n'
+    + REPORTING_RETIRED_SQL.replace("$", "$$")
+    + "SELECT EXISTS (SELECT FROM pg_namespace WHERE nspname IN ("
+    + ", ".join(f"'{schema}'" for schema in RETIRED_REPORT_SCHEMAS)
+    + f")) OR EXISTS (SELECT FROM pg_roles WHERE rolname = '{RETIRED_REPORT_READER}') "
+    "AS reporting_left \\gset\n"
+    "\\if :reporting_left\n" + _REPORTING_LEFT_WORDS + "\\endif\n"
+    "\\endif\n"
 )
 
 _KEYCLOAK_DATABASE_SQL = (
@@ -1886,18 +1942,14 @@ _KEYCLOAK_DATABASE_SQL = (
     + "\\set ON_ERROR_STOP off\n"
     + _database_closed_to_public(name="keycloak", roles=("keycloak",))
     + _CONDUIT_DATABASE_CLOSED
+    + _REPORTING_RETIRED_STEP
 )
 
-#: The report mart's reader: the one name `harness.reporting` writes (`REPORT_MART_READER=`) and
-#: report-sync reads. A literal in the step, not a variable of its own: a variable would
-#: be one more key in the cluster's Secret and the cloud platform's, for a name the product never
-#: varies (and `Mart.ensure_reader` grants whatever name it is given, at every report-sync start).
-MART_READER = "osprey_reports_reader"
 
 #: What the database steps are given for that: the Conduit's database name (`OSPREY_POSTGRES_DB`,
 #: the name the postgres image makes it under and every service reads; on a managed server it
-#: defaults to the configured database) and the mart reader's name.
-_CONDUIT_DATABASE_PSQL_VARIABLES = f'-v cdb="$$OSPREY_POSTGRES_DB" -v mart={MART_READER} '
+#: defaults to the configured database).
+_CONDUIT_DATABASE_PSQL_VARIABLES = '-v cdb="$$OSPREY_POSTGRES_DB" '
 
 
 def _conduit_database_variables(config: OspreyConfig) -> dict[str, str]:
@@ -2046,6 +2098,8 @@ _GATEWAY_DATABASE_SQL = (
     # statement that needs a connection to `litellm`.
     + _database_closed_to_public(name="litellm", roles=("litellm", GATEWAY_TOKENS_ROLE))
     + _CONDUIT_DATABASE_CLOSED
+    # 0.7.7 item 8.3: the report sync's tables and reader dropped, last (it moves to `:cdb`).
+    + _REPORTING_RETIRED_STEP
 )
 
 #: The command that makes the reader's SCRAM-SHA-256 verifier (RFC 7677 and PostgreSQL's own
@@ -2390,7 +2444,6 @@ def _render_env(config: OspreyConfig) -> str:
     # ADR-135 (ADR-114 Amendment 6): the engines, each role's default, and what may be sent. No
     # key is here: only the gateway reads one, from the secrets apply writes.
     lines += model_engines_env(config)
-    lines += reporting_env(config)
     lines += laurium_env(config)
     # §2.5: "It never sees a secret. Credentials are entered as references." Nothing above is a
     # value; every one of these is a name, a path or a choice already written in osprey.yaml.
@@ -2617,8 +2670,8 @@ def render(
     local-daemon one.
     """
     # A page service whose address cannot sign anyone in is refused in words before anything is
-    # rendered (`harness.page_addresses`, the one place). The cloud-platform shape is refused by its
-    # own renderer, in the same words (`harness.cloud_platform._page_service_cannot_sign_in`).
+    # rendered (`harness.page_addresses`, the one place). The cloud-platform shape's page service is
+    # signed in with Entra ID by its own renderer (PL7e), which asks this for no address.
     if config.profile is not Profile.CLOUD_PLATFORM:
         page_addresses.require(config)
     if resolver is None:

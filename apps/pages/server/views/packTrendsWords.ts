@@ -37,14 +37,34 @@ const TREND_WORDS = {
     (below ? "; a period whose total is below zero has no height, and the table gives every figure." : "."),
   weeks: "weeks",
   months: "months",
+  busiest: (sentence: string, period: string, figure: string): string => `${sentence}; the busiest, ${period}, with ${figure}.`,
+  none: (sentence: string): string => `${sentence}.`,
 } as const;
 
-/** One bar of a chart, in the chart's own units (its view box): drawn by attributes of the element and a class, never a style. */
+/** The months' short names, written here rather than asked of the locale, which says "Sept". */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+/** A period's short label on the chart: "28 Sep" for a week, "Sep 2026" for a month (the table keeps the full date). */
+function shortLabel(period: string, interval: "week" | "month"): string {
+  const when = new Date(period);
+  if (Number.isNaN(when.getTime())) return period;
+  const month = MONTHS[when.getUTCMonth()] as string;
+  return interval === "month" ? `${month} ${when.getUTCFullYear()}` : `${when.getUTCDate()} ${month}`;
+}
+
+/** One bar of a chart, in the chart's own units (its view box, which are pixels at its natural size): drawn by attributes of the element
+ * and a class, never a style. Its count is written above it, and its period's short label under it where there is room (0.7.7 p43). */
 export interface Bar {
   x: number;
   y: number;
   width: number;
   height: number;
+  /** The middle of the bar's slot, where its count and its label are anchored. */
+  middle: number;
+  count: string;
+  countY: number;
+  /** "28 Sep" for a week, "Sep 2026" for a month; absent where a label would run into the next one (the table gives every date). */
+  label?: string;
 }
 
 export interface TrendView {
@@ -55,7 +75,9 @@ export interface TrendView {
   countedOn: string;
   marking: string;
   sentence: string;
-  chart: { label: string; width: number; height: number; bars: Bar[] };
+  /** The sentence and its busiest period: the one line a card of the list draws (0.7.7 p43). */
+  line: string;
+  chart: { label: string; width: number; height: number; baseline: number; labelY: number; bars: Bar[] };
   table: { caption: string; columns: string[]; rows: { head: string; cells: string[] }[] };
 }
 
@@ -129,10 +151,17 @@ export function isFigures(figures: unknown): figures is TrendFigures {
 
 // ------------------------------------------------------------------------------------------------ the view
 
-/** The chart's units: each period is a slot this wide, its bar a little narrower, and the tallest bar this high. */
-const SLOT = 10;
-const BAR = 8;
-const TALLEST = 100;
+/** The chart's units, pixels at its natural size (the approved picture of p43): each period is a slot, its bar a little narrower; the
+ * tallest bar is this high, with room above it for its count and below the baseline for the labels. Past twelve periods the slots
+ * narrow so that the chart stays twelve slots wide, and a label is written on every n-th period only, where it fits. */
+const SLOT = 70;
+const GAP = 8;
+const TALLEST = 150;
+const ABOVE = 22;
+const BELOW = 26;
+const WIDEST = 12 * SLOT;
+const LABEL_ROOM = { week: 48, month: 64 } as const;
+const hundredths = (n: number): number => Math.round(n * 100) / 100;
 
 /** One trend's figures as the page draws them: the sentence, a bar for each period of the window and the table of the same figures. */
 export function trendView(id: string, figures: TrendFigures, marking: string): TrendView {
@@ -156,20 +185,41 @@ export function trendView(id: string, figures: TrendFigures, marking: string): T
   const measure = result.measure === "sum" ? TREND_WORDS.sum(definition.measure_field ?? "the chosen property") : TREND_WORDS.count;
   const first = formatDay(periods[0] ?? figures.window_start);
   const last = formatDay(periods[periods.length - 1] ?? figures.as_of);
+  // Hand-off 019: the window (now less `weeks`) touches one Monday-week more than `weeks`, and the table draws each:
+  // the sentence says the number of weeks drawn, so that it and the table agree. A month's trend keeps its period in weeks, as chosen.
+  const sentence = trendSentence(result.interval === "week" && periods.length > 0 ? { ...figures, definition: { ...definition, weeks: periods.length } } : figures);
+  const busiest = most > 0 ? totals.indexOf(most) : -1;
+  const slot = periods.length <= 12 ? SLOT : hundredths(WIDEST / periods.length);
+  const bar = Math.max(1, hundredths(slot - Math.min(GAP, slot / 4)));
+  const every = Math.max(1, Math.ceil(LABEL_ROOM[result.interval === "month" ? "month" : "week"] / slot));
+  const baseline = ABOVE + TALLEST;
   return {
     id,
     title: definition.title,
     period: TREND_WORDS.period(formatDay(figures.window_start), formatDay(figures.as_of)),
     countedOn: TREND_WORDS.countedOn(formatDay(figures.as_of)),
     marking: TREND_WORDS.marking(marking),
-    sentence: trendSentence(figures),
+    sentence,
+    line: busiest >= 0 ? TREND_WORDS.busiest(sentence, formatDay(periods[busiest] as string), formatNumber(most)) : TREND_WORDS.none(sentence),
     chart: {
       label: TREND_WORDS.chart(definition.title, periods.length, result.interval === "month" ? TREND_WORDS.months : TREND_WORDS.weeks, first, last, most > 0 || !below ? formatNumber(most) : undefined, below),
-      width: Math.max(1, periods.length) * SLOT,
-      height: TALLEST,
+      width: Math.round(Math.max(1, periods.length) * slot),
+      height: baseline + BELOW,
+      baseline,
+      labelY: baseline + 18,
       bars: totals.map((total, i) => {
-        const height = most === 0 || total <= 0 ? 0 : Math.round((total / most) * TALLEST * 100) / 100;
-        return { x: i * SLOT + (SLOT - BAR) / 2, y: Math.round((TALLEST - height) * 100) / 100, width: BAR, height };
+        const height = most === 0 || total <= 0 ? 0 : hundredths((total / most) * TALLEST);
+        const y = hundredths(baseline - height);
+        return {
+          x: hundredths(i * slot + (slot - bar) / 2),
+          y,
+          width: bar,
+          height,
+          middle: hundredths(i * slot + slot / 2),
+          count: formatNumber(total),
+          countY: hundredths(y - 6),
+          ...(i % every === 0 ? { label: shortLabel(periods[i] as string, result.interval) } : {}),
+        };
       }),
     },
     table: {

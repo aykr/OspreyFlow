@@ -94,9 +94,9 @@ describe("Managing the screening lists on the GOV.UK tree (Scenario SL)", () => 
     const done = await post(w, TEMPLATE_IMPORT);
     expect(done.status).toBe(303);
     expect(done.headers["location"]).toBe(PAGE);
-    expect(sent(w, "POST", "/v1/studio/screening-lists").map((c) => [c.path, c.body === "" ? null : JSON.parse(c.body)])).toEqual([
-      ["/v1/studio/screening-lists", { name: "Sanctions sample C", template: "ofac_sdn", location: "lists/sample_sanctions.csv", mapping: null }],
-      ["/v1/studio/screening-lists/list-3/refresh", null],
+    expect(sent(w, "POST", "/v1/screening-lists").map((c) => [c.path, c.body === "" ? null : JSON.parse(c.body)])).toEqual([
+      ["/v1/screening-lists", { name: "Sanctions sample C", template: "ofac_sdn", location: "lists/sample_sanctions.csv", mapping: null }],
+      ["/v1/screening-lists/list-3/refresh", null],
     ]);
     expect(bannerOf((await w.get(PAGE)).text)).toBe("Added and imported: Sanctions sample C is now version 1: 12 entries; 12 added, 0 changed, 0 delisted");
   });
@@ -114,11 +114,11 @@ describe("Managing the screening lists on the GOV.UK tree (Scenario SL)", () => 
     const short = await post(w, { ...BLANK, col_ref: "", col_primary_name: "", party_column: "" });
     expect(short.status).toBe(400);
     expect(summaryOf(short.text)).toBe("Still to give: the reference column, the name column, the column that says person or organisation.");
-    expect(sent(w, "POST", "/v1/studio/screening-lists")).toHaveLength(0);
+    expect(sent(w, "POST", "/v1/screening-lists")).toHaveLength(0);
     expect(importGaps(importFormFrom({ template: "ofac_sdn" }))).toEqual(["a name", "the file"]);
     const done = await post(w, BLANK);
     expect(done.status).toBe(303);
-    expect(JSON.parse(sent(w, "POST", "/v1/studio/screening-lists")[0]?.body ?? "{}")).toEqual({
+    expect(JSON.parse(sent(w, "POST", "/v1/screening-lists")[0]?.body ?? "{}")).toEqual({
       name: "Watch list D",
       template: "blank",
       location: "lists/watch_d.csv",
@@ -141,7 +141,7 @@ describe("Managing the screening lists on the GOV.UK tree (Scenario SL)", () => 
     // sends none, so the route's "one way to type" is met.
     const person = await post(w, { ...BLANK, name: "Watch list E", party: "Person", party_column: "party" });
     expect(person.status).toBe(303);
-    const mapping = (JSON.parse(sent(w, "POST", "/v1/studio/screening-lists").at(-2)?.body ?? "{}") as { mapping?: Record<string, unknown> }).mapping;
+    const mapping = (JSON.parse(sent(w, "POST", "/v1/screening-lists").at(-2)?.body ?? "{}") as { mapping?: Record<string, unknown> }).mapping;
     expect([mapping?.["entity_type"], mapping?.["entity_type_column"]]).toEqual(["Person", null]);
   });
 
@@ -160,7 +160,7 @@ describe("Managing the screening lists on the GOV.UK tree (Scenario SL)", () => 
     expect(place).toMatch(/name="action" value="refresh">Refresh now<span class="govuk-visually-hidden">: Sanctions sample A<\/span><\/button>/);
     const res = await post(w, { action: "refresh", list: "list-sanctions-a" });
     expect(res.status).toBe(303);
-    expect(sent(w, "POST", "/refresh").map((c) => [c.path, c.body])).toEqual([["/v1/studio/screening-lists/list-sanctions-a/refresh", ""]]);
+    expect(sent(w, "POST", "/refresh").map((c) => [c.path, c.body])).toEqual([["/v1/screening-lists/list-sanctions-a/refresh", ""]]);
     expect(bannerOf((await w.get(PAGE)).text)).toBe("Refreshed: Sanctions sample A is now version 4: 12 entries; 12 added, 0 changed, 0 delisted");
   });
 
@@ -247,9 +247,9 @@ describe("Managing the screening lists on the GOV.UK tree (Scenario SL)", () => 
       expect(textOf(placeOf(res.text))).toMatch(/is not available to you: it needs rights you do not hold, or the dataset is not one of yours\.$/);
     }
     expect(author.conduit.calls.filter((c) => c.method !== "GET").map((c) => c.method + " " + c.path)).toEqual([
-      "POST /v1/studio/screening-lists",
-      "POST /v1/studio/screening-lists/list-sanctions-a/refresh",
-      "PUT /v1/studio/screening-lists/list-sanctions-a/schedule",
+      "POST /v1/screening-lists",
+      "POST /v1/screening-lists/list-sanctions-a/refresh",
+      "PUT /v1/screening-lists/list-sanctions-a/schedule",
     ]);
     // Without the right to edit pipelines, the lists the dataset reads are not shown, and the page itself is refused.
     const noEdit = await make({ rights: ["add_ingest_files", "load_screening_lists"] });

@@ -75,7 +75,7 @@ describe("the Studio's Sources on the GOV.UK tree (Scenario SN)", () => {
     ]);
     // v9's tag "ok" is green; its file a grey hint under the name; the page headed and introduced in v9's words.
     expect([...res.text.matchAll(/<strong class="govuk-tag ([^"]*)">\s*Registered\s*<\/strong>/g)].map((m) => m[1])).toEqual(["govuk-tag--green", "govuk-tag--green"]);
-    expect(res.text).toMatch(/<\/a><span class="govuk-hint govuk-!-font-size-16 govuk-!-margin-bottom-0">calls_2026\.csv<\/span><\/th>/);
+    expect(res.text).toMatch(/<\/a><span class="govuk-hint govuk-!-font-size-16 govuk-!-margin-bottom-0 govuk-!-display-block">calls_2026\.csv<\/span><\/th>/);
     expect(/<h1[^>]*>\s*Data sources\s*<\/h1>/.test(res.text)).toBe(true);
     expect(/<title>[^<]*Data sources/.test(res.text)).toBe(true);
     expect(textOf(res.text)).toContain("A source is declared once and can feed any number of pipelines.");

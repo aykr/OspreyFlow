@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ADMIN_ASK_SAFEGUARDS_WORDS as W } from "../../server/views/adminAskSafeguardsWords.js";
 import { testClock } from "../support/clock.js";
 import { FRAME_READS } from "../support/frameRead.js";
@@ -34,7 +34,7 @@ import { ALERTS, NAMES, WATCH_ASK } from "./adminAskSafeguardsWorld.js";
 
 const HOME = "/admin?section=ask-safeguards";
 const NOWHERE = "/nothing-is-served-here";
-const ADMINISTRATION = ["administer_system", "manage_people", "manage_models", "manage_dashboards", "read_audit", "manage_organisation"];
+const ADMINISTRATION = ["administer_system", "manage_people", "manage_models", "read_audit", "manage_organisation"];
 
 const conduits: AskSafeguardsConduit[] = [];
 afterEach(async () => {

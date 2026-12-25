@@ -17,9 +17,17 @@
    "status": 200,
    "body": {
     "rights": [
-     "investigate",
      "edit_graph",
-     "trace_ownership"
+     "read_documents",
+     "search_records",
+     "trace_ownership",
+     "watch_in_case",
+     "work_boards",
+     "work_brief",
+     "work_dossiers",
+     "work_graph",
+     "work_matches",
+     "write_case_reports"
     ]
    }
   },

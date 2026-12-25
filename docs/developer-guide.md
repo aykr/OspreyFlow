@@ -3,7 +3,7 @@
 The service is an open-source intelligence mapping platform for crime analysis, anti-money-laundering,
 fraud detection, and event monitoring and alerting.
 
-For data engineers: the people who bring data into the service. It covers the Ingest Studio from a
+For data engineers: the people who bring data into the service. It covers Load data from a
 first pipeline to a scheduled one, the domain model data is mapped into, the rules a load must
 pass, and the interfaces a data engineer uses beyond the screens. It describes what is built, and
 says plainly where something is not yet.
@@ -37,10 +37,18 @@ what is "coming".
 <!-- document-control:begin -->
 ## Document control
 
-**Version 1.64** · 2026-12-22 · For OspreyFlow v0.7.6 · Issued
+**Version 1.72** · 2026-12-25 · For OspreyFlow v0.7.7 · Issued
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 1.72 | 2026-12-25 | The 0.7.7 release cut: the guide is for OspreyFlow v0.7.7 (it named v0.7.6). |
+| 1.71 | 2026-12-24 | Appendix A no longer names the build folder's path (Core's own check says Core names no Build folder; INT, from the whole run). |
+| 1.70 | 2026-12-24 | §3 to §6 and §8 written again to Load data's pages as built (adviser 048): the seven sections in the menu's order; the Pipeline editor (sources, transformations and the domain model's items and links on a canvas, the suggested mapping, Fold every box), Test before loading and Deploy in place of the old chain, Verify and Publish; Make live, versions and proposed entity and link types; load rules for the dataset and per pipeline; test-then-load; undo from the run's page; Releases and Promote to live; held rows in Load data; merging submitted data; the reference and screening lists' home; the SQL step's memory limit. "Pipeline" on the page and in the text; "recipe" only for the file and the API. The Ingest Studio's banner, back link and key are gone. Words only: the pictures are seat 4's. |
+| 1.69 | 2026-12-24 | Pictures (hand-off 050): the dataset map, the Pipeline editor, the Domain model, a source, Runs, Test before loading, Load rules and Data feeds retaken from the pages as built on 24 December 2026 (seat 2's picture run), cropped to what each section speaks of, with captions saying what to look at; the profile, the mapping and held rows, with no fitting new shot, are captioned as older screens, to be retaken. Version set at merge. |
+| 1.68 | 2026-12-24 | §9.1 and Appendix A (060): the table of what each route needs is written from the route register, not by hand, and a test holds it to the register (the rights split's `work_graph`, `manage_datasets` and `manage_connections` where `investigate` and the whole of `administer_system` stood); a page on why 602 routes became 542 and the ten principles of a new route; Appendix A for a script that called 0.7.6, written from the owner's final list. §2 and §7.8 no longer name the retired `investigate`. |
+| 1.67 | 2026-12-24 | Checked against the integration head (056): §10 says where front-end code goes (the shell, the areas and their walls, ADR-163), how a route is added (the owner's rule, the route card and the API register, with the register's 542 routes), and which workflows run when (the CI on every change; `demos`, `exit-tests` and `slice-line` on request); §1's tier table names the four places as they are on screen and the level 0 picture's text no longer names reporting. |
+| 1.66 | 2026-12-23 | The seven routes API-3f retired (save a view, a case's tab, seed, a case's conversations, cross-filter, a rule's change, a sentence's read) are no longer named; a script that put items on a case with `seed` uses `POST …/working-set/add-by-ids` (0.7.7 API-3f). Row added by INT (the merge came without one). |
+| 1.65 | 2026-12-23 | §9.1: the API's OpenAPI document is read at `GET /v1/admin/api-reference` by holders of `manage_system` alone; `GET /v1/openapi.json` is retired (API-DOC, the owner's answer of 23 December 2026). |
 | 1.64 | 2026-12-22 | The 0.7.6 release cut: the guide is for OspreyFlow v0.7.6 (it named v0.7.5). |
 | 1.63 | 2026-12-20 | A dataset's own case, where it said its home case (D-154): the words only. |
 | 1.62 | 2026-12-16 | The 0.7.5 release cut: the guide is for OspreyFlow v0.7.5 (it named v0.7.0). |
@@ -113,7 +121,7 @@ what is "coming".
 
 ## 1. How the service is built, for a data engineer
 
-![Level 0: the people who use the service, its three tiers joined by four ports, and the identity provider, reporting, data in and the optional outside services beside it](images/architecture/level-0.svg)
+![Level 0: the people who use the service, its three tiers joined by four ports, and the identity provider, an outside scheduler, data in and the optional outside services beside it](images/architecture/level-0.svg)
 
 The [architecture guide](architecture-guide.md) has the level 1 diagram, with the technology in each
 component, and every interface with what crosses it.
@@ -122,7 +130,7 @@ Three tiers. What passes between the Conduit and the graph store, the analytics 
 
 | Tier | What it is |
 | --- | --- |
-| **The Glass** | The browser pages, with four places: the Glass, the Ingest Studio (shown to anyone holding `edit_pipelines`), Rules and alerts, and Admin |
+| **The Glass** | The browser pages, with four places: Analyse networks, Load data (once called the Ingest Studio; shown to anyone holding `edit_pipelines`), Rules and alerts, and Admin |
 | **The Conduit** | The API. It holds the rights, the case levels and the audit, runs the loads, and judges each load with the case's rules |
 | **The Vault** | The stores: the graph store (ArcadeDB), the analytics database (DuckDB, or ClickHouse), graph compute, the models, Valkey, the object store, OpenSearch, and PostgreSQL for the Conduit's own records |
 
@@ -197,13 +205,14 @@ The same words are the service's own page **How this works** (*How data reaches 
 
 | The role holds | What it lets you do |
 | --- | --- |
-| `edit_pipelines` | Open the Ingest Studio; make and edit pipelines |
-| `verify_pipelines`, `publish_pipelines`, `run_pipelines`, `schedule_pipelines` | Verify, publish, run and schedule them |
+| `edit_pipelines` | Open Load data; make and edit pipelines |
+| `verify_pipelines`, `publish_pipelines`, `run_pipelines`, `schedule_pipelines` | Test, deploy, run and schedule them |
 | `add_ingest_files` | List and upload source files |
 | `read_held_rows`, `decide_held_rows` | See, release and reject rows a rule held (the Data Engineer's alone: an Analyst holds neither) |
 | `read_data_feeds`, `operate_schedules` | See what feeds a case; Admin → Operations |
 | `load_screening_lists`, `deploy_rules`, `read_rule_audit`, `read_alert_queue` | Screening lists and the rules that judge loads |
-| `create_case`, `work_cases`, `investigate`, `run_analysis`, `read_reports` | Work in cases alongside analysts |
+| `create_case`, `work_cases`, `work_graph`, `work_boards`, `work_dossiers`, `work_matches`, `work_brief`, `watch_in_case`, `search_records`, `read_documents`, `write_case_reports`, `run_analysis`, `read_reports`, `ask_model`, `add_site_plans` | Work in cases alongside analysts: the graph, boards, dossiers, matches, the brief, watches and the case's reports |
+| `accept_types`, `edit_target_model`, `merge_datasets`, `merge_submitted`, `review_promotions` | A dataset's model, and what is merged into it |
 
 It also carries `revert_loads`, for reverting a load (section 6.4). It attaches rules to a pipeline (section 3.8a) but does not write them: a rule written as a
 sentence needs the analyst's `keep_watches` as well as `deploy_rules`, so an analyst writes it in
@@ -211,91 +220,55 @@ Rules and alerts. It does **not** hold `edit_graph`, `confirm_inferred`, `extrac
 `export` or `read_report_feed`: those are the Analyst's and Reports Viewer's. An administrator can
 grant any single right on its own.
 
-## 3. The Ingest Studio
+## 3. Load data
 
-The Studio is one of the four places (key `I`), named **Load data** on the screen. It works for one **dataset** at a time, shown on
-the dataset line ("Dataset ‹name›", with **Change dataset** and **Who can work on it** beside it), and is reached for a case: the
-context banner says "You are in the Ingest Studio", and **← Back to case ‹name› in the Glass** returns to it. A menu down the left is
-headed **Load data** and has seven numbered sections, each a link to its first page on the same dataset; only the open section lists
-its pages. A strip, "Load data, in order:", repeats the seven as links, and a short guide under it says what the open step is for and
-links to the next.
+**Load data** is where a dataset's data comes in: its domain model, its sources, the pipelines that map them, the lists they read,
+and their runs. It works on one **dataset** at a time, never on a case: the dataset line at the top says "Dataset ‹name›", with
+**Change dataset** and **Who can work on it** beside it.
+
+**This chapter is for two readers.** Most of it is for someone building a pipeline on the page. Someone who works with a pipeline's
+file instead (the definition kept in the recipe repository, the API, or a release moved with `ospreyflow release`) will find that
+side at the end of each section, marked **In the file**. On the page and in this guide it is always a **pipeline**. The file and the
+API call it a **recipe** (`recipes/<id>.yaml`, `/v1/datasets/{dataset_id}/ingest/recipes/…`, `recipe_id`): the same thing, stored.
+
+**The menu.** A menu down the left, headed **Load data**, has seven numbered sections; only the open one lists its pages. A strip,
+"Load data, in order:", repeats them as links, each with what it is for:
 
 | Section | Its pages |
 | --- | --- |
-| **1 Domain model** (*What a dataset holds*) | **The model**: the POLE core and the packs over it (section 3.3); **Proposals and versions**: the link types analysts proposed, to accept into the draft or decline (section 7.8), and the model's versions |
-| **2 Data sources** (*Where data comes from*) | **Sources**; **Connect a source**; **Cloud storage and other services**; **A source and its settings**; **Profile of a source**; **Markings and handling codes** (section 3.4) |
-| **3 Data mappings** (*Map, test and set rules*) | **Dataset map**; **Pipeline editor** (guided or expert); **Test before loading**; **Load rules** (one pipeline's rules, chosen first). Dataset-wide load rules come in a later release |
-| **4 Lists** (*Reference and screening*) | **Reference lists** and **Screening lists** (section 8) |
-| **5 Runs and schedules** (*Load, undo, release*) | **Runs**; **One run, and undoing it**; **Run now and schedules**; **Releases**; **Publish and export** (section 3.9) |
-| **6 Data submissions** (*From analysts' cases*) | **Review submitted data** (section 1.1); **Promotions from cases** sent before submitted data began; **Drawn merges** (section 7.8) |
-| **7 Provenance reports** (*Where it all came from*) | The dataset's **Provenance report**: its sources, changes and runs |
+| **1 Domain model** (*What a dataset holds*) | **The model**; **Proposals and versions**; **Probable-match rules** (section 3.1) |
+| **2 Data sources** (*Where data comes from*) | **Sources**; **Connect a source**; **Cloud storage and other services**; **A source and its settings**; **Profile of a source**; **Markings and handling codes** (section 3.2) |
+| **3 Data mappings** (*Map, test and set rules*) | **Dataset map**; **Pipeline editor**; **Test before loading**; **Load rules** (sections 3.3 to 3.6) |
+| **4 Lists** (*Reference and screening*) | **Reference lists**; **Screening lists** (section 8) |
+| **5 Runs and schedules** (*Load, undo, release*) | **Runs**; **One run, and undoing it**; **Run now and schedules**; **Releases**; **Promote to live**; **Publish and export** (sections 3.7 and 3.8; held rows, section 6.1) |
+| **6 Data submissions** (*From analysts' cases*) | **Review submitted data**; **Promotions from cases**; **Drawn merges** (section 3.9) |
+| **7 Provenance reports** (*Where it all came from*) | **Provenance report** (section 3.9) |
 
-**Where each step stands.** A status under some section names says where it stands, from what the page read and nothing else:
-**Done** for a live domain model, a deployed pipeline or a run; what was read and found none is **Not started**, or, where the demo
-seed's load is on record, **Loaded by the demo seed** (below); what could not be read, or was not read because you do not hold its
-right, is **Not known**, never *Not started*.
+**Where each step stands.** The strip says where each section stands, from what the page read and nothing else: **Done** for a
+live domain model, a deployed pipeline or a run; **Not started** where it read and found none, or **Loaded by the demo seed** where
+the demo seed's load is on record; **Not known** where it could not read, or you do not hold the right to read: never *Not started*.
 
-**The demo seed's load.** A dataset the demo seed loaded (`ospreyflow demo add`, the HMP and Ledger packs)
-has a load on record, so Load data says so beside its state line to a holder of Edit pipelines: "Loaded by
-the demo seed on 9 December 2026: 1,203 items and 2,210 links.", or with more than one "Loaded by the demo
-seed 2 times, last on ‹day›: …", the last load's own counts, never a sum. The counts are said only to a
-reader who may see every marking the seed wrote; to anyone else the sentence ends at the date. A seed run
-that added nothing records no load (spec 09, §1.2).
+**Guide to this step.** On the first page of sections 1 to 3, a short guide says what the step is for and links to the next. On step
+1 it offers **Do this step for me**, which makes the model live ("Model version ‹n› is live."). Step 2 offers only a link, **Register
+a source**: nothing chooses a marking for you. Step 3 offers **Build the next pipeline for me** to a holder of Edit pipelines and
+Test pipelines. Each fills in the page's own defaults and writes nothing until you confirm.
 
-**A recipe** is what a pipeline is stored as: a declarative YAML description of how one source
-becomes part of the dataset's graph. What it loads goes into the dataset. **Releases** move a
-dataset's definitions (its domain model, pipelines and reference lists, never data, credentials,
-membership or owners) between environments as YAML, with `ospreyflow release export` and
-`import --dry-run` (the administration guide, section 8), or Load data › Runs and schedules › *Publish and export*.
+**The demo seed's load.** A dataset the demo seed loaded (`ospreyflow demo add`) has a load on record, so Load data says so to a
+holder of Edit pipelines: "Loaded by the demo seed on 9 December 2026: 1,203 items and 2,210 links.", or with more than one "Loaded
+by the demo seed 2 times, last on ‹day›: …", the last load's own counts, never a sum. The counts are said only to a reader who may see
+every marking the seed wrote; to anyone else the sentence ends at the date. A seed run that added nothing records no load (spec 09,
+§1.2). Its run's report says "Loaded by the demo seed, not by a pipeline.", and it is shown only to the people of the unit that
+seeded it.
 
-### 3.1 Pipelines
+### 3.1 Domain model
 
-![The dataset map in Data mappings: the sources, the pipelines and the domain model on one page, with the Detail panel](images/developer/01-studio-pipelines.png)
+![Load data › Domain model: the live version and the open draft, Make live, the packs it is built on, and its entity types, link types and reference lists](images/developer/03-domain-model.png)
 
-*Prototype screen: the released screen replaces it.*
+*The screen as built, 24 December 2026.*
 
-**Name the pipeline** and choose **New pipeline**. Each existing pipeline is listed with its version
-and status (draft, published or flagged), and **Open** takes you to it, with its drawer beside it.
-
-### 3.2 The steps of a pipeline
-
-![The Pipeline editor: sources, transformations and targets on one canvas, with the steps beside it](images/developer/02-pipeline-canvas.png)
-
-*Prototype screen: the released screen replaces it.*
-
-A pipeline is a chain of steps, each with one job:
-
-| Step | What it does |
-| --- | --- |
-| **Domain model** | What the data means: the core model, and the packs it adds. Exactly one, at the root |
-| **Source** | The registered source or file, its handling marking and its legal basis |
-| **Staging steps** | Optional: shape the rows before they are mapped (section 3.4a) |
-| **Profile** | What the source holds, column by column |
-| **Map** | How one row becomes entities and links |
-| **Extract** | Optional: finds entities in the text of Documents a map made |
-| **Enrich** | Optional: geocodes places — the local gazetteer first |
-| **Load** | Writes into the dataset. It has no settings |
-
-- **+ Source** adds another whole source → profile → map → load chain. Each source is its own
-  load, revertible on its own, and inherits the first source's marking and legal basis.
-- **+ Extract** and **+ Enrich** go after the last map. **Remove selected** never removes the
-  domain model.
-- Every change is saved as you make it. A pipeline with a cycle, a second domain model, a source
-  that reaches no load, or an extract not fed by a map is refused, in words, before it is saved.
-- **The expert steps**, a **SQL transform** and a **Fuzzy match** (section 3.4b), are offered by
-  **+ Step** in expert mode only, and only to a holder of `write_sql_transforms`, a right no
-  built-in role holds and an administrator gives on its own. Guided mode shows them read-only
-  ("Expert step, read-only here"). **Show YAML** opens the pipeline as YAML.
-
-### 3.3 Domain model
-
-![Load data › Domain model: the live version, the draft and the diagram](images/developer/03-domain-model.png)
-
-*Prototype screen: the released screen replaces it.*
-
-Every dataset has one **domain model**: the **POLE core** (people, objects, locations, events,
-organisations) and the packs over it. Load data › Domain model › The model shows it ("Domain model for ‹dataset›").
-Its packs:
+Every dataset has one **domain model**: the **POLE core** (people, objects, locations, events, organisations) and the packs over it.
+**The model** ("Domain model for ‹dataset›") shows it, with its tags: "Live: version ‹n›" or "No live version yet", and "Draft open:
+version ‹n›" or "No draft open". Its packs:
 
 | Pack | Adds |
 | --- | --- |
@@ -306,335 +279,406 @@ Its packs:
 
 A pack only adds types, or widens which types a link may join; it cannot change the core.
 
-**Draft and live.** A dataset's model has a draft and a live version, changed under
-`edit_target_model` (the Data Engineer holds it; the API is in section 9.1): a draft is edited, its
-impact read, then **made live**, and a live version can be reverted. A composite's model is never made
-live. **The first *Make live* in an environment asks who answers for the dataset**: people, a team, or
-both, as Admin → System allows, never a service account. It refuses to go live without them ("who
-answers for this dataset?"), makes the dataset's own case, named for it, and makes them its
-Authors. *Coming:* a *Make live* screen in the Studio; until then the route is the way.
+**Change it in a draft, then make it live.** Changes need `edit_target_model` (the Data Engineer holds it).
 
-### 3.4 Sources and connectors
+1. Edit the draft: add an entity type or a link type, or change one.
+2. **See the impact**: what changes, the pipelines that will need attention, the cases that read this dataset and the composites that
+   include it.
+3. **Make live** ("Make version ‹n› live"). Loaded data is never rewritten. A pipeline the change affects is **flagged**, and its
+   scheduled runs stop until it is deployed again.
+4. **Discard draft** throws the draft away.
 
-![A source and its settings: where the data comes from, its marking and how often it refreshes](images/developer/04-source.png)
+**The first *Make live*** asks **Who answers for this dataset**: "This is the dataset's first Make live. Name who answers for it:
+they become the Authors of the dataset's case." Tick yourself, give a team by its name, or both (as Admin › System allows; never a
+service account). Without them it is refused: "Name who answers for this dataset: tick yourself, or give a team." It makes the
+dataset's own case, named for it.
 
-*Prototype screen: the released screen replaces it.*
+**Versions.** **Version history** lists the live version and each previous one. **Open a draft from version ‹n›** starts a draft
+from an earlier version: "A draft was opened from version ‹n›. It goes live as version ‹m› when made live." That is how a model goes
+back. A composite's model is never made live.
+
+**Proposals and versions.** Analysts propose new **entity types** and **link types** from their cases' sketches (the user guide).
+This page lists them: "Analysts proposed these in cases reading ‹dataset›", "‹n› to decide" or "Nothing to decide", each with who
+proposed it and the impact if made live. A proposal above your clearance is withheld.
+
+- **An entity type** shows "New type: ‹name›", "Why: “…”" and what it sits under (Person, Object, Location, Event or Organisation).
+  You may change that class ("‹name› chose Object. You can change it.").
+- **A link type** shows "What it means: “…”" and its ends ("‹A› to ‹B›, one way"). Accepting it also asks **What stands behind its
+  links?**: Direct or Probabilistic.
+- **Add to the draft model** (or **Add to the draft and go on to Make live**), or **Decline**; each asks **Why? (required)**. The
+  proposal then reads "In the draft model", "In the live model" or "Declined" in the case it came from.
+
+**Probable-match rules** set how the dataset's records are compared to say two are probably the same person (the user guide).
+
+**In the file.** **Show YAML** on The model shows the model as YAML. The API is in section 9.1; a model moves between installs in a
+release (section 3.8).
+
+### 3.2 Data sources
+
+![A source and its settings: what kind it is, its highest marking, how often it refreshes, and the pipelines that read it](images/developer/04-source.png)
+
+*The screen as built, 24 December 2026.*
 
 A source answers three things before anything else can happen:
 
-1. **Where the data is**: a file from the ingest folder, a file from your computer (uploaded into
-   the folder for you), one already on the server, or a connection (below).
-2. **Its handling marking**: the classification and handling code everything from it will carry. A
-   classification left blank is recorded as the scheme's lowest level, and the screen says so.
+1. **Where the data is**: a file in the ingest folder, a file from your computer (uploaded into the folder for you), or a connection
+   (below).
+2. **Its handling marking**: the classification and handling code everything from it will carry. A classification left blank is
+   recorded as the scheme's lowest level, and the page says so.
 3. **Its legal basis**: the power or consent the data is held under.
 
-**Connect a source** (Load data › Data sources) opens on **Name**, then asks **What kind of source is it?** The kinds are the
-connectors the service offers, in groups, some marked "(not yet available)"; **A file from your computer** is one of them, uploaded
-into the ingest folder and then chosen as where the data is. The page then asks where the data is, its handling marking, its legal
-basis and the units its rows may name, and **Create draft** keeps them as a pipeline's source.
-
-**Cloud storage and other services** lists, read-only, the services your administrator has declared (name and kind) that your
-datasets can reach; it shows no address and no key. A service's access key is never shown, here or anywhere: it is set, replaced or
-removed in Admin › Connections by a holder of `administer_system` (administration guide), and every use of it is audited without it.
-This page has no form. Where no service is declared it says so.
-
 **Sources** lists the dataset's sources and the files in its folder that no source reads yet, in one table: each registered source
-with its file, columns (a link to its profile), marking and refresh; each unregistered file marked "Not registered yet" with a
-**Register** button. **A source and its settings**, **Profile of a source** and **Markings and handling codes** each open
-straight on the dataset's first source, with its record, its profile table or its governance form at once; **Change source**, the
-first link on each, lists the dataset's sources to choose another. Nothing is saved until you press **Save**.
+with its file, columns (a link to its profile), marking and refresh; each unregistered file marked "Not registered yet", with
+**Register**. A source's refresh can be paused (**Pause the refresh**) and resumed.
 
-**Register a source** (Load data › Data sources › Sources) offers three kinds of read beside files: a **SQL** table (its
-columns), an **API** path (where its records are in the answer) and **JSON** (a file pattern and where
-its records are). Each read lands as its source's own file under the ingest folder's `uploaded/`
-folder, so a pipeline reads it like any file. A connection is
-named by an administrator (`/v1/admin/connections`, with a test), and its secret is given to the
-Conduit alone (`OSPREY_CONNECTION_SECRET_<NAME>`), never written into a recipe. A connector reaches no
-private host, this machine or the cloud's metadata service unless the operator admits that host or
-network in `osprey.yaml`'s `connectors.private_hosts` (administration guide, appendix A). A source's
-refresh can be paused and resumed. Registering asks for a marking, a handling code, an originator, an owning unit and a legal basis,
-and the form says so before you send it: each of those labels reads "(required)". Admin → Connections names a connection of each kind: *Files*,
-*SQL database*, *HTTP API* or *JSON files*, with its read-only login and the name of its secret.
+**Connect a source** asks for a **Name**, then **What kind of source is it?**: the connectors the service offers, in groups ("Greyed
+formats have no connector built yet."), with **Upload a file** among them. Then **Where is the data?** and **Highest marking it may
+hold**, and **Connect and profile it** keeps it as a source and profiles it.
 
-**File connectors.** The catalogue lists every kind of source the service is designed for —
-communications records, mobile-device extractions, financial records, vehicle and movement data,
-generic files, documents and media — and marks each as available or not. Available among them: generic
-CSV, call records (day-first dates), cell sites (WGS 84 co-ordinates) and seizure records. A connector
-is a small profile file in `connectors/`; adding one needs the Conduit restarted.
+**Register a source** takes five steps (Connection, File, What to read, Governance and refresh, Check and register) and reads one of:
+a **SQL database** table, an **API** path (where its records are in the answer), **JSON files** (a file pattern and where its records
+are), an **S3 bucket** (CSV or Parquet), or **Athena** (a table, whole, or a named query saved in Athena). Each read lands as its
+source's own file under the ingest folder's `uploaded/` folder, so a pipeline reads it like any file. The governance step asks for a
+marking, a handling code, an originator, an owning unit and a legal basis; each of those labels reads "(required)".
 
-### 3.4a Staging steps
+**Cloud storage and other services** lists, read-only, the services your administrator has declared that your datasets can reach,
+by name and kind; it shows no address and no key. Keys "are set, replaced and removed by an administrator in Admin › Connections. A
+key is never shown back." Every use of one is audited without it. The page has no form.
 
-Between a source and its map, a pipeline may shape its rows with **staging steps**, each a step of
-the pipeline with a drawer of typed settings (no expressions in guided mode): **lookup**, **join**,
-**filter**, **derive** (concatenate, split, substring, parse a date, arithmetic, a case-by-case value,
-normalise), **union** and **dedupe**. Each drawer shows a **live sample** over the first ten rows of
-each source, refused in the same words a save would be, and the Map maps the last step's table,
-profiled. A run records each step's counts; *coming:* drawing them on the run's report.
+**A source and its settings**, **Profile of a source** and **Markings and handling codes** each open on the dataset's first source:
+"Showing ‹name›. To see another source, choose Change source." Nothing on the markings form is saved until you press **Save**.
+
+![The profile of a source: each column's type, gaps, distinct values and what it looks like (an older screen, taken before 15 December 2026 and to be retaken)](images/developer/05-profile.png)
+
+*The screen as built, 24 December 2026.*
+
+**The profile** reads up to 10,000 rows (or the whole source, if smaller) and shows, for each column, its inferred type and how sure
+that is, how often it is empty, how many distinct values it has, five sample values, and which known patterns it matches (a phone
+number, an IMEI, a date…) and how often. A share is never rounded up to 100% when it is not. **What will hurt later** names the
+problems before they reach the graph: mixed date formats, a timezone that cannot be told, an encoding other than UTF-8, rows with
+differing column counts, and apparent duplicates. Someone not cleared for the source's marking sees the samples' shape only: letters
+as `A`, digits as `#`. A source is mapped only once its profile has run.
+
+**Connections and private hosts.** A connection is named by an administrator in Admin › Connections (*Files*, *SQL database*, *HTTP
+API* or *JSON files*, each with its read-only login and the name of its secret, tested there), and its secret is given to the
+Conduit alone (`OSPREY_CONNECTION_SECRET_<NAME>`), never written into a pipeline. A connector reaches no private host, this machine
+or the cloud's metadata service unless the operator admits that host or network in `osprey.yaml`'s `connectors.private_hosts`
+(administration guide, appendix A).
+
+**File connectors.** The list of kinds names every kind of source the service is designed for (communications records,
+mobile-device extractions, financial records, vehicle and movement data, generic files, documents and media) and greys those with
+no connector yet. Available among them: generic CSV, call records (day-first dates), cell sites (WGS 84 co-ordinates) and seizure
+records. A connector is a small profile file in `connectors/`; adding one needs the Conduit restarted.
+
+### 3.3 The dataset map
+
+![The dataset map in Data mappings: the sources on the left, the pipelines in the order they run in the middle, and the domain model on the right](images/developer/01-studio-pipelines.png)
+
+*The screen as built, 24 December 2026.*
+
+**Dataset map** is the dataset on one page: "Sources on the left, the domain model on the right; pipelines join them. Select
+anything to see it here." The **Detail** panel says what you chose and offers **Open in the pipeline editor**; a source or a type
+nothing maps is counted ("‹n› not mapped"). **The map in tables** gives the same as tables.
+
+### 3.4 The Pipeline editor
+
+![The Pipeline editor: what to add (sources, transformations, the domain model's items) beside the canvas, and How to build a pipeline with its keys](images/developer/02-pipeline-canvas.png)
+
+*The screen as built, 24 December 2026.*
+
+A pipeline takes one or more sources, shapes their rows, and maps each row to the domain model's items and links. In the **Pipeline
+editor** you build it on a canvas from the palette **Add to the pipeline**, in four groups: **Sources**, **Transformations**,
+**Domain model: items** and **Domain model: links**.
+
+1. **Add a source** from the dataset's sources.
+2. **Add transformations** between the source and the targets, if the rows need shaping (section 3.4a).
+3. **Add the targets**: an item of the domain model (a Person, a Phone…) or a link between two items.
+   - **An item** asks for its **Entity type**, what to **Match on** (the property that identifies it) and, **When a record
+     matches**: **Use it, or create**, **Use it only**, or **Create**.
+   - **A link** asks for its **From item**, its **To item** and its **Link type for this link**, named by its label ("Held at"),
+     never the key the file stores (`HELD_AT`). A link may take its time from a column (**When it occurred**); a link with a time
+     can mark text a model may later read.
+4. **Map its fields**: **Bind ‹field›** to a **Column**, through an **Adapter** where the value needs one, and a **Part** where the
+   adapter gives several (below).
+5. **Use the suggested mapping** proposes the whole map from the source's profile and shows it before and after: **Accept** or
+   **Not now**.
+
+![The Pipeline editor, mapping a source to entities and links on the canvas (an older screen, taken before 15 December 2026 and to be retaken)](images/developer/06-mapping.png)
+
+*The screen as built, 24 December 2026.*
+
+**Guided** and **Expert** change only how the canvas is laid out. **Fold every box** (and **Unfold every box**) folds the boxes to
+their titles. Every change is saved as you make it.
+
+**Transforms are Knowledge Adapters, never expressions.** The service has no expression or scripting language. An adapter is one of
+a fixed set, each tested: `msisdn`, `imei`, `imsi`, `email`, `datetime`, `person_name`, `address`, `iban`, `card`,
+`coordinate_lon`, `coordinate_lat`, `geometry_ref`, `polygon_ref`, `grid_ref` and `postcode`. Some take more than one column
+(co-ordinates two, a grid reference three). A structured result is bound one part at a time, such as `person_name(part=family)`. A
+transform that does not exist yet is a new adapter, written with golden test cases, not something typed into a pipeline.
+
+**Handling and provenance** come from the source; an item may **tighten** its handling, never loosen it. What a pipeline loads is
+*asserted*: it came from a source, not a model.
+
+**Refused when saving, in words**, with "The pipeline was not saved.":
+
+- a pipeline that writes nothing ("This pipeline writes nothing yet. A pipeline must finish in at least one item or link");
+- an item with no choice for **When a record matches**;
+- a source not ready to map ("This pipeline's source is not ready to map yet");
+- a copy someone else changed since you opened it ("Someone changed this pipeline");
+- a cycle, a second domain model, a source that reaches no load, or an extract not fed by a map;
+- a link of a type the domain model marks as probabilistic, `SAME_AS` or `NOT_SAME_AS` (resolution writes those, never a pipeline),
+  an unknown type, a property the domain model does not have, and a link's model-readable text with no time.
+
+**In the file.** **Open the pipeline's definition** shows what the editor stores, read-only: the recipe, as YAML, which deploying
+commits to `recipes/<id>.yaml` in the deployment's recipe repository.
+
+### 3.4a Transformations
+
+Between a source and its targets, a pipeline may shape its rows with **transformations**, each a box with typed settings (no
+expressions): **Lookup**, **Join**, **Filter**, **Derive** (concatenate, split, substring, parse a date, arithmetic, a case-by-case
+value, normalise), **Union** and **Dedupe**. Each shows a **live sample** over the first ten rows of each source, refused in the same
+words a save would be, and the targets map the last transformation's table, profiled. A run records each one's counts.
 
 ### 3.4b The expert steps
 
-An expert step is for what the guided steps cannot say. Its drawer says "An expert step: it needs the
-right to write SQL transforms, and every run report and Test disclose it." Without
-`write_sql_transforms` the step is read-only, and a change to it is refused ("…which needs the right
-to write SQL transforms (write_sql_transforms), granted by an administrator. The pipeline's other
-steps can be edited without it.").
+An expert step is for what the transformations cannot say: a **SQL transform** or a **Fuzzy match**. Both are offered only to a
+holder of `write_sql_transforms`, a right no built-in role holds and an administrator gives on its own; to anyone else an expert step
+already in a pipeline is read-only, and a change to it is refused ("…which needs the right to write SQL transforms
+(write_sql_transforms), granted by an administrator. The pipeline's other steps can be edited without it."). Its box says "An expert
+step: it needs the right to write SQL transforms, and every run report and Test disclose it."
 
-- **SQL transform** asks for a **Step name**, the **Tables it reads**, one **SELECT**, and **What it
-  does, in plain words**; **Check SQL** checks it. It runs in a private, locked DuckDB with no file,
-  network or temporary folder, one thread, 512 MB of memory and 30 seconds, and returns at most
-  1,000,000 rows or 256 MB. What the sandbox refuses is said in words: a SELECT that "reads a file or
-  the network, which is disabled by configuration", that "cannot be read as SQL", that "names a table
-  or function that does not exist in the sandbox", or more than one statement.
-- **Fuzzy match** compares a **Left table** with a **Right table**, each comparison by *Name
-  similarity (Jaro-Winkler)*, *Spelling distance (Levenshtein)* or *Exactly the same*, within a
-  **Blocking key** (exact, soundex or year), above a **Threshold** (0.85 unless you choose; part of
-  the pipeline's version), with a **Column to bring across**. It is always the last staging step, and
-  more than a million pairs without a blocking key is refused. It writes an **inferred** `SAME_AS`
-  between two elements of the map, never a merge: a person confirms it.
+- **SQL transform** asks for a **Step name**, the **Tables it reads**, one **SELECT** (at most 20,000 characters) and **What it
+  does, in plain words**; **Check SQL** checks it. It runs in a private, locked DuckDB with no file, network or temporary folder:
+  one thread, 512 MB of memory for DuckDB inside a process capped at 1,024 MB plus eight times its inputs, 30 seconds, and at most two
+  at once. It returns at most 1,000,000 rows or 256 MB. What the sandbox refuses is said in words: a SELECT that "reads a file or the
+  network, which is disabled by configuration", that "cannot be read as SQL", that "names a table or function that does not exist in
+  the sandbox", or more than one statement.
+- **Fuzzy match** compares a **Left table** with a **Right table**, each comparison by *Name similarity (Jaro-Winkler)*, *Spelling
+  distance (Levenshtein)* or *Exactly the same*, within a **Blocking key** (exact, soundex or year), above a **Threshold** (0.85
+  unless you choose; part of the pipeline's version), with a **Column to bring across**. It is always the last transformation, and
+  more than a million pairs without a blocking key is refused. It writes an **inferred** `SAME_AS` between two items of the map,
+  never a merge: a person confirms it.
 
-**Disclosed everywhere.** *Test* lists **Expert steps in this test**, each run's report **Expert
-steps in this run**, and 4 Runs **Expert steps in this pipeline**, each by its name, what it reads
-and its plain words.
+**Disclosed everywhere.** A test lists **Expert steps in this test**, each run's report **Expert steps in this run**, and Runs
+**Expert steps in this pipeline**, each by its name, what it reads and its plain words.
 
-### 3.5 Profile
+### 3.5 Test before loading
 
-![The profile of a source: each column's type, gaps, distinct values and what it looks like](images/developer/05-profile.png)
+![Test before loading: choose a pipeline and Test it; the test reads the source and runs the pipeline without changing the dataset](images/developer/08-verify.png)
 
-*Prototype screen: the released screen replaces it.*
+*The screen as built, 24 December 2026.*
 
-The profile reads up to 10,000 rows (or the whole source, if smaller) and shows, for each column, its
-inferred type and how sure that is, how often it is empty, how many distinct values it has, five
-sample values, and which known patterns it matches (a phone number, an IMEI, a date…) and how often.
-A share is never rounded up to 100% when it is not.
+"A test reads the source and runs the pipeline without changing the dataset. Nothing loads until the test passes and you confirm."
+**Test it** shows, for every type, how many items and links the pipeline **would create** and how many it **would reference**
+(existing ones, looked up within the dataset as you), the **Rejected rows, by cause**, and **The graph this sample would make**.
+Nothing is written.
 
-**What will hurt later** names the problems before they reach the graph: mixed date formats, a
-timezone that cannot be told, an encoding other than UTF-8, rows with differing column counts, and
-apparent duplicates.
+- **Rejections** are grouped by cause, naming the adapter and field, never the value. A value the domain model refuses (a date of
+  birth that is not a date) rejects its row; nothing is silently changed.
+- **Each source's own file.** A test reads the file a run will read, each source's in turn, not only the file chosen at Connect, and
+  records each with a hash of its contents, which the run is held to (section 3.7).
+- **Alerts this sample would raise.** The test judges the sample with the pipeline's load rules (section 3.6), each rule as its
+  author, as the load would, and lists for each alert the rule, its severity, the item it names and what a hit would do: load with an
+  alert, or hold the rows. Nothing is raised, held or written. It judges only the rows you may read in full, and names only items the
+  sample shows you. **Checks a dry run cannot judge** says which rules wait for the load, and why: one that reads money movements or
+  counts events (a test makes neither), and one that reads links already in the graph.
 
-Someone not cleared for the source's marking sees the samples' shape only: letters as `A`, digits
-as `#`. Map cannot be opened until the profile has run.
+A pipeline is deployed only after it has passed a test since its last edit: "This draft hasn't passed Test since its last edit — run
+Test again before deploying."
 
-### 3.6 Map
+### 3.6 Load rules
 
-![The Pipeline editor, mapping a source to entities and links on the canvas](images/developer/06-mapping.png)
+![Load rules: rows that do not fit, the same thing in two records, a row that disappears, the most rows a run may change, and the rules that judge a pipeline's loads](images/developer/13-checks-on-load.png)
 
-*Prototype screen: the released screen replaces it.*
+*The screen as built, 24 December 2026.*
 
-One row of the source becomes a small graph. **+ entity** adds an entity — first its POLE class,
-then its type; **+ link** joins two. The source's fields are listed on the left with a sample of
-each; every field not yet used is shown until it is mapped or marked **ignore**.
+**Load rules** decide what happens as data loads, for the whole dataset and for each pipeline.
 
-For each entity:
+**For the dataset:**
 
-- **Match on** — the property that identifies it — and whether a row **references an existing**
-  entity with that value or **creates a new** one.
-- **Properties**: each takes a field, several fields, a fixed value, or a value map, optionally
-  through a transform.
-- **When**: an element can depend on a field's value.
-- **Content this holds**: a Document's text, an image or a video.
+- **Rows that don't fit**: refuse them, or hold them for review.
+- **Same thing in two records**: how close two records must be to be the same thing (Strict, Balanced or Broad).
+- **A row that disappears from the source**: keep it and mark it, or withdraw it.
+- **Most rows a run may change**: a number (1 to 10,000,000), or no limit.
 
-For each link: its type, and its time — not recorded, or taken from a column. A link with a time can
-mark text a model may later read. A link type is named by its label ("Held at") in the list of links,
-the form that makes one, the link's settings and on the canvas; the ontology's key (`HELD_AT`) is what
-the recipe stores, never what the Map shows.
+**For a pipeline** (chosen first): which rules judge its loads, and what a hit does here. The list holds the case's rules and the
+whole deployment's that judge data as it loads, each with its sentence or typology in words, its severity and when it runs.
 
-**Transforms are Knowledge Adapters, never expressions.** The service has no expression or scripting
-language. A transform is one of a fixed set of tested adapters: `msisdn`, `imei`, `imsi`, `email`,
-`datetime`, `person_name`, `address`, `iban`, `card`, `coordinate_lon`, `coordinate_lat`,
-`geometry_ref`, `polygon_ref`, `grid_ref` and `postcode`. Some take more than one column
-(co-ordinates two, a grid reference three). A structured result is bound one part at a time, such as
-`person_name(part=family)`. A transform that does not exist yet is a new adapter, written with
-golden test cases — not something typed into a recipe.
+- **Apply** attaches a rule to this pipeline. Until anyone chooses, every rule of the case judges the pipeline's loads; once you save,
+  only the rules you attached do.
+- **A hit here**: the load **loads with an alert**, or **holds the rows for review** (they wait under Held rows, section 6.1).
+  Holding is offered only for a rule that runs before the load commits.
+- A rule for the **Whole deployment · applies to every pipeline**: it cannot be left off, though you may make its hits hold here. A
+  rule an analyst keeps for themselves is their own watch, not a load rule, and is not listed. A rule waiting for a second person's
+  approval is listed, and runs once approved.
 
-**Handling and provenance** default from the source; an element may **tighten** its handling, never
-loosen it. Data a recipe loads is *asserted* — it came from a source, not a model.
+**Save the load rules** records your choice, with your name; it is read at every run, scheduled or not, and when held rows are
+released. You attach rules here; you do not write them: analysts write rules in Rules and alerts, as sentences or from templates.
 
-**Refused at save, in words:** a link of a type the ontology marks as probabilistic, `SAME_AS` or
-`NOT_SAME_AS` (resolution writes those, never a recipe), an unknown type, a property the ontology
-does not have, and a link's model-readable text with no time.
+### 3.7 Deploying and running a pipeline
 
-**Save draft** saves the map; it does not verify it.
+![Runs: every load into the dataset, newest first, with what it added, changed and removed, who or what started it, and its result](images/developer/07-load.png)
 
-### 3.7 Load
+*The screen as built, 24 December 2026.*
 
-![Runs and schedules: each load into the dataset, newest first, with its result](images/developer/07-load.png)
+1. **Test and deploy.** In the Pipeline editor, **Test**, then **Deploy as v‹n›**: "Deploy commits this version and neither runs nor
+   schedules it". **Deploy and run now** does both. A deploy is refused if a step cannot run here: an extract library this
+   deployment does not have, an unknown geocoder, or a handling override with no reason.
+2. **Run it.** Load data › Runs and schedules › **Run now and schedules** opens on a pipeline, chosen in its **Pipeline** select. For a
+   deployed pipeline, **Test, then load** tests it and then loads it: "Tested, then loaded.", or "The Test did not pass, so nothing
+   was loaded." **Run now** loads without testing again. Its **schedule** is below (section 6.3).
+3. **Change it.** A deployed version is never edited in place: **Reopen for editing** makes a new draft version. If the domain model
+   changes under a deployed pipeline, the pipeline is **flagged** and its scheduled runs stop until it is deployed again.
 
-*Prototype screen: the released screen replaces it.*
+**A run loads exactly the file Test checked.** "Runs on the file Test checked. If that file has changed since, or the source is
+another file, Run says so and loads nothing: run Test again first." ("reports.csv has changed since Test checked it.") To load another
+file, choose it as the source and test it. A pipeline no test has recorded a file for (one deployed before this check, or by a demo
+seed) runs on its recorded file. Scheduled and watched runs read each new export by design and are not held to it.
 
-The load writes into the case's dataset. It is **idempotent** — running the same data again adds
-nothing new — and every element it writes carries its load's id, so a load can be reverted as a
-whole.
+**What a run does.** Every row is staged in the object store first, then the graph is written, then events go to the analytics
+database and places to the map. The load is **idempotent** (the same data again adds nothing new) and every element it writes
+carries its load's id, so a load can be undone as a whole (section 6.4). A run is refused if the source is marked above your
+clearance.
 
-A load the demo seed recorded has no steps: its report says "Loaded by the demo seed, not by a pipeline.",
-and it is shown only to the people of the unit that seeded it (section 3, *The demo seed's load*).
+**Runs** lists every load into the dataset, newest first ("Run, Pipeline, When, Added, Changed, Removed, Started by, Result"), with a
+**By day** view. **One run, and undoing it** opens on the latest run: its counts, who started it, the load it wrote, **Rows this run
+held**, and **How to undo this run** (section 6.4); **Choose another run** picks another.
 
-### 3.8 Verify
+**Known limits.** A pipeline without **Dedupe**, run again on the same rows, adds their events to the analytics database a second
+time (the graph is unaffected). Items are written one at a time (links in batches), so a large source takes a while.
 
-![Test before loading: a test reads the source and runs the pipeline without changing the dataset](images/developer/08-verify.png)
+### 3.8 Releases: moving a dataset's definitions
 
-*Prototype screen: the released screen replaces it.*
+A **release** moves a dataset's definitions (its domain model, pipelines and reference lists; never data, credentials, membership or
+owners) between installs, as files.
 
-**Verify** is a dry run: nothing is written. It shows, for every type, how many entities and links
-the recipe **would create**, how many it **would reference** (existing ones, looked up within the
-case's datasets as you), how many rows were deduplicated or rejected, and the graph itself.
+- **Publish and export**: "Export writes a release as files, to move it to another environment." **Export it** needs Edit domain
+  model and Publish pipelines. **Import a release from another environment** brings one in: "Everything imported is a draft." It
+  needs Edit domain model and Edit pipelines.
+- **Releases** lists the releases exported from or brought into this dataset, newest first: each one's name, when it was made, its
+  domain model and pipelines, and where it came from.
+- **Promote to live**: "A release moves between installs as a file: export it on this install, then, on the live install, Promote to
+  live shows what would change and brings it in." It shows **What would change on live:** before it does anything.
 
-Rejections are grouped by cause, naming the adapter and field — never the value. A value the
-ontology refuses (a date of birth that is not a date) rejects its row; nothing is silently
-changed. **A recipe is published only after it has verified.**
+**In the file.** The same from the command line (the administration guide, section 8):
+`ospreyflow release export <dataset> --name <name> --release-version <version> --out <folder>`, and
+`ospreyflow release import <folder> --dataset <id> --dry-run` to see what it would change, then without `--dry-run`
+(`--replace-own-draft <version>` replaces a draft of your own). A release's pipelines are recipes, one YAML file each.
 
-**Verify reads the file a run will read.** A pipeline's source may name its own file (the source's
-settings); Verify reads that file, each source's in turn, as the run does, not only the file chosen at
-Connect. It records each file it read with a hash of its contents, which **Run now** is held to
-(section 3.9). Verify on a published recipe records the file as it is now.
+### 3.9 Data submissions and the provenance report
 
-**Alerts this sample would raise.** Beside the rejections, Verify judges the sample with the
-pipeline's checks on load (section 3.8a), each rule as its author, as the load would — and lists, for
-each alert, the rule, its severity, the entity it names and what a hit would do here: load with an
-alert, or hold the rows. Nothing is raised, held or written: the run that does this has no way to
-write. It judges only the rows you may read in full, and names only entities the sample shows you.
-Some checks cannot be judged in a dry run, and say why: one that reads money movements or counts
-events (a dry run makes neither), and one that reads links already in the graph. Those are judged
-when the load runs.
+Analysts' cases send data back to the dataset as **submitted data**: items they drew, verified by a second analyst (section 1.1).
 
-### 3.8a Checks on load
+- **Review submitted data**: "Verified data from the unit's cases, waiting to be merged into this dataset." Choose items, **Dry run
+  the chosen items**, then **Merge ‹n› into the dataset** (at most 500 at a time), or reject them, saying **Why it can't be merged**
+  ("Give a reason: the analysts see it"). "You can't merge anything you added or verified." It needs `merge_submitted`, which the Data
+  Engineer holds.
+- **Promotions from cases** lists promotions sent before submitted data began: **Approve and commit**, or **Reject with a reason**
+  (Review promotions).
+- **Drawn merges** merges a case's drawn layer into a dataset, by an Author of another dataset who may merge datasets (section 7.8).
 
-![Load rules: what happens to rows that do not fit, and when two records are the same thing](images/developer/13-checks-on-load.png)
+**Provenance report**: "Where a dataset's items came from, what changed them, and who. For data engineers and administrators." For
+the last 30 days, the last 7 or since the dataset was made: **Where the items come from**, **What changed through submitted data**
+and **Pipeline runs**, with **One item** to look one up, and **Download the report (CSV)**.
 
-*Prototype screen: the released screen replaces it.*
-
-**Checks on load**, a button at the top of a pipeline, chooses which rules judge this source's loads
-and what a hit does here. The list holds the case's rules and the whole deployment's that judge data
-as it loads, each with its sentence or typology in words, its severity and when it runs.
-
-- **Apply** attaches a rule to this pipeline. Until anyone chooses, every rule of the case judges the
-  pipeline's loads, as it always has; once you save, only the rules you attached do.
-- **A hit here** chooses what happens: **loads with an alert**, or **holds the rows for review** (they
-  wait under Held rows for a reviewer). Holding is offered only for a rule that runs before the load
-  commits.
-- **A rule for the whole deployment applies to every pipeline**: it cannot be left off, though you may
-  make its hits hold here. A rule an analyst keeps for themselves is their own watch, not a check on
-  a load, and is not listed.
-- A rule waiting for a second person's approval is listed, and runs once approved.
-
-**Save the checks** records your choice, with your name; it is read at every run, scheduled or not,
-and when held rows are released. You attach rules here; you do not write them. Rules are written by
-analysts in Rules and alerts, as sentences or from templates.
-
-### 3.9 Publish, versions and running
-
-**Publish** commits the recipe to `recipes/<id>.yaml` in the deployment's recipe repository and marks
-it published. To change a published recipe, **Reopen for editing** makes a new draft version; a
-published version is never edited in place. If the ontology changes under a published recipe, the
-recipe is **flagged**, and its scheduled runs stop until it is looked at again.
-
-A publish is refused if a stage cannot run here: an extract library this deployment does not have,
-an unknown geocoder, or a handling override with no reason.
-
-**Run now and schedules** (Load data › Runs and schedules) opens on a pipeline, chosen in its **Pipeline** select. For a deployed
-pipeline, **Test, then load** tests it (the page of Test before loading) and then loads it, in that order; a refused test stops the
-load and says so. Under it are the pipeline's **schedule** (section 6.3) and a link to *External orchestration and quota*. A draft
-shows **Deploy** and **Deploy and run now** instead, and a deployed pipeline's **Reopen for editing** makes a new draft version.
-**Runs** lists every run, each named by its pipeline and when it started; **One run, and undoing it** opens on the latest run's
-record (its counts, who started it, the load it wrote and how to undo it), with **Choose another run** at the top.
-**Publish and export** writes a release of the dataset's definitions as files and reads one back in (section 3, *Releases*). A list of
-past releases and **Promote to live** come in a later release; **Releases** says so.
-
-**Running a pipeline** loads the source. Every row is staged in the object store first, then the graph is
-written, then events go to the analytics database and places to the map. The run's report gives rows
-read, rows deduplicated, entities created and referenced, links created, rejections, rows held, and
-what the case's rules said. A run is refused if the source is marked above your clearance.
-
-**Run now runs on exactly the file Verify checked.** Before anything is read into a store, the run
-checks that each file it would read is the one Verify read, byte for byte. If the file has changed
-since ("reports.csv has changed since Verify checked it"), or the run would read another file ("Verify
-checked reports.csv; this run would read reports_corrected.csv"), it loads nothing and asks you to run
-Verify again. The Run panel therefore takes no file of its own: to load another file, choose it as the
-source and verify it. A recipe that no Verify has recorded a file for — one published before this
-check, or by the seed of a demonstration pack — runs on its recorded file as before. Scheduled and watched
-runs read each new export by design and are not held to it.
-
-**Known limits:** a re-run adds its events to the analytics database a second time (the graph is
-unaffected); and loads write one element at a time, so a large source takes a while.
+**Markings and legal basis, dates and types** carry through all of this as set on the source (section 3.2) and in the domain model
+(section 7).
 
 ## 4. Files
 
-The Studio's **Files** tab adds images, videos and text files to the case, each becoming a Document
-that can be read and extracted from (PNG, JPEG, GIF, WebP, TIFF, HEIC, MP4, MOV, WebM and plain
-text). It takes a marking and a legal basis for the files. PDF and Word documents are not read yet.
-**Adding files there needs `extract_files`**, which the Data Engineer role does not hold — an
-analyst adds them, or an administrator grants the right.
+Images, videos and text files for a case's **documents** are not added in Load data: an analyst adds them on the case's
+**Documents** page, with **Add a file**, each becoming a Document that can be read and extracted from (PNG, JPEG, GIF, WebP, TIFF,
+HEIC, MP4, MOV, WebM and plain text). It takes a marking and a legal basis for the files. PDF and Word documents are not read yet.
+**Adding files needs `extract_files`** with Editor on the case, which the Data Engineer role does not hold: an analyst adds them,
+or an administrator grants the right.
+
+The files a **pipeline** reads are the ingest folder's (section 5). A file from your computer is put there through Load data ›
+Data sources › **Connect a source**, **Upload a file**.
 
 ## 5. The ingest folder
 
-The source files a pipeline reads live in the deployment's **ingest folder**
-(`components.storage.ingest`). The service only ever **reads** it, except for its `uploaded/` folder,
-where files uploaded through the Studio land, under the case's dataset. The Studio lists files
-directly in the folder, in `uploaded/`, and in each of the case's dataset folders — never anything
-outside the folder, in deeper folders, or hidden.
+The source files a pipeline reads live in the deployment's **ingest folder** (`components.storage.ingest`). The service only ever
+**reads** it, except for its `uploaded/` folder, where files uploaded through Load data land, under the dataset's own folder
+(`uploaded/<dataset>`). Load data lists files directly in the folder, in `uploaded/`, and in each of the dataset's folders, never
+anything outside the folder, in deeper folders, or hidden.
 
-An upload is refused, in words, if its name has a folder in it, starts with a dot or is over 200
-characters; if it is empty, or over the size limit (512 MiB by default); if its kind is not one
-the service takes; or if a file of that name is already there — **nothing is ever overwritten**.
+An upload is refused, in words, if its name has a folder in it, starts with a dot or is over 200 characters; if it is empty, or
+over the size limit (512 MiB by default, `OSPREY_INGEST_MAX_UPLOAD_BYTES`); if its kind is not one the service takes; or if a file
+of that name is already there: **nothing is ever overwritten**.
 
 ## 6. After the load
 
 ### 6.1 Held rows
 
-![Held rows (captured before Rules and alerts)](images/developer/11-held-rows.png)
+![Held rows (an older screen, taken before 15 December 2026 and to be retaken)](images/developer/11-held-rows.png)
 
-A case's rules judge every load before it commits. A row a rule could not judge is **held**: it
-reaches no store until someone decides it, in Rules and alerts's **Held rows** (shared with the
-Studio's Runs and schedules, which links to it from a run that held rows), which shows why each row was held. **Release and load** writes it under a new load (it is judged again, and never
-held a second time); **Reject** needs a written reason. Listing held rows needs `read_held_rows` and
-**deciding them `decide_held_rows`**, the Data Engineer's alone (an Analyst holds neither), each asked
-with the dataset's own gate, not a level on a case.
+*The screen as built, 24 December 2026.*
 
-A rule that holds rows is shown as having fired to those who work in Load data, and in the rule audit
-(R192). A rule an analyst keeps just for themselves is never named: no held row names it, and the audit
-gives no entry of it to anyone but its owner (the owner's R208).
+A row a load rule could not judge, or one a rule says to hold (section 3.6, *Load rules*), is **held**: it reaches no store until
+someone decides it. **Held rows** is in Load data › Runs and schedules, reached from a run that held rows (**Review its held
+rows**); the run's own page lists **Rows this run held**. The page shows why each row was held.
 
-**Row numbers.** The Glass counts rows from 1: the row under the header is row 1, in held rows,
-Verify's rejected rows and a source's `row N`. The API and what is stored count from 0: a `row N`
-locator, a rejection's or held row's `row_index`, and an alert's `fired_on` `row`. A tool of your
-own that shows one of these to a person adds one. Sample rows (`…/map/sample-rows/{row_index}`)
-are indexed from 0 too.
+- **Release and load** writes the rows under a new load: "They are loaded now into this dataset, as they would have been; the load
+  rules judge them again." It needs `decide_held_rows` and `run_pipelines`: "Only someone who may decide held rows and load data can
+  release held rows."
+- **Reject** needs a written reason ("Reason (required to reject)").
+- Listing held rows needs `read_held_rows`; deciding them, `decide_held_rows`. The Data Engineer holds both; an Analyst holds
+  neither. Each is asked with the dataset's own gate, not a level on a case.
+
+A rule that holds rows is shown as having fired to those who work in Load data, and in the rule audit (R192). A rule an analyst
+keeps just for themselves is never named: no held row names it, and the audit gives no entry of it to anyone but its owner (the
+owner's R208).
+
+**Row numbers.** The pages count rows from 1: the row under the header is row 1, in held rows, a test's rejected rows and a
+source's `row N`. The API and what is stored count from 0: a `row N` locator, a rejection's or held row's `row_index`, and an
+alert's `fired_on` `row`. A tool of your own that shows one of these to a person adds one. Sample rows
+(`…/map/sample-rows/{row_index}`) are indexed from 0 too.
 
 ### 6.2 Data feeds
 
-![Data feeds: the pipelines that load into this case, and when each last ran](images/developer/10-data-feeds.png)
+![Data feeds: the pipelines that load into this case's dataset, how each runs, when it last ran and what it added or changed](images/developer/10-data-feeds.png)
 
-Beside the case's **Figures**, under **Data feeds**, anyone holding `read_data_feeds` with Viewer on a case sees the
-pipelines that load into it,
-how they run (by hand or on a schedule), and when each last ran. A run's counts are shown only to
-someone cleared for its source.
+*The screen as built, 24 December 2026.*
+
+**Data feeds** (Reports › Data feeds, for a holder of `read_data_feeds` with Viewer on the case) lists the pipelines that load into a
+case, how they run (by hand or on a schedule), and when each last ran. A run's counts are shown only to someone cleared for its
+source.
 
 ### 6.3 Schedules and watched folders
 
-A published pipeline can run on a **schedule** — every hour, every day, every weekday, every week, or
-a cron expression — in a named time zone (Europe/London by default), never more often than every 15
-minutes, since each run is a whole load. The screen previews the schedule in words with its next five
-runs.
+A deployed pipeline can run on a **schedule**, set in Load data › Runs and schedules › **Run now and schedules**: "Every hour",
+"Every day", "Every weekday", "Every week", or "Advanced (cron expression)", in a **Time zone** (Europe/London by default), never
+more often than every 15 minutes, since each run is a whole load. The page shows the **Next five runs**; **Pause schedule** stops it
+until you resume it. "Not scheduled — run by hand" is the default.
 
-It can also run when a **file arrives** in its dataset's own folder, matching a pattern such as
-`*.csv`: each file is taken once, a minute after it stops changing, one at a time.
+It can also **run when a file arrives** in its dataset's own folder, matching a filename pattern such as `*.csv`: each file is taken
+once, a minute after it stops changing, one at a time.
 
-Either way it runs **as the person who last set it**, with every check their own run would get. A
-run that is refused — they can no longer sign in, have lost the right, are no longer an Editor, or
-are cleared below the source — tells them on their alerts; **three refusals in a row pause it**.
-Admin → Operations lists every one, and Load data › Runs and schedules › Runs every one of the dataset's.
+Either way it runs **as the person who last set it**, with every check their own run would get. A run that is refused (they can no
+longer sign in, have lost the right, are no longer an Editor, or are cleared below the source) tells them on their alerts; **three
+refusals in a row pause it**. Admin › Operations lists every one, and Load data › Runs and schedules › Runs every one of the
+dataset's. **External orchestration and quota**, linked from the same page, is for runs started by a scheduler of your own.
 
-**Where people sign in with Entra ID** (a deployment on a shared platform), a schedule or watched
-folder runs as the person who set it only while they have used the service within the last 24 hours.
-Otherwise each slot is refused, in those words, and runs at its next slot after they sign in; such a
-refusal never counts toward the three that pause a schedule (administration guide, §6a.7).
+**Where people sign in with Entra ID** (a deployment on a shared platform), a schedule or watched folder runs as the person who set
+it only while they have used the service within the last 24 hours. Otherwise each slot is refused, in those words, and runs at its
+next slot after they sign in; such a refusal never counts toward the three that pause a schedule (administration guide, §6a.7).
 
-### 6.4 Reverting a load
+### 6.4 Undoing a load
 
-Every element a load writes carries its load's id, and reverting a load hides all of them from every
-read without deleting anything. Load data › Runs and schedules › **One run, and undoing it** shows a holder of `revert_loads` the command
-that reverts a run's load, to run on the deployment's host:
+Every element a load writes carries its load's id, and undoing a load hides all of them from every read without deleting anything.
+
+1. Open Load data › Runs and schedules › **One run, and undoing it** (it opens on the latest run; **Choose another run** picks
+   another). **How to undo this run** says what it will do: "This takes the run's ‹items› and ‹links› out of the dataset. Cases that
+   use them will show them as removed. The run stays in this list as Undone, and the analysts' submitted data shows it as reverted.
+   It can't itself be undone: load again instead."
+2. Say **Why are you undoing it?** ("Recorded in the audit and shown to the analysts."), in 500 characters or fewer.
+3. Press **Undo this run**. "The run was undone: what it loaded was taken out of the dataset, its held rows were discarded, and
+   every open case was told."
+
+It needs `revert_loads`: "Only a person with the Revert loads right can undo a run." A judgement or a dossier that rests on an
+item the undo takes back is kept, and marked: "Flagged for review: An item this rests on has been withdrawn." (ADR-046
+Amendment 1). The operator's command does the same from the deployment's host, with the Conduit stopped:
 `python -m scripts.seed_internal <pack> --revert-load <load id> --reverted-by <your username> --stop-api`.
-*Coming:* a revert button on the screen.
 
 ## 7. The domain model
 
@@ -945,10 +989,10 @@ is no revert on screen.
 Authors, lists each removed case that read the dataset. **Merge into the dataset** opens a sheet that
 lets you read that one layer for that one merge (recorded in the audit, and ended when the merge is
 sent or cancelled); the merge is a promotion like any other, under the same policy. **Delete…** shows
-what it would do, then "Its items are withdrawn and kept in the audit." Both need `investigate`, so a
+what it would do, then "Its items are withdrawn and kept in the audit." Both need `work_graph` and the dataset's Author level, so a
 Reports Viewer does neither. A composite case's layer is never merged, only deleted. Nothing deletes a
 layer on its own. Admin → Datasets' screen offers both as a dry run, and after the delete's dry run
-an administrator may delete the layer there too (section 9.1); the merge is done only here.
+an administrator holding `manage_datasets` may delete the layer there too (section 9.1); the merge is done only here.
 
 **Merging a drawn dataset into another.** In Data submissions › **Drawn merges**, *Merge into a dataset…* is offered for a drawn dataset
 to someone who may merge it: an Author of the target dataset holding `merge_datasets`, who reads the drawing
@@ -967,25 +1011,43 @@ what their own handling allows.
 A waiting promotion grows overdue after the days
 set in Admin → Operations (administration guide, section 9.11).
 
-## 8. Screening lists
+## 8. Reference and screening lists
 
-Sanctions, PEP and adverse-media lists are kept beside the graph, not in it, deployment-wide. In the
-Studio, **Lists › Screening lists** imports a list once for the deployment through a template for
-its publisher's format, each import that changes its rows a new version, refreshed by hand or on a
-schedule (`load_screening_lists`); each dataset then **subscribes** to the lists its rules read
-(`add_ingest_files`). A list of real people is refused unless this device's real-data exceptions name
-it. How a list raises alerts, through a rule on a screening list and when the list changes, is in the user guide, sections 7.4 to 7.6 and 7.10. A list can also be loaded,
-whole, from a YAML file on the server:
+Load data › **Lists** holds both kinds of list a dataset's pipelines and rules read.
+
+**Reference lists** ("The lists this dataset's pipelines look values up in.") are the dataset's own. **Add a reference list** asks
+for a **Name** and a **Key column (the column that identifies a row)**; a list is added without making the domain model live, and
+**Give ‹list› its rows** takes them from one of the dataset's own files in the ingest folder. A list's rows change only from a file:
+there is no adding one value by hand. Giving it rows that differ from the version kept makes a new version; the same rows make none.
+Adding a list needs `edit_target_model`; giving it rows, `add_ingest_files` ("Giving a list its rows needs the right to add ingest
+files, which you do not hold.").
+
+**Screening lists** (sanctions, PEP and adverse-media lists) are kept beside the graph, not in it, deployment-wide: "Each list is
+imported once for the deployment. This dataset's rules and lookups read only the lists it subscribes to."
+
+- **Add a screening list**, then **Import a list** (or **Add and import**), through a template for its publisher's format; each
+  import that changes its rows is a new version.
+- **Refresh now**, or a **Schedule** ("every day" or "every week", **At (UK time)**), or "Refresh by hand only". Importing,
+  refreshing and scheduling need `load_screening_lists`.
+- Each dataset **subscribes** to the lists its rules read (**Subscribe this dataset**; **Stop reading this list**), which needs
+  `add_ingest_files` and Edit pipelines. A composite dataset subscribes to none.
+- **A list of real people is refused** unless this device's `real_data_exceptions.yaml` names it: "‹dataset› is real data and is not
+  in this device's real_data_exceptions.yaml for ‹use›; nothing was kept (rule 9)". The UN and OpenSanctions templates are synthetic
+  only until licensed.
+
+How a list raises alerts, through a rule on a screening list and when the list changes, is in the user guide, sections 7.4 to 7.6
+and 7.10. A match reaches the graph only as a scored, inferred `SAME_AS`, for a person to confirm.
+
+**From the server.** `python -m scripts.refresh_screening_list "<list name>"` is the operator's form of *Refresh now*; it also lists
+the lists (`--list`), subscribes a dataset (`--subscribe … --as <person>`), schedules (`--schedule daily|weekly --hour H [--weekday
+D] --as <person>`) and stops a schedule (`--stop-schedule`). A list can also be loaded whole from a YAML file:
 
 ```
 python -m scripts.load_screening_list <file.yaml>
 ```
 
-The file names the list, whether it is synthetic, and its entries — each with an id, a listing
-(`sanction`, `pep` or `adverse_media`), an entity type (Person or Organisation), a name, and
-optionally a date of birth and country. **A list of real people is refused** unless the deployment's
-local real-data exceptions name its dataset. A match reaches the graph only as a scored, inferred
-`SAME_AS`, for a person to confirm.
+The file names the list, whether it is synthetic, and its entries, each with an id, a listing (`sanction`, `pep` or
+`adverse_media`), an entity type (Person or Organisation), a name, and optionally a date of birth and country.
 
 ## 9. Interfaces
 
@@ -998,58 +1060,229 @@ dataset's own gate, which lets in a dataset of your unit, or the one a case of y
 missing right is refused with `403` and the right's name; a case you have no level on, or a dataset
 the gate does not let you into, answers as if it did not exist.
 
-**The OpenAPI document** describes every route: `GET /v1/openapi.json` at the deployment's own address,
-signed in like every other route. Its `info.version` is the release the deployment runs (for example
-`v0.6.0`, or `dev-<commit>` off a release), the same version Admin → System shows.
+**The OpenAPI document** describes every route: `GET /v1/admin/api-reference` at the deployment's own address, read by
+holders of `manage_system` (an Administrator holds it), each operation with the right it needs (`x-osprey-right`) and
+the register's words. Admin › API register draws it. Its `info.version` is the release the deployment runs (for example
+`v0.6.0`, or `dev-<commit>` off a release), the same version Admin › System shows. `GET /v1/openapi.json`, which any
+signed-in person could read, is retired in 0.7.7 (API-DOC): a script or tool that read it reads this route as an
+administrator instead.
 
-| Method and path | Needs |
-| --- | --- |
-| `GET /v1/ingest/connectors`, `/v1/ingest/packs`, `/v1/ingest/transforms` | Signed in |
-| `GET`, `POST /v1/datasets/{dataset_id}/ingest/source-files` | `add_ingest_files`, the dataset's own gate |
-| `POST /v1/datasets/{dataset_id}/ingest/recipes`; `PATCH`, `GET …/ingest/recipes/{recipe_id}`; `GET …/ingest/recipes` | `edit_pipelines`, the dataset's own gate |
-| `PUT /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/pipeline` | `edit_pipelines`, the dataset's own gate |
-| `GET /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/profile` | `edit_pipelines`, the dataset's own gate |
-| `PUT …/row-template`; `GET …/map/sample-rows/{row_index}`; `POST …/map/handling-preview` | `edit_pipelines`, the dataset's own gate |
-| `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/verify` | `verify_pipelines`, the dataset's own gate |
-| `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/publish`; `POST …/versions` | `publish_pipelines` / `edit_pipelines`, the dataset's own gate |
-| `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/run`; `POST /v1/datasets/{dataset_id}/loads` | `run_pipelines`, the dataset's own gate |
-| `PATCH …/schedule`; `POST …/schedule/pause`, `…/resume`; `POST /v1/ingest/schedule-preview` | `schedule_pipelines` (a pipeline's, the dataset's own gate) |
-| `GET /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/runs` | `run_pipelines`, the dataset's own gate |
-| `GET …/data-feeds` | `read_data_feeds`, Viewer |
-| `GET /v1/datasets/{dataset_id}/loads`, `GET …/loads/{load_id}` | `edit_pipelines`, the dataset's own gate: the dataset's loads, each with its steps, or, for a load the demo seed recorded, its `seed` (`name`, `items`, `links`, `withheld`): the counts are null and `withheld` true unless the reader may see every marking the seed wrote |
-| `GET /v1/datasets/{dataset_id}/held-rows` | `read_held_rows`, the dataset's own gate |
-| `POST …/ingest/recipes/{recipe_id}/held-rows/release`; `POST /v1/datasets/{dataset_id}/held-rows/reject` | `decide_held_rows`, the dataset's own gate (the release also the loader's role) |
-| `GET /v1/admin/schedules` and its actions | `operate_schedules` |
-| `POST …/connection-strength`; `POST …/rarity` | `investigate`, Viewer: strengths and rarity over the working set, as the reader |
-| `GET …/strength-influencers` | `investigate`, Viewer: the legend and the case's override |
-| `PUT …/strength-influencers` | `investigate`, Author: the case's override |
-| `GET`, `POST /v1/strength-influencers`; `POST /v1/strength-influencers/{version}/approve`, `…/send-back` | `manage_strength_influencers`; never the proposer's approval |
-| `GET`, `POST …/views`; `GET …/views/{view_id}`; `POST …/views/{view_id}/share`; `DELETE …/views/{view_id}` | A level on the case to list and open; `investigate` to save, share or delete, and only the view's creator shares or deletes it |
-| `GET …/boards` and a board's reads, its matches, pictures and `…/drawn-watches` | `investigate` |
-| `POST …/boards`, a board's share and delete, `…/items`, `…/links`, `…/layout`, its matches and pictures | `submit_data` and `investigate`; only the board's creator draws |
-| `POST /v1/drawings`; `POST /v1/datasets/drawn` | `create_case` (a drawing also `submit_data` and `investigate`) |
-| `GET …/boards/{board_id}/promotions` | as a board's reads |
-| `GET /v1/datasets/{dataset_id}/promotions`, `…/promotions/{promotion_id}`; `POST …/promotions/{promotion_id}/decision` | `review_promotions`; deciding, one of the dataset's Authors, never the promotion's sender |
-| `GET /v1/datasets/{dataset_id}/removed-cases`; `GET …/layer-merges/{grant_id}` | one of the dataset's Authors (owning needs no right) |
-| `POST …/removed-cases/{case_id}/merge-sheet`; `POST`, `DELETE …/layer-merges/{grant_id}` (merge, cancel); `POST …/removed-cases/{case_id}/delete/dry-run`; `DELETE …/removed-cases/{case_id}/layer` | `investigate`, as one of the dataset's Authors |
-| `GET …/map/gazetteers` (the gazetteers a case's map searches, by name); `PUT`, `DELETE /v1/datasets/{dataset_id}/gazetteers/{gazetteer_id}` (a gazetteer of the dataset's own unit, its places copied in) | `investigate`; adding and removing, `run_pipelines` |
-| `POST /v1/admin/datasets/{dataset_id}/cases/{investigation_id}/delete` | `administer_system`, within the dataset's own unit (another unit's administrator is answered as for no such dataset) |
-| `GET …/link-types`; `POST …/link-types/promotable` | `investigate` |
-| `POST …/link-types`; `POST …/link-types/{proposal_id}/withdraw` | `propose_types`, Editor |
-| `GET /v1/datasets/{dataset_id}/model/proposals`; `POST …/proposals/{proposal_id}/accept`, `…/decline` | `accept_types`, behind the dataset's own gate |
-| `GET /v1/datasets/{dataset_id}/model`; `POST`, `PUT`, `DELETE …/model/draft`; `…/impact`; `…/make-live`; `…/revert` | `edit_target_model`, behind the dataset's own gate |
-| `GET /v1/alerts/{alert_id}` | `read_alert_queue` and Rules and alerts's own gate (403 `place_required` without it): an alert's own address, answered as a missing alert to anyone who may not open its case |
-| `GET …/ownership/{node_id}`; `POST …/ownership/{node_id}/canvas` | `trace_ownership` |
-| `GET /v1/admin/people/{user_id}/ownership` | `manage_people` |
-| `GET`, `POST /v1/admin/connections`; `POST …/connections/{id}/test`; `GET /v1/ingest/connections` | `administer_system`; the last `add_ingest_files` |
-| `/v1/studio/screening-lists` and its refresh, imports and schedule | `load_screening_lists` |
-| `…/screening-subscriptions` | `add_ingest_files` |
-| `PUT /v1/admin/datasets/{dataset_id}/owners`; `…/promotion-policy`; `GET`, `PUT /v1/admin/settings/dataset-owners` | `administer_system` |
-| `/v1/admin/models` and its engines, keys, limits, tests, defaults, usage and history | `manage_models` |
-| `/v1/admin/maps` and its providers, keys, default, areas, schedule, prefetch and history | `manage_geospatial` |
-| `GET /v1/grading-scheme` | Signed in |
-| `GET /v1/me/rights` | Signed in: your own rights |
-| `GET /v1/openapi.json` | Signed in: the OpenAPI document |
+#### How the routes were consolidated in 0.7.7
+
+0.7.6 had 602 routes; 0.7.7 has 542. They were not trimmed one by one. The rule that decided each one is
+that **one thing has one route**:
+
+- **One resource, one route.** Two kinds of person doing the same thing share a route, and the rights they
+  hold decide what each reaches and sees, in the store, never in the page. A case's removal, a case's
+  Author, a pipeline's schedule and its runs each had one route for the person who works on it and
+  another for the administrator; now each has one.
+- **The page asks for what it needs.** There is no second route for a second page. A page that wants less
+  or more of a thing asks for it with a field or a filter on the same route.
+- **A route that takes either of two rights says which it wants.** The caller never leaves it to the
+  service to guess from the rights a person holds, because the answer decides whose name goes in the
+  audit and how far the request reaches. A request says it with `as` (a case's Author hands a case over, or an
+  administrator names an Author), with `via` (a rejection that comes from a case or from a submission) or
+  with `view` (a connection read for the register wizard, or for Admin).
+- **No route without a caller.** Every route has a page, a service or a command that calls it, and a check at
+  each release finds a route that has lost its caller. 48 of 0.7.6's routes had none; they went, with
+  the old outside reporting's.
+- **A route is never replaced beside its old one.** The new one is built, every caller moved, nothing
+  shown to call the old one, and the old one removed in the same release. Appendix A lists each route
+  that left, and what a script that called it uses now.
+
+A new route is the last resort. The principles every route is held to, in plain words:
+
+1. Start from a person's task: who needs it, on which page, to do what.
+2. Reuse, then extend, then add. Look for the same thing and the same action first.
+3. One action, one route.
+4. Name the thing, then the action: `/v1/investigations/{case}/boards/{board}/share`. The case or dataset is in the
+   path, never the body.
+5. Access is part of the design: which right, which records, which fields, decided before any code, and
+   filtered by the store. A person who may not see a thing is answered as if it did not exist.
+6. A read changes nothing. Sending the same change twice does no harm, or is refused. Two people editing
+   one thing: the second is told.
+7. Predictable answers: the usual status codes, a fixed code and a plain sentence on every refusal, dates in
+   ISO 8601, and a limit on anything that can grow, with a note when it stopped early.
+8. Written down once: one line of summary, one area, its right, its request and answer in the register; the
+   OpenAPI document is made from it.
+9. Change without breaking: add fields; do not rename or remove one or change its meaning.
+10. Outside doors are different: a route for another system needs its own decision, its own kind of account,
+    limits, a version and a notice period, and is never opened by letting an outsider use an inside route.
+
+Every route that is added comes with its card (the task, the route, the three nearest routes and why none
+will do, the right and what it reaches, the request, the answer, each refusal, the audit word, its caller and
+what it replaces), and its page and tests in the same merge.
+
+#### What each route needs
+
+The table is written from the route register (`services/api/route_registry.py`), one row for each area and
+each set of rights, with its two shortest addresses and how many more it covers; Admin › API register
+shows every route. A test fails when this table and the register differ, so it cannot drift. A route that
+needs two rights needs both ("`a` and `b`"); one that takes either says so ("or"). The right is the first
+gate; these hold after it:
+
+- A case's routes (`/v1/investigations/{investigation_id}/…`) also need a level on the case: Viewer to read, Editor
+  or Author to change, as each page says. A case you have no level on answers as if it did not exist.
+- A dataset's routes (`/v1/datasets/{dataset_id}/…`, Load data's among them) ask the dataset's own gate: your
+  unit's dataset, or the one a case of yours loads into.
+- Only a board's creator draws on it, and only a view's creator deletes it. A promotion is decided by one of
+  the dataset's Authors, never by the person who sent it. A removed case's layer is merged or deleted by
+  one of the dataset's Authors. A person who is not the owner is refused with `403` and the right's name,
+  or answered as for no such record.
+- An alert's own address is answered as a missing alert to anyone who may not open its case.
+
+<!-- api-table:begin -->
+| Where in the register | Needs | Routes (the two shortest addresses, and how many more) |
+| --- | --- | --- |
+| Admin: API register | `manage_system` | `GET /v1/admin/api-reference` |
+| Admin: Ask safeguards | `manage_system` | `GET /v1/admin/system/ask-watch` |
+| Admin: Ask safeguards | `watch_ask` | `GET /v1/admin/ask-watch/words`, `GET /v1/admin/ask-watch/alerts` and 7 more |
+| Admin: Audit | `read_audit` | `GET /v1/admin/audit` |
+| Admin: Audit | `read_audit` and `manage_models` | `GET /v1/admin/audit/models` |
+| Admin: Audit | `read_audit` and `read_rule_audit` | `GET /v1/admin/audit/rules` |
+| Admin: Cases | `manage_cases` | `GET /v1/admin/cases`, `GET /v1/admin/cases/removed` and 1 more |
+| Admin: Connections | `manage_connections` | `POST /v1/admin/connections`, `POST /v1/admin/connections/{connection_id}/test` |
+| Admin: Datasets | `manage_datasets` | `GET /v1/admin/datasets/{dataset_id}/cases`, `PUT /v1/admin/datasets/{dataset_id}/egress` and 5 more |
+| Admin: Datasets | `manage_datasets`, or `manage_connections` | `GET /v1/admin/datasets` |
+| Admin: Datasets | `manage_organisation` | `GET /v1/admin/datasets/{dataset_id}/move`, `POST /v1/admin/datasets/{dataset_id}/move` |
+| Admin: Datasets | `manage_organisation` and `manage_people` | `GET /v1/admin/datasets/{dataset_id}/move/units` |
+| Admin: Demo packs | `manage_system` | `GET /v1/admin/demo-packs` |
+| Admin: Maps | `manage_geospatial` | `GET /v1/admin/maps`, `PUT /v1/admin/maps/areas` and 13 more |
+| Admin: Markings | Signed in | `GET /v1/markings`, `GET /v1/grading-scheme` and 1 more |
+| Admin: Markings | `manage_markings` | `GET /v1/admin/markings`, `POST /v1/admin/markings` and 8 more |
+| Admin: Menu | `manage_appearance` | `PUT /v1/admin/menu/order` |
+| Admin: Menu | `manage_people` | `GET /v1/admin/menu`, `PUT /v1/admin/menu` |
+| Admin: Models | `manage_models` | `GET /v1/admin/models`, `PUT /v1/admin/models/ask` and 13 more |
+| Admin: Operations | `manage_appearance` and `operate_schedules` | `PUT /v1/admin/operations/quotas/{scope}/{key}` |
+| Admin: Operations | `manage_private_rules` | `GET /v1/admin/private-rules`, `POST /v1/admin/private-rules/{rule_id}/pause` and 1 more |
+| Admin: Operations | `operate_schedules` | `GET /v1/admin/schedules`, `GET /v1/admin/operations/runs` and 1 more |
+| Admin: Organisation | `manage_organisation` and `manage_people` | `POST /v1/admin/units`, `DELETE /v1/admin/units/{name}` and 1 more |
+| Admin: Organisation | `manage_people` | `GET /v1/admin/units` |
+| Admin: People | `manage_organisation` | `GET /v1/admin/people/{user_id}/move` |
+| Admin: People | `manage_people` | `GET /v1/admin/people`, `POST /v1/admin/people` and 16 more |
+| Admin: Roles | `manage_people` | `GET /v1/admin/roles`, `POST /v1/admin/roles` and 5 more |
+| Admin: Settings | `manage_people` | `GET /v1/admin/sign-in`, `GET /v1/admin/sign-in/guests` and 1 more |
+| Admin: Settings | `manage_system` | `GET /v1/admin/settings/dataset-owners`, `PUT /v1/admin/settings/dataset-owners` |
+| Admin: Settings | `operate_schedules` | `PUT /v1/admin/settings/promotion-alert-days` |
+| Admin: System | `manage_system` | `GET /v1/admin/system`, `GET /v1/admin/system-map` and 1 more |
+| Admin: Themes | Signed in | `GET /v1/appearance`, `GET /v1/appearance/logo` |
+| Admin: Themes | `manage_appearance` | `PUT /v1/appearance`, `PUT /v1/appearance/logo` and 1 more |
+| Cases: Ask | Signed in | `GET /v1/investigations/{investigation_id}/models/engines` |
+| Cases: Ask | `ask_model` and `work_brief` | `POST /v1/investigations/{investigation_id}/questions`, `POST /v1/investigations/{investigation_id}/questions/will-read` and 2 more |
+| Cases: Ask | `extract_files` and `work_brief` | `POST /v1/investigations/{investigation_id}/questions/candidates/{candidate_id}/accept`, `POST /v1/investigations/{investigation_id}/questions/candidates/{candidate_id}/reject` |
+| Cases: Ask | `record_assessment` and `work_graph` | `POST /v1/investigations/{investigation_id}/results` |
+| Cases: Ask | `work_brief` | `GET /v1/investigations/{investigation_id}/questions` |
+| Cases: Ask | `work_graph` | `GET /v1/investigations/{investigation_id}/results`, `GET /v1/investigations/{investigation_id}/results/{result_id}` |
+| Cases: Boards | `create_case` and `work_boards`, `submit_data` | `POST /v1/drawings` |
+| Cases: Boards | `submit_data` and `work_boards` | `POST /v1/investigations/{investigation_id}/boards`, `DELETE /v1/investigations/{investigation_id}/boards/{board_id}` and 14 more |
+| Cases: Boards | `submit_data` and `work_boards`, or `propose_types` | `POST /v1/investigations/{investigation_id}/boards/{board_id}/items` |
+| Cases: Boards | `watch_in_case` | `GET /v1/investigations/{investigation_id}/drawn-watches` |
+| Cases: Boards | `work_boards` | `GET /v1/investigations/{investigation_id}/boards`, `GET /v1/investigations/{investigation_id}/boards/{board_id}` and 4 more |
+| Cases: Case brief | Signed in | `GET /v1/yardstick` |
+| Cases: Case brief | `record_assessment` and `work_brief` | `POST /v1/investigations/{investigation_id}/gaps`, `POST /v1/investigations/{investigation_id}/judgements` and 1 more |
+| Cases: Case brief | `work_brief` | `GET /v1/investigations/{investigation_id}/gaps`, `GET /v1/investigations/{investigation_id}/brief` and 3 more |
+| Cases: Case brief | `work_cases` and `work_brief` | `PUT /v1/investigations/{investigation_id}/purpose`, `PUT /v1/investigations/{investigation_id}/brief/priority` and 10 more |
+| Cases: Case reports | `read_reports` | `GET /v1/investigations/{investigation_id}/reports`, `GET /v1/investigations/{investigation_id}/published/reports` and 1 more |
+| Cases: Case reports | `record_assessment` and `write_case_reports` | `POST /v1/investigations/{investigation_id}/canvas-reports`, `POST /v1/investigations/{investigation_id}/canvas-reports/import` and 11 more |
+| Cases: Case reports | `write_case_reports` | `GET /v1/investigations/{investigation_id}/canvas-reports`, `GET /v1/investigations/{investigation_id}/canvas-reports/{report_id}` |
+| Cases | Signed in | `GET /v1/investigations`, `GET /v1/investigations/{investigation_id}` and 4 more |
+| Cases | `create_case` | `POST /v1/investigations` |
+| Cases | `read_data_feeds` | `GET /v1/investigations/{investigation_id}/data-feeds` |
+| Cases | `remove_case` | `DELETE /v1/investigations/{investigation_id}` |
+| Cases | `work_cases` | `PATCH /v1/investigations/{investigation_id}`, `PUT /v1/investigations/{investigation_id}/datasets` |
+| Cases | `work_graph` | `GET /v1/investigations/{investigation_id}/history`, `GET /v1/investigations/{investigation_id}/case-history` and 2 more |
+| Cases: Documents | `extract_files` and `read_documents` | `POST /v1/investigations/{investigation_id}/documents`, `POST /v1/investigations/{investigation_id}/documents/{document_id}/extract` and 2 more |
+| Cases: Documents | `extract_files` and `work_graph` | `GET /v1/investigations/{investigation_id}/ingest/candidates` |
+| Cases: Documents | `read_documents` | `GET /v1/investigations/{investigation_id}/documents`, `GET /v1/investigations/{investigation_id}/documents/{document_id}/file` and 1 more |
+| Cases: Documents | `submit_data` and `read_documents` | `POST /v1/investigations/{investigation_id}/documents/{document_id}/candidates/{candidate_id}/place` |
+| Cases: Dossiers | `read_reports` | `GET /v1/investigations/{investigation_id}/published/dossiers`, `GET /v1/investigations/{investigation_id}/published/dossiers/{dossier_id}` |
+| Cases: Dossiers | `record_assessment` and `work_dossiers` | `POST /v1/investigations/{investigation_id}/dossiers`, `POST /v1/investigations/{investigation_id}/dossiers/{dossier_id}/gaps` and 15 more |
+| Cases: Dossiers | `work_dossiers` | `GET /v1/investigations/{investigation_id}/dossiers`, `GET /v1/investigations/{investigation_id}/dossiers/{dossier_id}` and 2 more |
+| Cases: Graph | Signed in | `GET /v1/ontology` |
+| Cases: Graph | `confirm_inferred` and `work_graph` | `POST /v1/investigations/{investigation_id}/nodes/{node_id}/confirm` |
+| Cases: Graph | `edit_graph` and `work_graph` | `POST /v1/investigations/{investigation_id}/links/{edge_id}/notes`, `POST /v1/investigations/{investigation_id}/links/{edge_id}/change` and 6 more |
+| Cases: Graph | `manage_strength_influencers` | `GET /v1/strength-influencers`, `POST /v1/strength-influencers` and 2 more |
+| Cases: Graph | `run_analysis` and `work_graph` | `POST /v1/investigations/{investigation_id}/compute/{metric}` |
+| Cases: Graph | `trace_ownership` and `work_graph` | `GET /v1/investigations/{investigation_id}/kyc/{node_id}`, `GET /v1/investigations/{investigation_id}/risk/{node_id}` and 1 more |
+| Cases: Graph | `watch_in_case` | `GET /v1/investigations/{investigation_id}/suppression-marks` |
+| Cases: Graph | `work_graph` | `POST /v1/analytics/events`, `POST /v1/analytics/geobins` and 48 more |
+| Cases: Graph | `work_matches` | `GET /v1/investigations/{investigation_id}/link-types`, `GET /v1/investigations/{investigation_id}/strength-influencers` and 1 more |
+| Cases: Matches | `ask_model` and `work_matches` | `POST /v1/investigations/{investigation_id}/clusters/{cluster_id}/explained/ai` |
+| Cases: Matches | `read_reports` | `GET /v1/resolution/jobs/{job_id}` |
+| Cases: Matches | `resolve_entities` | `POST /v1/resolution/{entity_type}/run` |
+| Cases: Matches | `resolve_entities` and `work_matches` | `POST /v1/investigations/{investigation_id}/matches/not-the-same` |
+| Cases: Matches | `work_matches` | `GET /v1/investigations/{investigation_id}/matches/decisions`, `GET /v1/investigations/{investigation_id}/resolution/threshold` and 2 more |
+| Cases: Matches | `work_matches`, or `submit_data`, `resolve_entities` | `POST /v1/investigations/{investigation_id}/matches/confirm` |
+| Cases: Monitoring | `ask_model` and `watch_in_case` | `POST /v1/investigations/{investigation_id}/patterns/ask` |
+| Cases: Monitoring | `author_rules` | `POST /v1/investigations/{investigation_id}/rules/drafts`, `GET /v1/investigations/{investigation_id}/rules/datasets` and 4 more |
+| Cases: Monitoring | `deploy_rules` | `POST /v1/investigations/{investigation_id}/rules`, `POST /v1/investigations/{investigation_id}/rules/{rule_id}/reject` and 4 more |
+| Cases: Monitoring | `keep_watches` | `GET /v1/investigations/{investigation_id}/hotlists`, `GET /v1/investigations/{investigation_id}/monitors` and 4 more |
+| Cases: Monitoring | `keep_watches` and `watch_in_case` | `POST /v1/investigations/{investigation_id}/hotlists/check` |
+| Cases: Monitoring | `read_alert_queue` | `GET /v1/investigations/{investigation_id}/rules`, `GET /v1/investigations/{investigation_id}/alert-queue` and 9 more |
+| Cases: Monitoring | `read_rule_audit` | `GET /v1/investigations/{investigation_id}/rules/audit` |
+| Cases: Monitoring | `run_analysis` | `GET /v1/investigations/{investigation_id}/trends`, `POST /v1/investigations/{investigation_id}/trends` and 2 more |
+| Cases: Monitoring | `run_analysis` and `watch_in_case` | `POST /v1/investigations/{investigation_id}/trends/preview`, `GET /v1/investigations/{investigation_id}/trends/{trend_id}/figures` |
+| Cases: Monitoring | `triage_alerts` | `GET /v1/investigations/{investigation_id}/alert-assignees`, `POST /v1/investigations/{investigation_id}/alert-queue/{alert_id}/claim` and 6 more |
+| Cases: Monitoring | `triage_alerts` and `work_graph` | `POST /v1/investigations/{investigation_id}/alert-queue/{alert_id}/canvas` |
+| Cases: Monitoring | `watch_in_case` | `GET /v1/investigations/{investigation_id}/patterns`, `POST /v1/investigations/{investigation_id}/patterns/run` and 5 more |
+| Cases: Search | `search_records` | `POST /v1/search`, `POST /v1/investigations/{investigation_id}/search` and 1 more |
+| Cases: Search | `submit_data` and `work_graph` | `POST /v1/investigations/{investigation_id}/people/{node_id}/bring` |
+| Cases: Search | `work_graph` | `GET /v1/investigations/{investigation_id}/people/{node_id}` |
+| Cases: Submitted data | `merge_submitted` | `GET /v1/submissions/queue`, `POST /v1/submissions/merge` |
+| Cases: Submitted data | `verify_submitted` and `work_graph` | `POST /v1/investigations/{investigation_id}/submissions/{item_id}/verify` |
+| Cases: Submitted data | `verify_submitted` and `work_graph`, or `merge_submitted` | `POST /v1/investigations/{investigation_id}/submissions/{item_id}/reject` |
+| Cases: Submitted data | `work_graph` | `GET /v1/investigations/{investigation_id}/submissions` |
+| Everything else: Account | Signed in | `GET /v1/me`, `GET /v1/me/rights` and 2 more |
+| Everything else: Exports | `export` and `write_case_reports` | `POST /v1/investigations/{investigation_id}/export` |
+| Everything else: Exports | `read_export_ledger` | `GET /v1/exports` |
+| Everything else: Help and guides | Signed in | `GET /v1/guides/{guide}` |
+| Everything else: Help and guides | `ask_model` | `POST /v1/help/questions` |
+| Everything else: Home | Signed in | `GET /v1/units/display-names` |
+| Everything else: Maps and sites | Signed in | `GET /v1/map/providers`, `GET /v1/map/local-source/{provider_id}` and 1 more |
+| Everything else: Maps and sites | `add_site_plans` | `POST /v1/investigations/{investigation_id}/sites` |
+| Everything else: Maps and sites | `add_site_plans` and `work_graph` | `PATCH /v1/investigations/{investigation_id}/sites/{site_id}/page`, `PATCH /v1/investigations/{investigation_id}/sites/{site_id}/control-points` |
+| Everything else: Maps and sites | `edit_graph` and `work_graph` | `POST /v1/investigations/{investigation_id}/sites/{site_id}/grid` |
+| Everything else: Maps and sites | `work_graph` | `GET /v1/investigations/{investigation_id}/sites`, `GET /v1/investigations/{investigation_id}/sites/{site_id}` and 1 more |
+| Everything else: Rules and alerts | `read_alert_queue` | `GET /v1/alerts/{alert_id}` |
+| Everything else: Service (liveness, version, OpenAPI document) | Signed in | `GET /healthz`, `GET /v1/readiness` |
+| Everything else: Sign-in | Signed in | `POST /v1/ws-ticket`, `POST /v1/session-events` |
+| Load data: Datasets | Signed in | `GET /v1/datasets`, `GET /v1/datasets/{dataset_id}/removed-cases` and 1 more |
+| Load data: Datasets | `accept_types` | `GET /v1/datasets/{dataset_id}/model/proposals`, `GET /v1/datasets/{dataset_id}/model/proposals/{proposal_id}/impact` and 2 more |
+| Load data: Datasets | `create_case` | `POST /v1/datasets/drawn` |
+| Load data: Datasets | `edit_matching_rules` | `PUT /v1/datasets/{dataset_id}/probable-match-rules/{entity_type}`, `POST /v1/datasets/{dataset_id}/probable-match-rules/{entity_type}/training` and 2 more |
+| Load data: Datasets | `edit_pipelines` | `POST /v1/datasets`, `POST /v1/datasets/composites` and 4 more |
+| Load data: Datasets | `edit_target_model` | `GET /v1/datasets/{dataset_id}/model`, `PUT /v1/datasets/{dataset_id}/model/draft` and 8 more |
+| Load data: Datasets | `merge_datasets` | `POST /v1/datasets/{dataset_id}/merges`, `GET /v1/datasets/{dataset_id}/merge-sheet` and 2 more |
+| Load data: Datasets | `work_graph` | `POST /v1/datasets/{dataset_id}/layer-merges/{grant_id}`, `DELETE /v1/datasets/{dataset_id}/layer-merges/{grant_id}` and 3 more |
+| Load data | Signed in | `GET /v1/ingest/connections` |
+| Load data | `add_ingest_files` | `GET /v1/datasets/{dataset_id}/sources`, `POST /v1/datasets/{dataset_id}/sources` and 6 more |
+| Load data | `edit_pipelines` | `GET /v1/datasets/{dataset_id}/provenance`, `GET /v1/datasets/{dataset_id}/reference-lists/offered` and 2 more |
+| Load data | `edit_pipelines` and `add_ingest_files` | `PATCH /v1/datasets/{dataset_id}/sources/{source_id}/governance` |
+| Load data | `edit_target_model` | `GET /v1/datasets/{dataset_id}/releases`, `GET /v1/datasets/{dataset_id}/reference-lists` and 1 more |
+| Load data | `edit_target_model` and `edit_pipelines` | `POST /v1/datasets/{dataset_id}/release/import`, `POST /v1/datasets/{dataset_id}/release/preview` |
+| Load data | `edit_target_model` and `publish_pipelines` | `GET /v1/datasets/{dataset_id}/release` |
+| Load data | `publish_pipelines` and `add_ingest_files` | `PUT /v1/datasets/{dataset_id}/sources/{source_id}/default-marking` |
+| Load data | `review_promotions` | `GET /v1/datasets/{dataset_id}/promotions`, `GET /v1/datasets/{dataset_id}/promotions/{promotion_id}` and 1 more |
+| Load data | `run_pipelines` | `PUT /v1/datasets/{dataset_id}/gazetteers/{gazetteer_id}`, `DELETE /v1/datasets/{dataset_id}/gazetteers/{gazetteer_id}` |
+| Load data | `schedule_pipelines` | `POST /v1/datasets/{dataset_id}/sources/{source_id}/refresh/pause`, `POST /v1/datasets/{dataset_id}/sources/{source_id}/refresh/resume` |
+| Load data: Pipelines | Signed in | `POST /v1/runs`, `GET /v1/runs/{run_id}` and 2 more |
+| Load data: Pipelines | `add_ingest_files` | `GET /v1/datasets/{dataset_id}/ingest/source-files`, `POST /v1/datasets/{dataset_id}/ingest/source-files` |
+| Load data: Pipelines | `decide_held_rows` | `POST /v1/datasets/{dataset_id}/held-rows/reject`, `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/held-rows/release` |
+| Load data: Pipelines | `edit_pipelines` | `GET /v1/datasets/{dataset_id}/loads`, `GET /v1/datasets/{dataset_id}/run-order` and 21 more |
+| Load data: Pipelines | `publish_pipelines` | `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/publish` |
+| Load data: Pipelines | `read_held_rows` | `GET /v1/datasets/{dataset_id}/held-rows`, `GET /v1/datasets/{dataset_id}/runs/{run_id}/held-rows` |
+| Load data: Pipelines | `read_store_commands` and `edit_pipelines` | `GET /v1/datasets/{dataset_id}/pipelines/{pipeline_id}/store-commands` |
+| Load data: Pipelines | `revert_loads` | `POST /v1/datasets/{dataset_id}/runs/{run_id}/undo` |
+| Load data: Pipelines | `run_pipelines` | `POST /v1/datasets/{dataset_id}/loads`, `POST /v1/datasets/{dataset_id}/runs/{run_id}/allow-size` and 1 more |
+| Load data: Pipelines | `run_pipelines`, or `operate_schedules` | `GET /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/runs`, `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/run` |
+| Load data: Pipelines | `schedule_pipelines` | `POST /v1/ingest/schedule-preview`, `GET /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/owned-externally` and 2 more |
+| Load data: Pipelines | `schedule_pipelines`, or `publish_pipelines`, `operate_schedules` | `PATCH /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/schedule`, `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/schedule/pause` and 1 more |
+| Load data: Pipelines | `verify_pipelines` | `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/verify`, `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/preview-graph` |
+| Load data: Pipelines | `write_sql_transforms` | `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/sql-check` |
+| Load data: Screening lists | Signed in | `GET /v1/screening-lists` |
+| Load data: Screening lists | `add_ingest_files` | `GET /v1/datasets/{dataset_id}/screening-subscriptions`, `PUT /v1/datasets/{dataset_id}/screening-subscriptions/{list_id}` and 1 more |
+| Load data: Screening lists | `load_screening_lists` | `POST /v1/screening-lists`, `POST /v1/screening-lists/{list_id}/refresh` and 1 more |
+<!-- api-table:end -->
 
 ### 9.2 Files on the server
 
@@ -1210,6 +1443,30 @@ Both are built for the prison-intelligence pack alone; any other pack refuses th
 the built ones (`npx playwright test --config test/govuk/playwright.config.ts <name>`), each canvas action with a keyboard case and a
 scripts-off case (`CLAUDE.md` rule 13). The gates run from the build tools' folder (`make ci`): the design check, the words check, the
 test-file coverage check and the product-tree link check.
+
+**Where front-end code goes: the shell, the areas and their walls** (ADR-163, ADR-160). The pages service is one frame with the places' areas behind it.
+The frame, the **shell** (`apps/pages/areas/shell/server/`), holds sign-in and the session, the security headers, the forwarder to the Conduit and
+the help index; a page reaches it through one entry, the **door** (`door.ts`): whether the person is signed in, a Conduit client that holds
+their token (a page never holds the token or the session record), the anti-forgery field and the page-state store. Each place's code
+is an **area** in its own folder (`case-workspace`, `load-data`, `rules-and-alerts`, `reports`, `admin`); new code goes in its area's folder
+from the start, and existing code is not moved for its own sake. The walls are checks, run with the pages tests: an import from one
+area into another, or into the shell, fails unless `reachAcrossAllowed.json` lists it with its reason (`reachAcross.mjs`, RA0), and no
+entry may name a file inside `shell/server/` other than the door (RA11). `apps/pages/areas/README.md` has the folder layout.
+
+**Adding a route** is the last resort, and nothing merges without a caller: the route, its page and its tests land together. The owner's rule of
+22 December 2026 and the **route card** that is filled in before any code (who needs it, on which page, which right and which records,
+the request, the answer, each refusal, the audit word, the caller) are in the Conduit specification, section 3.0b. Every route has
+an entry in **the API register**, `services/api/route_registry.py` (542 routes at this writing, one entry for each): the right it needs and the
+capability that right gives on it, and the register's words for it (its group, area, one-line summary, audience, what uses it and the
+decision it was made by). `tests/services/api/test_route_registry.py` fails for a route with no entry, an entry for a route that is gone or a
+right that differs from the route's own, and `test_route_words.py` for a route without its words; Admin › API register draws the same
+entries from `GET /v1/admin/api-reference` (section 9.1).
+
+**One CI, and the workflows that run beside it.** The CI of every change is the `ci` workflow (`ci.yml`): the gates (lint, the types, the licence,
+words and design checks, the route and test-file coverage checks, the schemas, the scans), the conformance suites and the Python and pages tests. Three
+others run only when asked for: `demos` (the demonstrations, whole, and their walkthroughs on a fresh deployment), `exit-tests` (the
+whole-deployment exit tests, which need a 16 GiB container runtime) and `slice-line` (the build line's own scripts, when they change). `make ci`, from the
+build tools' folder, runs the gates on a developer's machine.
 
 **The Mac runner and `sweep`.** `sweep` is the owner's Lite deployment on the Mac, used to look at the built pages and to rehearse a
 demonstration. One session holds it at a time: the Mac runner takes a lease for a rebuild or a capture and releases it afterwards, and
@@ -1562,3 +1819,72 @@ Removes the containers **and their volumes** (`down -v`), so the next `make dev-
 empty and the fixtures need reseeding. That is usually what you want between demos.
 
 ---
+
+## Appendix A. Routes that left in 0.7.7, for a script that called 0.7.6
+
+Each route below is gone from 0.7.7. A script that called it uses the route in the second column; where
+the second column says "Gone", nothing replaces it. The list is the owner's final list of routes that
+left, written here from the copy of it kept with the specification, and a test fails if the two differ.
+(The 0.7.6 to 0.7.7 count of 602 to 542 also includes routes that were merged earlier in the build and
+are not in this list.)
+
+<!-- api-leaving:begin -->
+| Called in 0.7.6 | In 0.7.7 | Why |
+| --- | --- | --- |
+| `DELETE /v1/admin/cases/{case_id}` | Use `DELETE /v1/investigations/{investigation_id}` | Merged into another route |
+| `GET /v1/admin/cases/{case_id}/author-candidates` | Use `GET /v1/investigations/{investigation_id}/author-candidates` | Merged into another route |
+| `PUT /v1/admin/cases/{case_id}/authors/{account_id}` | Use `PUT /v1/investigations/{investigation_id}/author/{account_id}` | Merged into another route |
+| `GET /v1/admin/connections` | Use `GET /v1/ingest/connections` | Merged into another route |
+| `GET /v1/admin/dashboards` | Gone | The old outside reporting went |
+| `POST /v1/admin/dashboards` | Gone | The old outside reporting went |
+| `GET /v1/admin/dashboards/sign-in` | Gone | The old outside reporting went |
+| `DELETE /v1/admin/dashboards/{client_id}` | Gone | The old outside reporting went |
+| `GET /v1/admin/dashboards/{client_id}` | Gone | The old outside reporting went |
+| `GET /v1/admin/dashboards/{client_id}/cases` | Gone | The old outside reporting went |
+| `PUT /v1/admin/dashboards/{client_id}/cases` | Gone | The old outside reporting went |
+| `POST /v1/admin/geospatial/build-basemap` | Gone | Nothing called it, so it went |
+| `GET /v1/admin/link-types` | Gone | Nothing called it, so it went |
+| `POST /v1/admin/link-types/retire` | Gone | Nothing called it, so it went |
+| `POST /v1/admin/link-types/{proposal_id}/promote` | Gone | Nothing called it, so it went |
+| `POST /v1/admin/link-types/{proposal_id}/reject` | Gone | Nothing called it, so it went |
+| `PUT /v1/admin/schedules/{recipe_id}` | Use `PATCH /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/schedule` | Merged into another route |
+| `POST /v1/admin/schedules/{recipe_id}/pause` | Use `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/schedule/pause` | Merged into another route |
+| `POST /v1/admin/schedules/{recipe_id}/resume` | Use `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/schedule/resume` | Merged into another route |
+| `POST /v1/admin/schedules/{recipe_id}/run` | Use `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/run` | Merged into another route |
+| `GET /v1/admin/schedules/{recipe_id}/runs` | Use `GET /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/runs` | Merged into another route |
+| `GET /v1/admin/screening-lists` | Use `GET /v1/screening-lists` | Merged into another route |
+| `POST /v1/admin/screening-lists` | Use `POST /v1/screening-lists` | Merged into another route |
+| `POST /v1/admin/screening-lists/{list_name}/refresh` | Use `POST /v1/screening-lists/{list_id}/refresh` | Merged into another route |
+| `PUT /v1/admin/screening-lists/{list_name}/schedule` | Use `PUT /v1/screening-lists/{list_id}/schedule` | Merged into another route |
+| `GET /v1/datasets/{dataset_id}/release/file` | Gone | Nothing called it, so it went |
+| `GET /v1/ingest/packs` | Gone | Nothing called it, so it went |
+| `GET /v1/investigations/{investigation_id}/dossier/documents/{document_id}` | Gone | Nothing called it, so it went |
+| `POST /v1/investigations/{investigation_id}/ingest/candidates/{candidate_id}/reject` | Gone | Nothing called it, so it went |
+| `POST /v1/investigations/{investigation_id}/ingest/extract` | Gone | Nothing called it, so it went |
+| `POST /v1/investigations/{investigation_id}/link-types/promotable` | Gone | Nothing called it, so it went |
+| `POST /v1/investigations/{investigation_id}/links/{edge_id}/events/documents` | Gone | Nothing called it, so it went |
+| `POST /v1/investigations/{investigation_id}/links/{edge_id}/events/{event_id}/candidates/{candidate_id}/accept` | Gone | Nothing called it, so it went |
+| `POST /v1/investigations/{investigation_id}/links/{edge_id}/events/{event_id}/candidates/{candidate_id}/reject` | Gone | Nothing called it, so it went |
+| `POST /v1/investigations/{investigation_id}/links/{edge_id}/events/{event_id}/extract` | Gone | Nothing called it, so it went |
+| `POST /v1/investigations/{investigation_id}/nodes/{node_id}/retract` | Gone | Nothing called it, so it went |
+| `POST /v1/investigations/{investigation_id}/ownership/{node_id}/canvas` | Gone | Nothing called it, so it went |
+| `GET /v1/investigations/{investigation_id}/probable-matches/updated` | Gone | Nothing called it, so it went |
+| `GET /v1/investigations/{investigation_id}/reports/feed` | Gone | The old outside reporting went |
+| `GET /v1/investigations/{investigation_id}/resolution/explain/{cluster_id}` | Use `GET /v1/investigations/{investigation_id}/clusters/{cluster_id}/explained` | Merged into another route |
+| `POST /v1/investigations/{investigation_id}/resolution/link` | Use `POST /v1/investigations/{investigation_id}/matches/confirm` | Merged into another route |
+| `POST /v1/investigations/{investigation_id}/resolution/split` | Use `POST /v1/investigations/{investigation_id}/matches/not-the-same` | Merged into another route |
+| `POST /v1/investigations/{investigation_id}/rules/import` | Gone | Nothing called it, so it went |
+| `POST /v1/investigations/{investigation_id}/rules/sentence` | Gone | Nothing called it, so it went |
+| `POST /v1/investigations/{investigation_id}/views/{view_id}/share` | Gone | Nothing called it, so it went |
+| `GET /v1/me/exports` | Gone | Nothing called it, so it went |
+| `GET /v1/me/exports/{export_id}` | Gone | Nothing called it, so it went |
+| `GET /v1/me/welcome` | Gone | Nothing called it, so it went |
+| `GET /v1/models/engines` | Use `GET /v1/investigations/{investigation_id}/models/engines` | Merged into another route |
+| `GET /v1/openapi.json` | Use `GET /v1/admin/api-reference` (administrators only) | Merged into another route |
+| `GET /v1/studio/screening-lists` | Use `GET /v1/screening-lists` | Merged into another route |
+| `POST /v1/studio/screening-lists` | Use `POST /v1/screening-lists` | Merged into another route |
+| `GET /v1/studio/screening-lists/{list_id}/imports` | Use the `GET /v1/screening-lists` list; a list's imports have no route of their own | Merged into another route |
+| `POST /v1/studio/screening-lists/{list_id}/refresh` | Use `POST /v1/screening-lists/{list_id}/refresh` | Merged into another route |
+| `PUT /v1/studio/screening-lists/{list_id}/schedule` | Use `PUT /v1/screening-lists/{list_id}/schedule` | Merged into another route |
+| `POST /v1/submissions/{item_id}/reject` | Use `POST /v1/investigations/{investigation_id}/submissions/{item_id}/reject` | Merged into another route |
+<!-- api-leaving:end -->

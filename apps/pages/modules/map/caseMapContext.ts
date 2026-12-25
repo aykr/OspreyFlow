@@ -23,6 +23,8 @@ export interface CasePlace {
 export interface CaseMapData extends LayerData {
   page: string;
   basemap: string | null;
+  /** `false` where the Conduit says the basemap is not built (the adviser's 066): said so, nothing asked of it. Absent: `true`. */
+  basemapBuilt?: boolean;
   worker: string;
   centre: { lat: number; lng: number; zoom: number } | null;
   places: CasePlace[];

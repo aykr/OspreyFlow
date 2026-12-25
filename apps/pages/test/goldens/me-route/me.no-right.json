@@ -5,6 +5,9 @@
         "clearance": "SECRET",
         "id": "administrator",
         "org_unit": "unit-1",
+        "org_units": [
+          "unit-1"
+        ],
         "receivable_handling_codes": [],
         "roles": [
           "osprey-admin"
@@ -26,13 +29,19 @@
         ],
         "rights": [
           "administer_system",
+          "ask_model",
           "load_screening_lists",
-          "manage_dashboards",
+          "manage_appearance",
+          "manage_cases",
+          "manage_connections",
+          "manage_datasets",
           "manage_geospatial",
+          "manage_markings",
           "manage_models",
-          "manage_ontology",
           "manage_people",
+          "manage_private_rules",
           "manage_strength_influencers",
+          "manage_system",
           "operate_schedules",
           "read_audit",
           "read_export_ledger",

@@ -141,20 +141,4 @@ export async function changeLink(
   return (await response.json()) as LinkChangeResult;
 }
 
-export async function fetchLinkHistory(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-  edgeId: string,
-): Promise<LinkHistory> {
-  const response = await send(linkUrl(apiBaseUrl, investigationId, edgeId, "history"), {
-    headers: { Authorization: `Bearer ${bearerToken}` },
-  });
-  if (!response.ok) throw await refusal(response);
-  const body = (await response.json()) as Partial<LinkHistory> | null;
-  // An answer that is not a history is a failure to load one, not an empty history.
-  if (!body || !Array.isArray(body.changes)) {
-    throw new LinkChangeError("failed", "The server's answer was not a history.");
-  }
-  return { changes: body.changes, truncated: body.truncated === true };
-}
+

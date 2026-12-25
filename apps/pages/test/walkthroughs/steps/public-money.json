@@ -1,0 +1,70 @@
+{
+  "pack": "public-money",
+  "case": "Public money (synthetic demo)",
+  "_note": "The R200 frame (the pack's first screens); the eight steps' assertions are in packs/public-money.spec.ts, read from `expect` here. `expect` is written from the generator and held to it by tests/demo_fixtures/test_public_money.py.",
+  "steps": [
+    {
+      "name": "Your cases lists the pack's case",
+      "go": "/cases",
+      "find": [
+        {
+          "role": "heading",
+          "name": "Your cases"
+        },
+        {
+          "role": "link",
+          "name": "{case}"
+        }
+      ]
+    },
+    {
+      "name": "The case opens",
+      "follow": {
+        "role": "link",
+        "name": "{case}"
+      },
+      "find": [
+        {
+          "role": "main"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tip_phone": "07700 900412",
+    "tip_contacts": [
+      "Kerensa Ullenford",
+      "Elowen Vardochfield"
+    ],
+    "tip_title": "Tip-off received 14 September 2026",
+    "spellings": [
+      "Thrale-Quist",
+      "Thralequist",
+      "Thrale Quist"
+    ],
+    "ring_address": "Unit 7, Tarnway Yard, Fennmere, FN9 4ZZ",
+    "ring_businesses": [
+      "Bellockford Haulage Ltd",
+      "Brannochstow Cafe Ltd",
+      "Corvaneford Cleaning Ltd",
+      "Fallowewick Bakery Ltd",
+      "Ivenockworth Fitness Ltd",
+      "Pennockley Studio Ltd",
+      "Bellockcombe Fitness Ltd",
+      "Rendochholt Glazing Ltd",
+      "Greskstow Landscaping Ltd"
+    ],
+    "suppliers": [
+      "Vexmoor Gannet Print Ltd",
+      "Tarnway Facilities Ltd"
+    ],
+    "holding": "Quillon Tarn Holdings Ltd",
+    "holding_percent": "40",
+    "officer": "Bartholomew Wexcombe-Aird",
+    "officer_approvals": 4,
+    "declaration_title_start": "Declaration of interest: Bartholomew Wexcombe-Aird",
+    "vexmoor_invoices": 6,
+    "vexmoor_total": 29500,
+    "grants_at_risk": 81000
+  }
+}

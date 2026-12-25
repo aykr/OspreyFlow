@@ -35,7 +35,7 @@ import { context, loadFrame, one } from "./studio.js";
 import type { Frame } from "./studio.js";
 import { mapRows } from "./views/datasetMapWords.js";
 import { identifier } from "./plainName.js";
-import { GRID_DAYS, ONE_RUN_WORDS, RUNS_WORDS, RUN_LIST_WORDS, STATE_WORDS, dayInWords, isUndone, lastDays, listOf, oneRunHeading, oneRunRows, oneRunSummary, oneRunTitle, readRun, readRunHeld, revertCommand, rowCells, runLine } from "./views/runsWords.js";
+import { GRID_DAYS, ONE_RUN_WORDS, RUNS_WORDS, RUN_LIST_WORDS, SIZE_WORDS, STATE_WORDS, dayInWords, isUndone, lastDays, listOf, oneRunHeading, oneRunRows, oneRunSummary, oneRunTitle, readRun, readRunHeld, revertCommand, rowCells, runLine, sizeLimitOf, whenInWords } from "./views/runsWords.js";
 import type { RunHeldLine } from "./views/runsWords.js";
 import type { DayCell, RunListRow, RunRow, Tone } from "./views/runsWords.js";
 import { isDeployed, refusalWords, whyNot, type Why } from "./views/studioWords.js";
@@ -123,8 +123,23 @@ interface OneView {
   };
   /** What an undo said, after the button: done, or what stopped it (the revert's own reasons listed). */
   said: { done: string | null; problem: string | null; reasons: string[]; reason?: { problem: string | null; kept: string } } | null;
+  /** 0.7.7 W9: a run waiting for its size, and the control that lets it carry on; null for any other run. */
+  size: SizeView | null;
   back: string;
   backText: string;
+}
+
+interface SizeView {
+  tag: { text: string; tone: Tone };
+  why: string | null;
+  /** Said where the control is not drawn: who may, the withheld counts, or the rights unread. */
+  note: string | null;
+  /** The button (a link, so it works without a script), drawn while the question is not asked. */
+  button: { href: string; text: string; rules: { href: string; text: string } } | null;
+  /** The question and its form, drawn when the person has asked to allow it (`allow=1`). */
+  ask: { question: string; explain: string; go: string; cancel: { href: string; text: string }; form: { action: string; dataset: string; pipeline: string; run: string; view: string | null } } | null;
+  /** The new run the person started, linked, once it was. */
+  startedAs: { href: string; text: string } | null;
 }
 
 const pageHref = (datasetId: string, extra: Record<string, string> = {}): string => `${PATH}?${new URLSearchParams({ dataset: datasetId, ...extra }).toString()}`;
@@ -160,7 +175,7 @@ function render(req: Request, res: Response, frame: Frame, view: RunsView, statu
   const viewed = req.method === "POST" ? text(req.body, "view") : one(req.query["view"]);
   // 088 (D-314; v9 screen 25): one run's page is headed by the run, with All runs as the back link above it.
   const oneRun = view.kind === "one" && view.one !== null ? { heading: view.heading, studioBack: { href: view.one.back, text: view.one.backText } } : {};
-  res.status(status).render("studio/runs", context(req, frame, { title: viewed === "run" ? ONE_RUN_WORDS.title : RUNS_WORDS.title, rv: view, rw: RUNS_WORDS, lw: RUN_LIST_WORDS, ow: ONE_RUN_WORDS, ...oneRun }));
+  res.status(status).render("studio/runs", context(req, frame, { title: viewed === "run" ? ONE_RUN_WORDS.title : RUNS_WORDS.title, rv: view, rw: RUNS_WORDS, lw: RUN_LIST_WORDS, ow: ONE_RUN_WORDS, sw: SIZE_WORDS, ...oneRun }));
 }
 
 const text = (body: unknown, name: string): string | undefined => {
@@ -177,6 +192,7 @@ const text = (body: unknown, name: string): string | undefined => {
 const UNDO_REASON_MAX = 500;
 
 async function runsPost(req: Request, res: Response): Promise<void> {
+  if (text(req.body, "do") === "allow-size") return allowSizePost(req, res);
   const pipeline = identifier(text(req.body, "pipeline"));
   const run = identifier(text(req.body, "run"));
   const viewRun = text(req.body, "view") === "run";
@@ -262,6 +278,10 @@ interface Asked {
   day: string | undefined;
   run: string | undefined;
   choose: string | undefined;
+  /** 0.7.7 W9: `1` asks the question before a stopped run is let carry on. */
+  allow?: string | undefined;
+  /** 0.7.7 W9: the new run a run let carry on started, linked from the old one's page when it is in the list. */
+  again?: string | undefined;
 }
 
 const askedOf = (q: Record<string, unknown>): Asked => ({
@@ -270,6 +290,8 @@ const askedOf = (q: Record<string, unknown>): Asked => ({
   day: one(q["day"]),
   run: one(q["run"]),
   choose: one(q["choose"]),
+  allow: one(q["allow"]),
+  again: identifier(one(q["again"])),
 });
 
 async function runsGet(req: Request, res: Response): Promise<void> {
@@ -280,10 +302,11 @@ async function runsGet(req: Request, res: Response): Promise<void> {
   });
   if (frame === "sent") return;
   // What an undo said (8.14p): only the page's own words, by a key it knows; anything else is drawn as nothing.
-  const done = one(req.query["done"]) === "undone";
+  const doneKey = one(req.query["done"]);
+  const done = doneKey === "undone" || doneKey === "allowed";
   const problem = one(req.query["problem"]);
   const known = problem !== undefined && Object.hasOwn(ONE_RUN_WORDS.problems, problem) ? (ONE_RUN_WORDS.problems[problem] as string) : null;
-  await draw(req, res, frame, askedOf(req.query), done || known !== null ? { done: done ? ONE_RUN_WORDS.done : null, problem: known, reasons: [] } : null);
+  await draw(req, res, frame, askedOf(req.query), done || known !== null ? { done: done ? (doneKey === "allowed" ? SIZE_WORDS.done : ONE_RUN_WORDS.done) : null, problem: known, reasons: [] } : null);
 }
 
 /** The runs' page for what was asked, from the runs the frame read (`said`: what an undo said, drawn on one run's page). */
@@ -435,6 +458,7 @@ async function draw(req: Request, res: Response, frame: Frame, asked: Asked, sai
           undone: made && undone ? ONE_RUN_WORDS.alreadyUndone : null,
           withheld: made && mayRevert && !undone && found.withheld ? ONE_RUN_WORDS.withheld : null,
         },
+        size: sizeOf(frame, found, datasetId, runPipeline, viewRun, asked, parsed.find((p) => p.pipeline.id === runPipeline)?.runs ?? []),
         said,
         back: viewRun ? pageHref(datasetId, { view: "run", choose: "1" }) : pageHref(datasetId),
         backText: viewRun ? ONE_RUN_WORDS.chooseAnother : ONE_RUN_WORDS.back,
@@ -457,6 +481,97 @@ async function draw(req: Request, res: Response, frame: Frame, asked: Asked, sai
     chosen: picked.chosen,
     readAgain: valid ? pageHref(datasetId, { pipeline: askedPipeline, day: askedDay }) : pageHref(datasetId),
   });
+}
+
+/**
+ * 0.7.7 W9: a run waiting for its size, and the control that lets it carry on (`POST …/runs/{run}/allow-size`, under `run_pipelines`).
+ * Drawn for a person whose rights hold it, on a run that waits, no one has allowed and whose counts were not withheld; the route decides
+ * all the same. Anyone else is told, in words, why there is no control. Presentation only: no right is added or changed.
+ */
+function sizeOf(frame: Frame, found: RunRow, datasetId: string, pipeline: string, viewRun: boolean, asked: Asked, runs: RunRow[]): SizeView | null {
+  const limit = sizeLimitOf(found);
+  const tail: Record<string, string> = viewRun ? { view: "run" } : {};
+  const here = (extra: Record<string, string> = {}): string => pageHref(datasetId, { ...tail, pipeline, run: found.run_id, ...extra });
+  if (found.size_allowed_by !== null && found.size_allowed_by !== undefined && found.size_allowed_by !== "") {
+    const who = frame.meId !== null && found.size_allowed_by === frame.meId ? "you" : found.size_allowed_by;
+    const at = found.size_allowed_at ? whenInWords(found.size_allowed_at) : "";
+    const next = asked.again === undefined ? undefined : runs.find((r) => r.run_id === asked.again);
+    return {
+      tag: { text: at === "" ? "Its size was allowed by " + who : SIZE_WORDS.allowedBy(who, at), tone: "green" },
+      why: null,
+      note: null,
+      button: null,
+      ask: null,
+      startedAs: next === undefined ? null : { href: pageHref(datasetId, { ...tail, pipeline, run: next.run_id }), text: next.run_number === null || next.run_number === undefined ? SIZE_WORDS.startedAsNew : SIZE_WORDS.startedAs(next.run_number) },
+    };
+  }
+  if (found.outcome !== "waiting" || isUndone(found)) return null;
+  const base: SizeView = { tag: { text: SIZE_WORDS.waiting, tone: "yellow" }, why: SIZE_WORDS.why(limit), note: null, button: null, ask: null, startedAs: null };
+  if (frame.rights === null) return { ...base, note: SIZE_WORDS.rightsUnknown };
+  if (!frame.rights.has("run_pipelines")) return { ...base, note: SIZE_WORDS.who };
+  if (found.withheld) return { ...base, note: SIZE_WORDS.withheld };
+  if (asked.allow === "1") {
+    return {
+      ...base,
+      ask: { question: SIZE_WORDS.question, explain: SIZE_WORDS.explain(limit), go: SIZE_WORDS.go, cancel: { href: here(), text: SIZE_WORDS.cancel }, form: { action: PATH, dataset: datasetId, pipeline, run: found.run_id, view: viewRun ? "run" : null } },
+    };
+  }
+  return {
+    ...base,
+    button: { href: here({ allow: "1" }) + "#allow-size", text: SIZE_WORDS.button, rules: { href: "/studio/load-rules?" + new URLSearchParams({ dataset: datasetId, pipeline }).toString(), text: SIZE_WORDS.rules } },
+  };
+}
+
+/**
+ * `POST /studio/runs` with `do=allow-size` (0.7.7 W9): lets a stopped run carry on, once. Only a run of the list the person reads now,
+ * that waits and no one has allowed, is sent; the Conduit decides, and what it answered is said in the page's words, never its own.
+ */
+async function allowSizePost(req: Request, res: Response): Promise<void> {
+  const pipeline = identifier(text(req.body, "pipeline"));
+  const run = identifier(text(req.body, "run"));
+  const viewRun = text(req.body, "view") === "run";
+  if (pipeline === undefined || run === undefined) return notFound(res);
+  const frame = await loadFrame(req, res, { path: PATH, place: "runs", dataset: text(req.body, "dataset") });
+  if (frame === "sent") return;
+  if (frame.datasetId === null || frame.conduit === undefined) return notFound(res);
+  const datasetId = frame.datasetId;
+  const back = (tail: Record<string, string>): void => res.redirect(303, pageHref(datasetId, { ...(viewRun ? { view: "run" } : {}), pipeline, run, ...tail }));
+  const deployed = frame.registry?.list === undefined ? [] : mapRows(frame.registry.list.filter(isDeployed), datasetId).filter((row) => row.deployed);
+  if (!deployed.some((row) => row.id === pipeline)) return notFound(res);
+  const answered = frame.runsByPipeline?.[pipeline];
+  const runs = answered?.status === 200 && answered.list !== undefined ? answered.list.map(readRun) : undefined;
+  const found = runs?.find((r) => r?.run_id === run);
+  if (found === undefined || found.outcome !== "waiting" || (found.size_allowed_by ?? "") !== "") return back({ problem: "sizeMoved" });
+  let sent;
+  try {
+    sent = await frame.conduit({ method: "POST", path: v1("datasets", datasetId, "runs", run, "allow-size") });
+  } catch (error) {
+    if (error instanceof ConduitUnreachable) return back({ problem: "sizeNotConfirmed" });
+    throw error;
+  }
+  const detail = field(sent.json, "detail");
+  const error = field(detail, "error") ?? field(sent.json, "error");
+  if (sent.status === 200) {
+    // The new run is the one that made the load the route answered; named only when the ledger gives it back.
+    const loadId = field(sent.json, "load_id");
+    let again: string | undefined;
+    try {
+      const listed = await frame.conduit({ path: v1("datasets", datasetId, "ingest", "recipes", pipeline, "runs") });
+      const after = listed.status === 200 && Array.isArray(listed.json) ? listed.json.map(readRun) : [];
+      again = typeof loadId === "string" ? identifier(after.find((r) => r?.load_id === loadId)?.run_id) : undefined;
+    } catch (caught) {
+      if (!(caught instanceof ConduitUnreachable)) throw caught;
+    }
+    return back({ done: "allowed", ...(again === undefined ? {} : { again }) });
+  }
+  if (sent.status === 401) return back({});
+  if (sent.status === 403 && error === "allow_size_needs_clearance") return back({ problem: "sizeClearance" });
+  if (sent.status === 403) return back({ problem: "sizeRight" });
+  if (sent.status === 404) return back({ problem: "sizeMoved" });
+  if (sent.status === 409 && error === "pipeline_changed_since") return back({ problem: "sizeChanged" });
+  if (sent.status === 409 && error === "run_not_waiting") return back({ problem: "sizeMoved" });
+  if (sent.status === 409 && (error === "composite_read_only" || error === "drawn_not_loaded")) return back({ problem: "sizeComposite" });
+  return back({ problem: "sizeNotConfirmed" });
 }
 
 /** What a run's page says of the rows it held (0.7.6 item 8.23p). */

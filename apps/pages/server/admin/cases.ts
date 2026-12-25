@@ -3,9 +3,9 @@
  * prototype's screen, wave 2f; Change Author moved here from People's "cases with no Author" offer):
  *
  *   GET   /admin?section=cases                  GET /v1/admin/cases: every case of the unit, its dataset, unit and Author, No Author flagged
- *   GET   /admin?section=cases&case=<id>        the same read, then GET /v1/admin/cases/{case}/author-candidates: the case's page with
+ *   GET   /admin?section=cases&case=<id>        the same read, then GET /v1/investigations/{case}/author-candidates?as=administrator: the case's page with
  *                                               Change Author, the people who may be its Author as radios, each sending the account id
- *   POST  /admin?section=cases  action=author   PUT /v1/admin/cases/{case}/authors/{account}, then a 303 and a banner said once
+ *   POST  /admin?section=cases  action=author   PUT /v1/investigations/{case}/author/{account}?as=administrator, then a 303 and a banner said once
  *
  * Removing a case (ADR-052 Amendment 15, the owner's ruling D-151 of 18 December 2026; the words and the list of removed cases proposed,
  * after v8's "Remove a site plan"):
@@ -13,7 +13,7 @@
  *   GET   /admin?section=cases                  also GET /v1/admin/cases/removed: the cases removed in the last 30 days, each with
  *                                               Restore, shown only when there is one (the route answers them to the unit's administrator)
  *   GET   /admin?section=cases&case=<id>&action=remove   the question "Remove <name>?", offered to a holder of remove_case (GET /v1/me/rights)
- *   POST  /admin?section=cases  action=remove confirm=yes   DELETE /v1/admin/cases/{case}, the soft remove (Amendment 7) behind remove_case, then a 303
+ *   POST  /admin?section=cases  action=remove confirm=yes   DELETE /v1/investigations/{case}, the soft remove (Amendment 7) behind remove_case, then a 303
  *   POST  /admin?section=cases  action=restore  POST /v1/admin/cases/{case}/restore, then a 303 and a banner said once
  *
  * The routes are behind `administer_system` (`test_admin_cases_and_reach_route_store.py`, `test_case_author_routes_store.py`); a refusal
@@ -31,6 +31,8 @@ import { unitNamesFor } from "../unitNames.js";
 import { ask, refused } from "./section.js";
 import type { Access, AdminSection, SectionOutcome } from "./section.js";
 import { mayDo } from "./mayDo.js";
+import { privateRulesGet, privateRulesPost } from "./privateRules.js";
+import { PRIVATE_RULES_HREF, PRIVATE_RULES_WORDS } from "../views/adminPrivateRulesWords.js";
 
 declare module "express-session" {
   interface SessionData {
@@ -39,12 +41,18 @@ declare module "express-session" {
   }
 }
 
+/** P1 (0.7.7; ADR-145 Amendment 30 point 4): the case's own routes, asked as an administrator of its unit, never guessed. */
+export const AS_ADMINISTRATOR = { as: "administrator" } as const;
 const ROUTE = v1("admin", "cases");
 const REMOVED = v1("admin", "cases", "removed");
 const REMOVE_CASE = "remove_case";
+/** S1 (0.7.7; 015): the private rules' routes ask `manage_private_rules`, administer_system's part for them, beside the
+ * section's `manage_cases`: the way to them is drawn only to a holder (D-225, D-228: hidden, not disabled; `mayDo`), as the
+ * Menu's moves are drawn only to a holder of `manage_appearance`. */
+const PRIVATE_RULES_NEEDS = ["manage_private_rules"] as const;
 
 function page(status: number, view: Record<string, unknown>, frame: boolean, extra: Record<string, unknown> = {}): SectionOutcome {
-  return { kind: "page", status, template: "admin/cases", context: { title: W.title, page: "admin-cases", words: W, view, sectionHref: CASES_SECTION_HREF, ...extra }, frame };
+  return { kind: "page", status, template: "admin/cases", context: { title: W.title, page: "admin-cases", words: W, view, sectionHref: CASES_SECTION_HREF, privateRulesNeeds: PRIVATE_RULES_NEEDS, ...extra }, frame };
 }
 const message = (status: number, words: string): SectionOutcome => page(status, { kind: "message", words }, false);
 const ended = (): SectionOutcome => page(401, { kind: "ended" }, false, { ended: refusalWords(401, undefined, "") });
@@ -65,7 +73,7 @@ async function removedRows(conduit: Conduit): Promise<RemovedCaseRow[] | undefin
   return reply?.status === 200 ? removedCasesOf(reply.json) : undefined;
 }
 
-/** `GET /v1/me/rights`: whether the person holds Remove a case, the right `DELETE /v1/admin/cases/{id}` needs, as `DELETE /v1/investigations/{id}` does. Rights that cannot
+/** `GET /v1/me/rights`: whether the person holds Remove a case, the right `DELETE /v1/investigations/{id}` needs, as `DELETE /v1/investigations/{id}` does. Rights that cannot
  * be read offer no removal. */
 async function mayRemove(conduit: Conduit): Promise<boolean> {
   const mine = await ask(conduit, v1("me", "rights"));
@@ -99,7 +107,8 @@ async function draw(req: Request, conduit: Conduit, caseId: string | undefined, 
   }
   const problem = over?.problem === "cannot" ? W.cannot(row.unit) : over?.problem;
   // Change Author's choice (the access pages review M1): the people who may be the Author, by account id, from the route.
-  const offered = await ask(conduit, v1("admin", "cases", caseId, "author-candidates"));
+  // P1 (0.7.7; ADR-145 Amendment 30): the case's own routes, as an administrator of its unit, who reads nothing of it.
+  const offered = await ask(conduit, v1("investigations", caseId, "author-candidates"), AS_ADMINISTRATOR);
   if (offered === undefined) return message(502, W.unreadable);
   if (offered.status === 401) return ended();
   if (offered.status === 404) return { kind: "not-found" };
@@ -111,6 +120,8 @@ async function draw(req: Request, conduit: Conduit, caseId: string | undefined, 
 }
 
 async function casesGet(req: Request, access: Access): Promise<SectionOutcome> {
+  // W11 (0.7.7): the private rules, a page of their own under Cases (`privateRules.ts`).
+  if (req.query["private-rules"] !== undefined) return "failed" in access ? message(access.failed, W.unreadable) : privateRulesGet(req, access.conduit);
   const caseId = req.query["case"];
   const action = req.query["action"];
   if (Object.keys(req.query).some((k) => k !== "section" && k !== "case" && k !== "action")) return { kind: "not-found" };
@@ -121,7 +132,7 @@ async function casesGet(req: Request, access: Access): Promise<SectionOutcome> {
 }
 
 /** ADR-052 Amendment 15 (D-151): the case's removal, after its question, through the soft remove every case has
- * (`DELETE /v1/admin/cases/{id}`, `InvestigationStore.remove` of ADR-052 Amendment 7: the unit's administrator). */
+ * (`DELETE /v1/investigations/{id}`, `InvestigationStore.remove` of ADR-052 Amendment 7: the unit's administrator). */
 async function removeCase(req: Request, conduit: Conduit, caseId: string, confirm: unknown): Promise<SectionOutcome> {
   if (confirm !== "yes") return { kind: "not-found" };
   const list = await ask(conduit, ROUTE);
@@ -130,7 +141,7 @@ async function removeCase(req: Request, conduit: Conduit, caseId: string, confir
   if (refused(list)) return { kind: "not-found" };
   const row = list.status === 200 ? adminCasesOf(list.json)?.find((r) => r.id === caseId) : undefined;
   if (row === undefined) return { kind: "not-found" };
-  const reply = await write(conduit, { method: "DELETE", path: v1("admin", "cases", caseId) });
+  const reply = await write(conduit, { method: "DELETE", path: v1("investigations", caseId) });
   if (reply === undefined || reply.status >= 500) return message(502, W.removeNotDone);
   if (reply.status === 401) return ended();
   if (reply.status === 204) {
@@ -161,6 +172,7 @@ async function casesPost(req: Request, access: Access): Promise<SectionOutcome> 
   const body = req.body as Record<string, unknown> | undefined;
   const caseId = body?.["case"];
   const action = body?.["action"];
+  if (action === "pause-rule" || action === "resume-rule") return "failed" in access ? message(access.failed, W.notDone) : privateRulesPost(req, access.conduit, body ?? {});
   if ((action !== "author" && action !== "remove" && action !== "restore") || typeof caseId !== "string" || caseId === "" || caseId.includes("/")) return { kind: "not-found" };
   if ("failed" in access) return message(access.failed, action === "author" ? W.notDone : action === "remove" ? W.removeNotDone : W.restoreNotDone);
   if (action === "remove") return removeCase(req, access.conduit, caseId, body?.["confirm"]);
@@ -177,9 +189,9 @@ async function casesPost(req: Request, access: Access): Promise<SectionOutcome> 
   const row = list.status === 200 ? adminCasesOf(list.json)?.find((r) => r.id === caseId) : undefined;
   if (row === undefined) return { kind: "not-found" };
   // The chosen person's name, for the banner, from the same list the page offered.
-  const listed = await ask(access.conduit, v1("admin", "cases", caseId, "author-candidates"));
+  const listed = await ask(access.conduit, v1("investigations", caseId, "author-candidates"), AS_ADMINISTRATOR);
   const named = listed?.status === 200 ? authorCandidatesOf(listed.json)?.find((p) => p.id === account)?.name : undefined;
-  const reply = await write(access.conduit, { method: "PUT", path: v1("admin", "cases", caseId, "authors", account) });
+  const reply = await write(access.conduit, { method: "PUT", path: v1("investigations", caseId, "author", account), query: AS_ADMINISTRATOR });
   if (reply === undefined || reply.status >= 500) return message(502, W.notDone);
   if (reply.status === 401) return ended();
   if (reply.status === 204) {
@@ -197,7 +209,9 @@ export const cases: AdminSection = {
   label: "Cases",
   group: "Data",
   order: 1,
-  right: "administer_system",
+  right: "manage_cases",  // S1 (0.7.7): administer_system's part for this section
+  // S1 (adviser 030 row 2): the private rules, a page of this section, offered alone to a holder of their part without Cases'.
+  also: { right: PRIVATE_RULES_NEEDS[0], label: PRIVATE_RULES_WORDS.title, href: PRIVATE_RULES_HREF },
   get: casesGet,
   post: casesPost,
 };

@@ -20,7 +20,7 @@ import type * as Real from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ADMIN_PERSON_WORDS } from "../../server/views/adminPersonWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
@@ -213,7 +213,8 @@ describe("a person's page (the govuk tree)", () => {
     const d = new JSDOM(res.text, { url: "http://localhost/" }).window.document;
     const heads = [...d.querySelectorAll("main h2")].map((h) => h.textContent?.trim());
     expect(heads.slice(0, 3)).toEqual(["Roles", "Access", "What Blake Sample can reach"]);
-    expect(heads.slice(3)).toEqual(["Sign-in", "Account"]);
+    // 0.7.7 W12: what they own sits between Sign-in and Account.
+    expect(heads.slice(3)).toEqual(["Sign-in", "What Blake owns", "Account"]);
     const reach = d.querySelector("main h2#reach") as Element;
     const buttons = [...d.querySelectorAll("main a.govuk-button")];
     expect(buttons.length).toBeGreaterThanOrEqual(3);
@@ -269,6 +270,18 @@ describe("a person's page (the govuk tree)", () => {
       expect(main).not.toMatch(/beyond_your_rights|locks_out_administrators|lead_leaves_team|service_account|manage_people|administer_system/);
       expect(writes(w.conduit).length).toBe(1);
     }
+  });
+
+  it("AP36 (066): giving yourself `watch_ask` is refused in one plain sentence, on the form again; giving it to someone else is sent", async () => {
+    const w = await world({ people: people().filter((p) => p.id === "p-blake"), selfAccount: { roles: ["osprey-admin"] }, custom: [{ id: "ask-watchers", name: "Ask watchers", rights: ["watch_ask"] }] });
+    const own = await post(w, { action: "roles", person: w.self, roles: ["osprey-admin", "role:ask-watchers"] });
+    expect(own.status).toBe(409);
+    const main = mainOf(own.text);
+    expect(main).toContain('class="govuk-error-summary"');
+    expect(textOf(main)).toContain("You may give See and manage Ask AI's safeguards to others, not to yourself.");
+    expect(main).not.toMatch(/not_to_yourself|watch_ask/);
+    const other = await post(w, { action: "roles", roles: ["analyst", "role:ask-watchers"] });
+    expect(other.status).toBe(303);
   });
 
   it("AP30: the Super user preset with one of its roles unticked is refused on the page, and nothing is sent", async () => {
@@ -356,7 +369,7 @@ describe("a person's page (the govuk tree)", () => {
     expect((await getAs(w, BLAKE)).status).toBe(200);
     // R89 and R90: the units the unit is chosen from, then what the person can reach, once each after the offer.
     // 082 (948b50d39; D-308): the marking strip reuses the page's own scheme read (a 200 is kept), so the frame reads the rights alone.
-    expect(calls(w.conduit)).toEqual(["GET /v1/admin/people", "GET /v1/admin/roles", "GET /v1/admin/sign-in", "GET /v1/me", "GET /v1/handling-scheme", "GET /v1/me/rights", "GET /v1/markings", "GET /v1/admin/units", "GET /v1/admin/people/p-blake/reach", FRAME_READ]);
+    expect(calls(w.conduit)).toEqual(["GET /v1/admin/people", "GET /v1/admin/roles", "GET /v1/admin/sign-in", "GET /v1/me", "GET /v1/handling-scheme", "GET /v1/me/rights", "GET /v1/markings", "GET /v1/admin/units", "GET /v1/admin/people/p-blake/reach", "GET /v1/admin/people/p-blake/ownership", FRAME_READ]);
   });
 
   it("AP35: no anti-forgery token sends nothing; a post naming no write, or no listed person, is the 404 page", async () => {

@@ -23,6 +23,8 @@
  * Every call is recorded with its body as text, so a case can hold a handling to the bytes the stream sent. Synthetic throughout (rule 9).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { withParts } from "@ospreyflow/glass-shared";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 export const CHART_MARKINGS = ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"] as const;
 export type ChartMarking = (typeof CHART_MARKINGS)[number];
@@ -90,8 +92,9 @@ export function chartFixture(options: { caseId: string; readers: ChartReader[]; 
     if (token === "") return send(401, { detail: "Not authenticated" });
     const reader = options.readers.find((r) => r.token === token);
     if (reader === undefined) return send(401, { detail: "token is missing required claim: subject ('sub')" });
-    const rights = reader.rights ?? ["investigate"];
-    const needs = exporting ? "export" : "investigate";
+    // S1: the threshold's read asks `work_matches`, the part of the retired whole it needs; a holder of the whole holds every part.
+    const rights = withParts(reader.rights ?? INVESTIGATE_PARTS);
+    const needs = exporting ? "export" : "work_matches";
     if (!rights.includes(needs)) return send(403, { detail: { error: "right_required", right: needs } });
     const caseId = (exporting ?? threshold)?.[1];
     if (caseId !== options.caseId || reader.level === null || reader.level === undefined) return send(404, { error: "investigation_not_found" });

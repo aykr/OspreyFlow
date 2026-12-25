@@ -70,8 +70,8 @@ export const ITEM_PROVENANCE_WORDS = {
   closing: "You see what your clearance and codes allow. Nothing here hints at items you can't see.",
   toGraph: "Back to the case's graph",
   rightTitle: "You cannot see this item's provenance",
-  rightNeeded: (right: string): string =>
-    right === "investigate" ? "You need the right to investigate cases to see where an item comes from." : RIGHT_NEEDED_WORDS.happened(right, "see where an item comes from"),
+  // S1-P: the provenance read asks the graph's part (`work_graph`), which the shared sentence names as Admin does.
+  rightNeeded: (right: string): string => RIGHT_NEEDED_WORDS.happened(right, "see where an item comes from"),
   rightNext: RIGHT_NEEDED_WORDS.todo,
   goneTitle: "This item could not be found",
   gone: "This item could not be found in this case, or you cannot see it.",

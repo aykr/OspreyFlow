@@ -7,7 +7,7 @@
  *    404 `{"detail": "Not Found"}`; the search path with another method is 405 `{"detail": "Method Not Allowed"}`. Every other path
  *    under `/v1` is NOT modelled: 500, recorded, never a 404 the real router would not give;
  *  - then who the bearer is: none is 401 `{"detail": "Not authenticated"}`; one it does not know is 401 with a resolver's reason;
- *  - then the route-level right (`require_right(Right.INVESTIGATE)`): 403 `{"detail": {"error": "right_required", "right": ...}}`;
+ *  - then the route-level right (`require_right(Right.SEARCH_RECORDS)`, S1): 403 `{"detail": {"error": "right_required", "right": ...}}`;
  *  - then the case's gate (`InvestigationViewerDep`): a case that does not exist, one of another unit and one the reader holds no level
  *    on are the same 404 `{"error": "investigation_not_found"}`. The route needs the lowest level, so no level is too low for it; a test
  *    gives the 403 of `_authorized_at` as a canned answer (`answer`);
@@ -25,6 +25,7 @@
 import { createServer } from "node:http";
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { withParts } from "@ospreyflow/glass-shared";
 
 export const MAX_DEPTH = 1000;
 export const MAX_QUERY_CHARS = 200;
@@ -302,9 +303,9 @@ export async function searchConduit(options: SearchConduitOptions): Promise<Sear
       if (req.method !== "POST") return send(405, { detail: "Method Not Allowed" });
       const reader = bearerOf();
       if (typeof reader === "number") return send(401, { detail: "Not authenticated" });
-      // `require_right(INVESTIGATE)`, then `InvestigationEditorDep` (a Viewer's 403 after the case's 404), then the body: a plain
-      // `BaseModel`, so a key it has not is dropped, never refused.
-      if (!reader.rights.includes("investigate")) return send(403, rightRefusal("investigate"));
+      // `require_right(WORK_GRAPH)` (S1: `investigate`'s part for the graph), then `InvestigationEditorDep` (a Viewer's 403 after the
+      // case's 404), then the body: a plain `BaseModel`, so a key it has not is dropped, never refused.
+      if (!withParts(reader.rights).includes("work_graph")) return send(403, rightRefusal("work_graph"));
       const found = options.cases.find((c) => c.id === adding[1]);
       if (!found || found.owning_unit !== reader.unit || reader.levels[found.id] === undefined) return send(404, NOT_FOUND_CASE);
       if (reader.levels[found.id] === "viewer") return send(403, { detail: "editor access is needed on this case; this account has viewer" });
@@ -340,7 +341,8 @@ export async function searchConduit(options: SearchConduitOptions): Promise<Sear
     if (token === undefined) return send(401, { detail: "Not authenticated" });
     const reader = options.readers.find((r) => r.token === token);
     if (!reader) return send(401, { detail: UNKNOWN_BEARER });
-    if (!reader.rights.includes("investigate")) return send(403, rightRefusal("investigate"));
+    // S1 (0.7.7): the search asks `investigate`'s part for searching (`search_records`); a holder of the whole holds it (`withParts`).
+    if (!withParts(reader.rights).includes("search_records")) return send(403, rightRefusal("search_records"));
     const found = options.cases.find((c) => c.id === match[1]);
     if (!found || found.owning_unit !== reader.unit || reader.levels[found.id] === undefined) return send(404, NOT_FOUND_CASE);
     let parsed: unknown;

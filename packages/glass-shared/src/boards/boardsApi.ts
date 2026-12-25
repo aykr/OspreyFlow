@@ -91,52 +91,6 @@ function asserted(given: Asserted): Record<string, unknown> {
   };
 }
 
-export const listBoards = (api: string, token: string, caseId: string) =>
-  answered<Board[]>(send(caseUrl(api, caseId, "boards"), token), "The boards could not be loaded");
-
-export const makeBoard = (
-  api: string,
-  token: string,
-  caseId: string,
-  body: { name: string; start: "blank" | "selection" | "view"; nodeIds?: string[]; viewId?: string },
-) =>
-  answered<Board>(
-    send(caseUrl(api, caseId, "boards"), token, {
-      method: "POST",
-      body: JSON.stringify({
-        name: body.name,
-        start: body.start,
-        ...(body.nodeIds ? { node_ids: body.nodeIds } : {}),
-        ...(body.viewId ? { view_id: body.viewId } : {}),
-      }),
-    }),
-    "The board could not be made",
-  );
-
-export const openBoard = (api: string, token: string, caseId: string, boardId: string) =>
-  answered<BoardOpened>(send(caseUrl(api, caseId, `boards/${encodeURIComponent(boardId)}`), token), "The board could not be opened");
-
-export const shareBoard = (api: string, token: string, caseId: string, boardId: string) =>
-  answered<Board>(
-    send(caseUrl(api, caseId, `boards/${encodeURIComponent(boardId)}/share`), token, { method: "POST" }),
-    "The board could not be shared",
-  );
-
-export const declareItem = (api: string, token: string, caseId: string, boardId: string, item: ItemToDraw) =>
-  answered<DrawnItemMade>(
-    send(caseUrl(api, caseId, `boards/${encodeURIComponent(boardId)}/items`), token, {
-      method: "POST",
-      body: JSON.stringify({
-        ...asserted(item),
-        type: item.type,
-        properties: item.properties,
-        ...(item.icon ? { icon: item.icon } : {}),
-        x: item.x,
-        y: item.y,
-      }),
-    }),
-    "The item could not be added",
-  );
 
 export const drawLink = (api: string, token: string, caseId: string, boardId: string, link: LinkToDraw) =>
   answered<DrawnItemMade>(
@@ -147,77 +101,6 @@ export const drawLink = (api: string, token: string, caseId: string, boardId: st
     "The link could not be drawn",
   );
 
-export const moveItems = (
-  api: string,
-  token: string,
-  caseId: string,
-  boardId: string,
-  positions: Record<string, { x: number; y: number }>,
-) =>
-  answered<null>(
-    send(caseUrl(api, caseId, `boards/${encodeURIComponent(boardId)}/layout`), token, {
-      method: "PUT",
-      body: JSON.stringify({ positions }),
-    }),
-    "The board's layout could not be kept",
-    true,
-  );
-
-export const editItem = (
-  api: string,
-  token: string,
-  caseId: string,
-  itemId: string,
-  change: Partial<Asserted> & { properties?: Record<string, string>; icon?: string },
-) =>
-  answered<DrawnItemMade>(
-    send(caseUrl(api, caseId, `board-items/${encodeURIComponent(itemId)}`), token, {
-      method: "PATCH",
-      body: JSON.stringify({
-        ...(change.label !== undefined ? { label: change.label } : {}),
-        ...(change.marking !== undefined ? { marking: change.marking } : {}),
-        ...(change.grading !== undefined ? { grading: change.grading } : {}),
-        ...(change.sourceNote !== undefined ? { source_note: change.sourceNote } : {}),
-        ...(change.sourceDocument ? { source_document: change.sourceDocument } : {}),
-        ...(change.properties !== undefined ? { properties: change.properties } : {}),
-        ...(change.icon ? { icon: change.icon } : {}),
-      }),
-    }),
-    "The item could not be changed",
-  );
-
-export const withdrawItem = (api: string, token: string, caseId: string, itemId: string) =>
-  answered<Withdrawn>(
-    send(caseUrl(api, caseId, `board-items/${encodeURIComponent(itemId)}/withdraw`), token, { method: "POST" }),
-    "The item could not be withdrawn",
-  );
-
-export const matchSuggestions = (api: string, token: string, caseId: string, boardId: string) =>
-  answered<MatchSuggestions>(
-    send(caseUrl(api, caseId, `boards/${encodeURIComponent(boardId)}/matches`), token),
-    "The suggestions could not be loaded",
-  );
-
-export const decideMatch = (
-  api: string,
-  token: string,
-  caseId: string,
-  boardId: string,
-  decision: { drawn: string; loaded: string; same: boolean },
-) =>
-  answered<{ edge_id: string }>(
-    send(caseUrl(api, caseId, `boards/${encodeURIComponent(boardId)}/matches`), token, {
-      method: "POST",
-      body: JSON.stringify(decision),
-    }),
-    "The decision could not be kept",
-  );
-
-export const boardPictures = (api: string, token: string, caseId: string, boardId: string) =>
-  answered<BoardPictures>(
-    send(caseUrl(api, caseId, `boards/${encodeURIComponent(boardId)}/pictures`), token),
-    "The pictures could not be loaded",
-  );
 
 export function pictureUrl(api: string, caseId: string, boardId: string, nodeId: string): string {
   return caseUrl(api, caseId, `boards/${encodeURIComponent(boardId)}/nodes/${encodeURIComponent(nodeId)}/picture`);
@@ -261,19 +144,4 @@ export const choosePicture = (
     "The picture could not be chosen",
   );
 
-/** *New drawing board* with no case: a drawn dataset, its home case and the board, in one step. */
-export const startDrawing = (
-  api: string,
-  token: string,
-  body: { name: string; highestMarking: string; pack: "fibo" | "niem" | "stix" | null },
-) =>
-  answered<NewDrawing>(
-    send(`${api}/v1/drawings`, token, {
-      method: "POST",
-      body: JSON.stringify({ name: body.name, highest_marking: body.highestMarking, pack: body.pack }),
-    }),
-    "The drawing could not be started",
-  );
 
-export const drawnWatches = (api: string, token: string, caseId: string) =>
-  answered<DrawnWatch[]>(send(caseUrl(api, caseId, "drawn-watches"), token), "The watches could not be loaded");

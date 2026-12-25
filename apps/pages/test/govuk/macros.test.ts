@@ -33,7 +33,7 @@ import type * as Real from "@ospreyflow/glass-shared";
 import { createApp } from "../../server/app.js";
 import { DEFAULT_PACK, packTemplateFolders } from "../../server/pack.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { placesFor } from "../../server/views/reportsNav.js";
 import { testClock } from "../support/clock.js";

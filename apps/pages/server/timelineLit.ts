@@ -5,6 +5,7 @@
  */
 import type { Request, Response } from "express";
 
+import { requestContext } from "./door.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { TIMELINE_WORDS, timelineHref, windowOf } from "./views/timelineWords.js";
 import type { Body } from "./views/timelineWords.js";
@@ -33,14 +34,14 @@ export function timelineLight(req: Request, res: Response): void {
   if (!plain(caseId) || ids.length === 0 || ids.length > MOST_LIT) return notFound(res);
   const window = windowOf(body["from"], body["to"]);
   if (window !== null && "refused" in window) return notFound(res);
-  req.session.litEvents = { caseId, ids: [...new Set(ids)] };
+  requestContext(req).pageState.set("litEvents", { caseId, ids: [...new Set(ids)] });
   res.redirect(303, timelineHref(caseId, view, window));
 }
 
 /** `?lit=clear`: drops the lit events, then the same address without it. True when it answered. */
 export function clearLit(req: Request, res: Response): boolean {
   if (req.query["lit"] !== "clear" || !plain(req.query["case"])) return false;
-  delete req.session.litEvents;
+  requestContext(req).pageState.clear("litEvents");
   const back = new URLSearchParams(req.url.slice(req.url.indexOf("?") + 1));
   back.delete("lit");
   res.redirect(303, "/cases/timeline?" + back.toString());
@@ -49,7 +50,7 @@ export function clearLit(req: Request, res: Response): boolean {
 
 /** Marks the alert's events among the rows and marks the page drew; the note over them, or undefined when nothing is kept for this case. */
 export function markLit(req: Request, caseId: unknown, body: Body | string | { right: string }): { says: string; clear: string } | undefined {
-  const kept = req.session.litEvents;
+  const kept = requestContext(req).pageState.get("litEvents");
   if (kept === undefined || kept.caseId !== caseId || typeof body === "string" || "right" in body) return undefined;
   if (body.kind !== "list" && body.kind !== "density") return undefined;
   const ids = new Set(kept.ids);

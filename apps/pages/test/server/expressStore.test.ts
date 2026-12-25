@@ -6,10 +6,10 @@
 import { describe, expect, it } from "vitest";
 import type { SessionData } from "express-session";
 
-import { PagesSessionStore } from "../../server/expressStore.js";
-import { ABSOLUTE_SECONDS, IDLE_SECONDS } from "../../server/sessionPolicy.js";
-import type { SessionRecord } from "../../server/sessionPolicy.js";
-import { MemorySessionStore, SESSION_KEY_PREFIX } from "../../server/sessionStore.js";
+import { PagesSessionStore } from "../../areas/shell/server/expressStore.js";
+import { ABSOLUTE_SECONDS, IDLE_SECONDS } from "../../areas/shell/server/sessionPolicy.js";
+import type { SessionRecord } from "../../areas/shell/server/sessionPolicy.js";
+import { MemorySessionStore, SESSION_KEY_PREFIX } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 
 const SID = "S".repeat(43);

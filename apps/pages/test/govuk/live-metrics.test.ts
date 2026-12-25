@@ -7,6 +7,7 @@
  * inside the canvas region, which stays hidden without scripts. The module's calls (`modules/graph/liveMetrics.ts`) run here over a fake
  * forwarder, and the fixture Conduit (`metricsConduit.ts`) is held to each refusal the real routes made, asked as they were asked.
  */
+import { withParts } from "@ospreyflow/glass-shared";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
@@ -17,7 +18,7 @@ import { createWorkingSet } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { LIVE_WORDS } from "../../server/views/liveGraphWords.js";
 import { METRICS_WORDS, legendLines, metricsCalls } from "../../modules/graph/liveMetrics.js";
 import { RANK_WORDS } from "@ospreyflow/glass-shared";
@@ -29,6 +30,7 @@ import { bearer, providerFor } from "../support/studioWorld.js";
 import { byRole, casesConduit } from "./casesConduit.js";
 import type { Case, CasesConduit } from "./casesConduit.js";
 import { METRICS_WORLD, metricsFixture, metricsSnapshot } from "./metricsConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CASE = "k-harbour";
@@ -45,7 +47,7 @@ describe("the page the server draws", () => {
   it("MT1: the Ranking section is drawn folded, inside the canvas region that stays hidden without scripts, and the server asks no metric", async () => {
     const token = bearer();
     const cases = [{ id: CASE, name: "Harbour watch", created_at: "2026-10-02T09:05:00Z", created_by: "acct-reader", owning_unit: UNIT, domains: [], datasets: [], brief: { priority: "", requirements: [] } }] as Case[];
-    const conduit = await casesConduit(byRole({ readers: [{ token, unit: UNIT, rights: ["investigate", "run_analysis"], levels: { [CASE]: "viewer" } }], cases, views: [] }));
+    const conduit = await casesConduit(byRole({ readers: [{ token, unit: UNIT, rights: [...INVESTIGATE_PARTS, "run_analysis"], levels: { [CASE]: "viewer" } }], cases, views: [] }));
     conduits.push(conduit);
     const app = createApp({
       store: new MemorySessionStore({ clock: testClock() }),
@@ -163,15 +165,16 @@ describe("the module's calls", () => {
 
   it("MT8: the rights are read from GET /v1/me/rights; a 403 is said in words, a reader without the right told which right", async () => {
     const calls = metricsCalls(CASE, "t", forwarder(() => ({ status: 200, body: A.rights["investigator"] })).fetcher);
-    expect(await calls.rights()).toEqual(A.rights["investigator"]?.rights);
+    // S1 (0.7.7): read as the Conduit reads them, a whole as its parts.
+    expect(await calls.rights()).toEqual(withParts(A.rights["investigator"]?.rights ?? []));
     expect(await metricsCalls(CASE, "t", forwarder(() => ({ status: 500, body: "Internal Server Error" })).fetcher).rights()).toBeNull();
-    expect(await metricsCalls(CASE, "t", forwarder(() => ({ status: 200, body: { rights: "investigate" } })).fetcher).rights()).toBeNull();
+    expect(await metricsCalls(CASE, "t", forwarder(() => ({ status: 200, body: { rights: "work_graph" } })).fetcher).rights()).toBeNull();
     const refusedCompute = METRICS_WORLD.refusals["compute"]?.["no_right"];
     const refusedStrength = METRICS_WORLD.refusals["strength"]?.["no_right"];
     const compute = metricsCalls(CASE, "t", forwarder(() => ({ status: refusedCompute?.status ?? 0, body: refusedCompute?.body })).fetcher);
     expect(await compute.values("degree", storeOf())).toEqual({ refused: RANK_WORDS.needsRight });
     const strength = metricsCalls(CASE, "t", forwarder(() => ({ status: refusedStrength?.status ?? 0, body: refusedStrength?.body })).fetcher);
-    expect(await strength.values("connection_strength", storeOf())).toEqual({ refused: METRICS_WORDS.noInvestigate });
+    expect(await strength.values("connection_strength", storeOf())).toEqual({ refused: METRICS_WORDS.noGraph });
   });
 
   it("MT18: a call that fails, a case gone, no answer or a body that is not the route's is said, never a part of a ranking", async () => {

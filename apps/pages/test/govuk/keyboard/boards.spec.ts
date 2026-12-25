@@ -118,7 +118,7 @@ test.describe("the boards page with scripts", () => {
       await page.getByRole("link", { name: "Back to Home" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find anyone or anything in your cases");
     });
   });
 
@@ -238,6 +238,49 @@ test.describe("the boards page with scripts", () => {
       await openTables(page);
       await expect(page.getByRole("table", { name: "Drawn items on this sketch" }).getByRole("rowheader")).toHaveText([/^Tall man/, /^J\. Ashdown/]);
     }, DRAWS);
+  });
+
+  test("BK19 (ET-S, 0.7.7): a new type is proposed by keyboard: Another type typed, Enter; its kind by the arrow keys, why typed; the item added", async ({ page }) => {
+    await withBoards(assets, async (base) => {
+      await openBoards(page, base, QUAY_PATH);
+      await tabTo(page, page.locator("#board-add"));
+      await page.keyboard.press("Enter");
+      await expect(page.locator("#board-add-panel").getByRole("heading", { level: 2 })).toHaveText("Add an item to this sketch");
+      await tabTo(page, page.getByRole("textbox", { name: "Another type" }));
+      await page.keyboard.type("Drone");
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "Continue" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("heading", { name: "New Drone" })).toBeVisible();
+      await expect(page.getByText("Drone is a new type. Only this case shows it until another analyst has checked it and a data engineer has added it.")).toBeVisible();
+      await tabTo(page, page.getByRole("textbox", { name: "Type", exact: true }));
+      await expect(page.getByRole("textbox", { name: "Type", exact: true })).toHaveValue("Drone");
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("group", { name: "What kind of thing is it?" }).getByRole("radio").first()).toBeFocused();
+      await chooseRadio(page, "What kind of thing is it?", "Object: a thing, such as a device or a vehicle");
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("textbox", { name: "Why is a new type needed?" })).toBeFocused();
+      await page.keyboard.type("Seen over the wall twice");
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("textbox", { name: "The drone's name" })).toBeFocused();
+      await page.keyboard.type("Grey quadcopter");
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      for (const [part, grade] of [["Source", "B"], ["Intelligence", "2"], ["Handling", "1"]] as const) {
+        await page.keyboard.press("Tab");
+        await chooseRadio(page, part, grade);
+      }
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("textbox", { name: "Source note" })).toBeFocused();
+      await page.keyboard.type("Wing officer report");
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "Add to sketch" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("alert")).toContainText("Grey quadcopter added to the sketch, with a watch for it.");
+      await openTables(page);
+      await expect(page.getByRole("table", { name: "Drawn items on this sketch" })).toContainText("Drone, a new type under Object");
+    }, [...DRAWS, "propose_types"]);
   });
 
   test("BK8: a link is drawn by keyboard: Draw a link, its type and its two ends chosen by typing, Enter, and the links table holds it", async ({ page }) => {

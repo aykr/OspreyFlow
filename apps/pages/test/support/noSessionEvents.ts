@@ -1,4 +1,4 @@
-import type { SessionEventReporter } from "../../server/sessionEvents.js";
+import type { SessionEventReporter } from "../../areas/shell/server/sessionEvents.js";
 
 /**
  * A reporter that reports nothing: for the cases about the `/v1` forwarder, the live stream and the body stall, whose

@@ -24,6 +24,9 @@ export const SUBMITTED_WORDS = {
   columns: ["What", "Added by", "State", "Action"],
   kinds: { node: "Item", link: "Link", match: "Same as", same_as: "Same as", picture: "Picture", type_proposal: "New type" } as Record<string, string>,
   kindAndType: (kind: string, type: string): string => (type && type !== kind ? `${kind} · ${type}` : kind),
+  // ET-S (0.7.7, seat 4 004 part 2): a new entity type's class and the reason it was proposed with, as the prototype v1.5 says them.
+  underClass: (pole: string): string => `under ${pole.charAt(0).toUpperCase()}${pole.slice(1)}`,
+  whyNew: (reason: string): string => `Why: “${reason}”`,
   states: { added: "Added", verified: "Verified", merged: "Merged", rejected: "Rejected" } as const,
   addedBy: (name: string, when: string): string => `${name}, ${when}`,
   verifiedBy: (name: string, comment: string): string => `Verified by ${name}: “${comment}”`,
@@ -82,6 +85,9 @@ export interface SubmittedRow {
   rejectedByName: string | null;
   rejectedReason: string | null;
   mergedByName: string | null;
+  /** ET-S (0.7.7): a type proposal's row alone: an entity type's class, and why it was proposed. */
+  newTypeClass: string | null;
+  newTypeReason: string | null;
   content: string;
 }
 
@@ -97,7 +103,7 @@ function rowOf(value: unknown): SubmittedRow | undefined {
   if (!isText(item_id) || !isText(kind) || !isText(label) || !isText(type) || !isText(added_by) || !isText(added_by_name)) return undefined;
   if (state !== "added" && state !== "verified" && state !== "merged") return undefined;
   if (!isTime(added_at) || !isText(content)) return undefined;
-  for (const key of ["verified_by_name", "verified_comment", "rejected_by_name", "rejected_reason", "merged_by_name"]) {
+  for (const key of ["verified_by_name", "verified_comment", "rejected_by_name", "rejected_reason", "merged_by_name", "new_type_class", "new_type_reason"]) {
     if (!isTextOrNull(r[key])) return undefined;
   }
   const text = (key: string): string | null => (isText(r[key]) ? (r[key] as string) : null);
@@ -105,6 +111,7 @@ function rowOf(value: unknown): SubmittedRow | undefined {
     itemId: item_id, kind, state, label, type, addedBy: added_by, addedByName: added_by_name, addedAt: added_at,
     verifiedByName: text("verified_by_name"), verifiedComment: text("verified_comment"), rejectedByName: text("rejected_by_name"),
     rejectedReason: text("rejected_reason"), mergedByName: text("merged_by_name"), content,
+    newTypeClass: text("new_type_class"), newTypeReason: text("new_type_reason"),
   };  // prettier-ignore
 }
 

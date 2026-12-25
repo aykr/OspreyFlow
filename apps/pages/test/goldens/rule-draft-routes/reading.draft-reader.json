@@ -9,6 +9,11 @@
           "id": "rule-seeded",
           "investigation_id": "case-drafting",
           "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": true,
+          "may_turn_down": false,
+          "may_withdraw": false,
           "name": "A rule saved before",
           "owner_id": "robin-rules",
           "params": {
@@ -55,6 +60,8 @@
         "decided_at": null,
         "decided_by": null,
         "decided_by_name": null,
+        "deploy_refusal": "rule_untested",
+        "may_deploy": false,
         "name": "A rule saved before",
         "params": {
           "max_matches": 200,
@@ -119,6 +126,8 @@
         "decided_at": null,
         "decided_by": null,
         "decided_by_name": null,
+        "deploy_refusal": "rule_untested",
+        "may_deploy": false,
         "name": "Another case's rule",
         "params": {
           "max_matches": 200,

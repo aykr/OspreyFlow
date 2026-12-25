@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: ready after a failed demonstration</title>
+<desc id="d">The end after a demonstration that did not load: OspreyFlow is ready, the demonstration is listed as not loaded, with the command to add it later. The screen, line by line:
+OspreyFlow install
+
+  Your answers   &gt;   Install   &gt;   [ Ready ]
+  ██████████████████████████  All 7 steps done
+  ────────────────────────────────────────────────────────────
+
+  OspreyFlow is ready
+
+    First, once   trust this install&#x27;s certificate, or the browser
+                  will warn you and sign-in will not work
+                  T  show me how, for this computer
+
+    Open it       https://lite.localhost:8091/
+    Sign in as    osprey-demo-analyst    to work a case
+                  osprey-demo-admin      to run the service
+    Passwords     in ~/.ospreyflow/deployments/lite/
+                  deployment.env         never shown on screen
+
+    Not loaded    the demonstration did not finish; to add it later:
+                  ospreyflow demo add --name lite prison-intelligence
+    Stop it       ospreyflow stop --name lite
+
+  ────────────────────────────────────────────────────────────
+  T  trust the certificate   O  open it   Enter  finish</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  Your answers   &gt;   Install   &gt;   [ Ready ]</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  ██████████████████████████  All 7 steps done</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  OspreyFlow is ready</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">    First, once   trust this install&#x27;s certificate, or the browser</text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">                  will warn you and sign-in will not work</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">                  T  show me how, for this computer</text>
+<text x="18" y="247" xml:space="preserve" style="white-space:pre">    Open it       https://lite.localhost:8091/</text>
+<text x="18" y="265" xml:space="preserve" style="white-space:pre">    Sign in as    osprey-demo-analyst    to work a case</text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">                  osprey-demo-admin      to run the service</text>
+<text x="18" y="301" xml:space="preserve" style="white-space:pre">    Passwords     in ~/.ospreyflow/deployments/lite/</text>
+<text x="18" y="319" xml:space="preserve" style="white-space:pre">                  deployment.env         never shown on screen</text>
+<text x="18" y="355" xml:space="preserve" style="white-space:pre">    Not loaded    the demonstration did not finish; to add it later:</text>
+<text x="18" y="373" xml:space="preserve" style="white-space:pre">                  ospreyflow demo add --name lite prison-intelligence</text>
+<text x="18" y="391" xml:space="preserve" style="white-space:pre">    Stop it       ospreyflow stop --name lite</text>
+<text x="18" y="427" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="445" xml:space="preserve" style="white-space:pre">  T  trust the certificate   O  open it   Enter  finish</text>
+</g>
+</svg>

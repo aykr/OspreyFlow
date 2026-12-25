@@ -863,9 +863,10 @@ def real_host(
             "bring the files up to date",
         )
         lines = said.splitlines()
-        # ADR-095 Amendment 4: the files step's notices of retired models, echoed as said.
+        # ADR-095 Amendment 4: the files step's notices of retired models, echoed as said; and
+        # (0.7.7 item 8.3) its notice of the report sync's `reporting:` block, set aside.
         for line in lines[:-1]:
-            if line.startswith("refresh: models."):
+            if line.startswith(("refresh: models.", "refresh: reporting:")):
                 print(line, flush=True)
         changed = json.loads(lines[-1])
         return {str(k): bool(v) for k, v in changed.items()}

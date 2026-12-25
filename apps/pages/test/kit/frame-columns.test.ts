@@ -26,15 +26,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import { columnFor } from "../../server/frameColumn.js";
 import type { FrameColumn } from "../../server/frameColumn.js";
 import { closeAll, openPage } from "./page.js";
-import { trackerFile } from "./trackerFile.js";
+import { legacyPages, trackerFile } from "./trackerFile.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 afterEach(closeAll);
 
-/** The tracker's pages: id and path (`{id: …, …, path: "…", …}` one to a line). */
+/** The pages of the v9 comparison: id and path (`legacyPages`: the ids this table has always used, found in the tracker's list by address). */
 function trackerPages(): { id: string; path: string }[] {
-  return [...readFileSync(trackerFile() as string, "utf8").matchAll(/^\s*- \{id: ([a-z0-9-]+),.*?\bpath: "([^"]+)"/gm)].map((m) => ({ id: m[1] as string, path: m[2] as string }));
+  return (legacyPages() as { id: string; path: string }[]).map(({ id, path }) => ({ id, path }));
 }
 
 /** The hand-off's table, page by page (v9's file in brackets where it decides). */
@@ -48,7 +48,7 @@ const EXPECTED: Record<string, FrameColumn> = {
   "studio-publish": "full", "studio-publish-export": "full", "studio-releases": "full", "studio-review-submitted": "full", "studio-provenance": "full",
   "case-settings": "standard", "case-history": "standard", boards: "full", documents: "wide", submitted: "wide", dossiers: "wide",
   rules: "full", "alert-queue": "full",
-  "admin-home": "standard", "admin-people": "standard", "admin-maps": "standard", "admin-models": "standard", "admin-dashboards": "standard",
+  "admin-home": "standard", "admin-people": "standard", "admin-maps": "standard", "admin-models": "standard",
   "admin-markings": "standard", "admin-roles": "standard", "admin-system-map": "standard", "admin-api-reference": "standard", "admin-audit-ask": "standard",
   reports: "wide", "reports-published": "wide", "reports-trends": "wide", "reports-data-feeds": "wide",
   graph: "full", "graph-empty": "full", "graph-paths": "wide", "graph-patterns": "wide", "graph-connections": "wide",

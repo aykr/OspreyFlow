@@ -210,6 +210,14 @@ MODEL_DRAFT = ModelStep(
 #: What every source is registered with when its pipeline says nothing (the pack is OFFICIAL
 #: throughout, chapter 12's files PUBLIC, and both say so in their pipelines' handling).
 DEFAULT_MARKING = "OFFICIAL"
+#: A source's whole marking where no pipeline names one (INT 171): the pack's recipes' own parts
+#: (`pid_nomis_prisoners_recipe.yaml`), taken from a pipeline when one holds them all.
+PACK_MARKING = {
+    "classification": DEFAULT_MARKING,
+    "handling_code": "P",
+    "originator": "fenwick-moor-security",
+    "owning_unit": "fenwick-moor-security",
+}
 LEGAL_BASIS = "Synthetic demonstration data"
 
 #: The draft pipeline a person finds part-made. The seed already enters the reports pipeline as a
@@ -818,13 +826,21 @@ class Examples:
             where = p.get("source_location") or ""
             by_file.setdefault(where.rsplit("/", 1)[-1], p)
         made = 0
+        whole = [
+            dict(p.get("handling") or {})
+            for p in pipelines
+            if all((p.get("handling") or {}).get(k) for k in PACK_MARKING)
+        ]
+        pack_marking = {k: (whole[0][k] if whole else v) for k, v in PACK_MARKING.items()}
         for f in own:
             if f["source_location"] in held:
                 continue
             pipeline = by_file.get(f["name"], {})
-            handling = {k: v for k, v in dict(pipeline.get("handling") or {}).items()
-                        if k in ("classification", "units", "handling_columns")}  # fmt: skip
-            handling.setdefault("classification", DEFAULT_MARKING)
+            # INT 171 (seat 1's 091): the pipeline's marking whole, with the units a row may name
+            # and the columns that tighten it; a classification alone left every source's profile
+            # 409 (`StudioRecipeDraft.ready_for_profile` builds a whole Handling). A file no
+            # pipeline reads takes the pack's own parts.
+            handling = {**pack_marking, **dict(pipeline.get("handling") or {})}
             label = str(pipeline.get("label") or f["name"]).split(". ")[0]
             self.s.call(ENGINEER, "POST", self._ds("sources"), {
                 "connection_id": files_conn["id"],
@@ -869,11 +885,14 @@ class Examples:
             self.s.call(ENGINEER, "POST", self._ds("reference-lists", made["id"], "import"),
                         {"location": where})  # fmt: skip
             self.played.made.append(f"the Wings list ({len(WINGS_ROWS)} rows)")
-        deployment = self.s.call(AUTHOR, "GET", "/v1/studio/screening-lists")
+        # D-371 (0.7.7, D1): the kept read; its Load data lists are a loader's alone.
+        deployment = self.s.call(AUTHOR, "GET", "/v1/screening-lists?kind=named_by_rules").get(
+            "load_data_lists"
+        ) or []
         held = next((x for x in deployment if x.get("name") == WATCHED_LIST), None)
         if held is None:
             where = self._upload(ENGINEER, WATCHED_FILE, WATCHED_FIXTURE.read_bytes())
-            held = self.s.call(AUTHOR, "POST", "/v1/studio/screening-lists", {
+            held = self.s.call(AUTHOR, "POST", "/v1/screening-lists", {
                 "name": WATCHED_LIST, "template": "blank", "location": where,
                 "mapping": {"ref": "ref", "primary_name": "name", "identifiers": "number"},
             })  # fmt: skip
@@ -882,7 +901,7 @@ class Examples:
         else:
             # A list is read by a rule only once a version of it is kept (`deployment_references`):
             # refreshed now, and its words said if it kept none.
-            refresh = f"/v1/studio/screening-lists/{held['id']}/refresh"
+            refresh = f"/v1/screening-lists/{held['id']}/refresh"
             done = self.s.call(AUTHOR, "POST", refresh)
             if done.get("outcome") not in ("updated", "unchanged") or not done.get("version"):
                 raise ExampleStop(
@@ -962,10 +981,18 @@ class Examples:
             if analyst in access.get("authors", []):
                 self.played.kept.append(f"{HANDED_CASE!r} is the analyst's")
             else:
-                self.s.call(AUTHOR, "PUT", f"{where}/author/{analyst}")
+                # As the case's Author: the route names which way (0.7.7 P1; 422 `as_required`).
+                self.s.call(AUTHOR, "PUT", f"{where}/author/{analyst}?as=author")
                 self.played.made.append(f"{HANDED_CASE!r} handed to the analyst")
         word, fewest = VANCE_SEARCH
-        people = [n for n in self._search(ANALYST, word) if n.get("type") == "Person"]
+        # Adviser 056: the search also gives names spelt alike (Vane, Vince); only Vances count.
+        people = [
+            n
+            for n in self._search(ANALYST, word)
+            if n.get("type") == "Person"
+            and str((n.get("properties") or {}).get("family_name", "")).casefold()
+            == word.casefold()
+        ]
         if len(people) < fewest:
             raise ExampleStop(f"search {word!r} found {len(people)} people, fewer than {fewest}")
         self.played.kept.append(
@@ -992,7 +1019,8 @@ class Examples:
         if analyst in access.get("authors", []):
             self.played.kept.append("Fenwick Moor is already the analyst's (its Author)")
             return
-        self.s.call(AUTHOR, "PUT", self._case("author", analyst))
+        # As the case's Author: the route names which way it acts (0.7.7 P1; 422 `as_required`).
+        self.s.call(AUTHOR, "PUT", self._case("author", analyst) + "?as=author")
         after = self.s.call(AUTHOR, "GET", where)
         self.played.made.append(
             "Fenwick Moor handed to the analyst, its Author now; the administrator's level on it: "
@@ -1328,8 +1356,16 @@ class Examples:
         handset = dossiers.get("Ryan Vance runs the handset supply on Wing F")
         if handset is None:
             raise ExampleStop("the handset dossier is not in the case: seed_pid writes it")
+        # Only a Document titled as the note is the note: the case search matches by spelling, so
+        # it also finds the seed's "Cell F2-17 handset, search officer's note.txt", which has no
+        # file and is not in the case's working set (DEMO-1's clean install, 24 December 2026: its
+        # extract was 404).
         found = [
-            n for n in self._search(ANALYST, "Wing F search note") if n.get("type") == "Document"
+            n
+            for n in self._search(ANALYST, "Wing F search note")
+            if n.get("type") == "Document"
+            and str((n.get("properties") or {}).get("title", "")).removesuffix(".txt")
+            == "Wing F search note"
         ]
         found_now: list[dict[str, Any]] = []
         if found:
@@ -1529,7 +1565,10 @@ class Examples:
                          and p.get("status") == "published"), None)  # fmt: skip
         if pipeline is None:
             raise ExampleStop(f"no published pipeline {RELOADED_PIPELINE!r} to load again")
-        self.s.call(ENGINEER, "POST", self._ds("ingest", "recipes", RELOADED_PIPELINE, "run"), {})
+        # 016 (ADR-145 Amendment 30 point 4): a Data engineer may also operate schedules,
+        # so the way is said.
+        run = self._ds("ingest", "recipes", RELOADED_PIPELINE, "run") + "?via=studio"
+        self.s.call(ENGINEER, "POST", run, {})
         after = self.s.call(ANALYST, "GET", self._case("alert-queue") + "?status=all")
         self.played.made.append(
             f"a load after the rules: {RELOADED_PIPELINE!r} run again; the queue holds "

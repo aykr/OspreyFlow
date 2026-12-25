@@ -19,6 +19,7 @@ import { closeAll, openPage, recording } from "../kit/page.js";
 import type { Answer, Recording } from "../kit/page.js";
 import { checkPage } from "../kit/pageRules.js";
 import { request } from "../support/http.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 vi.setConfig({ testTimeout: 60_000 });
@@ -29,8 +30,8 @@ const words = (el: Element | null | undefined): string => (el?.textContent ?? ""
 /** The Reports viewer role's own rights, as `packages/schemas/rights.py` gives them. */
 export const REPORTS_VIEWER_RIGHTS = ["read_cases", "read_alert_queue", "read_reports", "read_report_feed", "read_data_feeds"];
 const VIEWER_RIGHTS: Answer = { request: "GET /v1/me/rights", status: 200, body: { rights: REPORTS_VIEWER_RIGHTS } };
-/** A holder of investigate who may read reports too: their cases still open on the graph (R54). */
-const HOLDER_RIGHTS: Answer = { request: "GET /v1/me/rights", status: 200, body: { rights: ["investigate", "read_reports"] } };
+/** A holder of investigate's nine parts (as `rights_for` gives them) who may read reports too: their cases still open on the graph (R54). */
+const HOLDER_RIGHTS: Answer = { request: "GET /v1/me/rights", status: 200, body: { rights: [...INVESTIGATE_PARTS, "read_reports"] } };
 
 /** The case list (`case-page`'s: Quay lights and Ferry routes), its figures (`reports-figures`'s case-wing and case-quiet, readdressed to Quay lights and Ferry routes),
  * then Home's and the sites list's own reads; the first answer for a request wins. `rights` first, when given. */

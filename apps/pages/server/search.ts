@@ -42,13 +42,17 @@
  * `graphSeed.ts`'s. A level that cannot be read offers no form; the results are drawn as they are. A Viewer is offered none, and the
  * route's own gate refuses a hand-made post all the same.
  *
+ * **Everything you can open (W15, hand-off 024).** `GET /cases/search?scope=everything&q=<words>` is the second tab's and Home's search,
+ * across every case the reader may open, through `POST /v1/search`: `searchEverything.ts`. It needs no case; a `case` given is only the
+ * way back to this page.
+ *
  * **How are these connected? (FE5, R97).** Each result has a Choose box, and a GET form of its own sends 2 to 25 of them to the case's
  * graph (a 303, nothing asked here) or draws the search again with the choice refused in words and kept (`searchConnect.ts`).
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import { caseNameIn } from "./places.js";
 import type { Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
@@ -61,6 +65,7 @@ import type { Chosen, DateParts, Form, SearchView } from "./views/searchWords.js
 import { refusalWords } from "./views/studioWords.js";
 import { groupsOf } from "./views/searchGroups.js";
 import { CONNECT_FORM, CONNECT_WORDS, chooseId, connectKeep, connectOf } from "./searchConnect.js";
+import { everythingGet } from "./searchEverything.js";
 
 /** A guide the help index found: what the page draws of it. */
 interface HelpGuide {
@@ -87,7 +92,9 @@ function draw(res: Response, status: number, view: SearchView, form: Form, extra
   // S.7: the guides that match the words (the shell's help index, put on the app by `app.ts`): the same for everyone, no call of any kind.
   const find = res.app.locals["findHelp"] as ((words: string) => HelpGuide[]) | undefined;
   const helpGuides = view.kind === "results" && find ? find(form.q) : [];
-  const across = form.q === "" ? "/cases" : `/cases?q=${encodeURIComponent(form.q)}`;
+  // W15 (hand-off 024): the second tab is this page's `everything` scope over `POST /v1/search` (`searchEverything.ts`), the case kept
+  // only for its In this case tab's way back. With no words yet it is the case list, as before.
+  const across = form.q === "" ? "/cases" : `/cases/search?${new URLSearchParams({ scope: "everything", q: form.q, case: form.caseId }).toString()}`;
   res.status(status).render("search", { title, page: "search", words: SEARCH_WORDS, view, form, groups, helpGuides, across, caseHref: caseGraphHref(form.caseId), whereHere: SEARCH_WORDS.whereHere, ...(refusedForm ? { keepCaseBar: true } : {}), ...extra });
 }
 
@@ -125,6 +132,8 @@ function dateIn(query: Request["query"], end: "from" | "to"): DateParts | undefi
 }
 
 async function searchGet(req: Request, res: Response): Promise<void> {
+  // W15: Search results' Everything you can open, which needs no case; any other scope is an address nothing writes.
+  if (req.query["scope"] !== undefined) return req.query["scope"] === "everything" ? everythingGet(req, res) : notFound(res);
   const caseId = req.query["case"];
   // A case named once, as a plain value, as the cases page reads it (`cases.ts`): `.`, `..` and a value holding a slash are refused,
   // since the Conduit's server decodes `%2F` before its router sees the path, so either could ask another route than this case's.
@@ -141,11 +150,13 @@ async function searchGet(req: Request, res: Response): Promise<void> {
   const kept = (): Form => formOf(caseId, chosen);
   const unreadable = (status = 502): void => draw(res, status, { kind: "unreadable" }, kept());
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return unreadable(503);
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return unreadable(503);
   let reply: Reply;
   try {
-    const conduit = await conduitFor(settings.forward, auth, settings.log);
+    const conduit = await door.conduit({ log: settings.log });
+    // Signed in and a Conduit set: checked above, with nothing awaited since.
+    if (conduit === undefined) return unreadable(503);
     // The one search of this request.
     reply = await conduit({ method: "POST", path: v1("investigations", caseId, "search"), json: requestBody(chosen) });
   } catch (error) {
@@ -172,9 +183,9 @@ async function searchGet(req: Request, res: Response): Promise<void> {
   const mayAdd = listed.level !== "viewer";
   const address = searchAddress(req);
   // REQ-028: what an add from this search's hits did, said once, by the name this answer gives the hit; any other page drops it.
-  const added = req.session.searchSaid;
+  const added = door.pageState.get("searchSaid");
   const said = added !== undefined && added.address === address ? seedSaid(added, caseId, view.rows) : undefined;
-  if (added !== undefined) delete req.session.searchSaid;
+  if (added !== undefined) door.pageState.clear("searchSaid");
   // The case's name for "Where you are", from the case list read for the level (no read of its own for it: the frame review's S2).
   // FE5: each result's Choose box and How are these connected?, the search's fields kept on the form; a refused choice said and kept.
   const wrong = connect.kind === "wrong";
@@ -187,10 +198,12 @@ async function searchGet(req: Request, res: Response): Promise<void> {
 /** The reader's level on the case, from their own case list, and the case's name there (for the frame's "Where you are"). */
 async function levelOf(req: Request, settings: Settings, caseId: string): Promise<{ level: string; caseName: string | null }> {
   const none = { level: "viewer", caseName: null };
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return none;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return none;
   try {
-    const conduit = await conduitFor(settings.forward, auth, settings.log);
+    const conduit = await door.conduit({ log: settings.log });
+    // Signed in and a Conduit set: checked above, with nothing awaited since.
+    if (conduit === undefined) return none;
     const reply = await conduit({ path: v1("investigations") });
     if (reply.status !== 200 || !Array.isArray(reply.json)) return none;
     const row = (reply.json as unknown[]).find((r) => typeof r === "object" && r !== null && (r as { id?: unknown }).id === caseId) as { level?: unknown } | undefined;
@@ -203,6 +216,8 @@ async function levelOf(req: Request, settings: Settings, caseId: string): Promis
 }
 
 async function searchPost(req: Request, res: Response): Promise<void> {
+  // The everything scope writes nothing: a post to it is a path nothing serves.
+  if (req.query["scope"] !== undefined) return notFound(res);
   const caseId = req.query["case"];
   if (typeof caseId !== "string" || caseId === "" || caseId === "." || caseId === ".." || caseId.includes("/")) return notFound(res);
   if (chosenOf(req.query) === undefined) return notFound(res);

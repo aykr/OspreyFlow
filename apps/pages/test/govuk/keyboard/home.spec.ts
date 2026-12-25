@@ -27,7 +27,7 @@ test.describe("the GOV.UK Home with scripts", () => {
   test("HK1: Enter on Analyse networks' card opens the cases list; Enter on a recent case opens its page", async ({ page }) => {
     await withCases(assets, async (base) => {
       await openCases(page, base, "/");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find anyone or anything in your cases");
       const card = glassCard(page).getByRole("heading", { level: 2, name: "Analyse networks" }).getByRole("link");
       await card.focus();
       await expect(card).toBeFocused();
@@ -77,19 +77,21 @@ test.describe("the GOV.UK Home with scripts", () => {
     });
   });
 
-  test("HK3: Home's search: Tab from the row reaches the box, typed words and Enter open the case list searched; Tab reaches Search, Enter sends it too", async ({ page }) => {
+  test("HK3: Home's search: Tab from the row reaches the box, typed words and Enter open the everything search; Tab reaches Search, Enter sends it too", async ({ page }) => {
+    // W15 (hand-off 024): Home's box opens Search results' Everything you can open (`POST /v1/search`), no longer the case list's search
+    // of names; the keyboard's way is unchanged. What that page draws is `search-everything.test.ts`'s and its own specs'.
     await withCases(assets, async (base) => {
       await openCases(page, base, "/");
       // The row under the navigation holds no box on Home: the page's own is the next stop after the row's crumbs.
       await expect(page.locator(".app-context-bar input")).toHaveCount(0);
-      const box = page.getByRole("main").getByRole("search").getByRole("textbox", { name: "Search your cases" });
+      const box = page.getByRole("main").getByRole("search").getByRole("textbox", { name: "Search everything you can open" });
       // The frame's last stop before the page is Sign out; the next is Home's box.
       await page.getByRole("button", { name: "Sign out" }).focus();
       await page.keyboard.press("Tab");
       await expect(box).toBeFocused();
       await page.keyboard.type("Harbour");
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=Harbour$`));
+      await expect(page).toHaveURL(new RegExp(`^${base}/cases/search\\?scope=everything&q=Harbour$`));
       await openCases(page, base, "/");
       await box.focus();
       await page.keyboard.type("Ferry");
@@ -97,7 +99,7 @@ test.describe("the GOV.UK Home with scripts", () => {
       const search = page.getByRole("main").getByRole("search").getByRole("button", { name: "Search" });
       await expect(search).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=Ferry$`));
+      await expect(page).toHaveURL(new RegExp(`^${base}/cases/search\\?scope=everything&q=Ferry$`));
     });
   });
 });

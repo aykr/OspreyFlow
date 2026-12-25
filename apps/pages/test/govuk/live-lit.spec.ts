@@ -60,6 +60,13 @@ function run(body: (page: Page, server: LiveServer) => Promise<void>, path = WIN
 }
 
 async function pressSelectLit(page: Page): Promise<void> {
+  // 073 and 090 (p26, p29; v9's timeline dock): the dock's controls are in its fold, which opens by its summary, by keyboard here.
+  const fold = page.locator("#graph-timeline-fold");
+  if ((await fold.getAttribute("open")) === null) {
+    await fold.locator("> summary").focus();
+    await page.keyboard.press("Enter");
+  }
+  await expect(fold).toHaveAttribute("open", "");
   await page.getByRole("button", { name: "Select what is shown" }).focus();
   await page.keyboard.press("Enter");
 }

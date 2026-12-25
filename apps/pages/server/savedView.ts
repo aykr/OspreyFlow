@@ -34,8 +34,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -104,16 +104,18 @@ async function savedViewGet(req: Request, res: Response): Promise<void> {
   const toCase = caseGraphHref(caseId);
   const unreadable = (status = 502): void => void res.status(status).render("saved-view", context(SAVED_VIEW_WORDS.unreadable, { kind: "unreadable", toCase }));
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return unreadable(503);
-  let conduit: Conduit;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return unreadable(503);
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: saved view: the person's access could not be prepared (502)");
     return unreadable();
   }
+  // Signed in and a Conduit set: checked above, with nothing awaited since.
+  if (conduit === undefined) return unreadable(503);
   let reply: Reply;
   try {
     reply = await conduit({ path: v1("investigations", caseId, "views", viewId) });
@@ -179,9 +181,9 @@ async function savedViewGet(req: Request, res: Response): Promise<void> {
   // holder of `resolve_entities` at the Editor level (two reads, once each, made only for a view of two items or more); and what the
   // last of them did, said once.
   const resolve = opened.nodes.length >= 2 && (await mayResolveIn(conduit, caseId, { rights })) ? resolveForms(opened.nodes) : undefined;
-  const resolutionHeld = req.session.viewResolutionSaid;
+  const resolutionHeld = requestContext(req).pageState.get("viewResolutionSaid");
   const resolveSaid = resolutionHeld !== undefined && resolutionHeld.caseId === caseId && resolutionHeld.viewId === viewId ? resolutionHeld : undefined;
-  if (resolveSaid !== undefined) delete req.session.viewResolutionSaid;
+  if (resolveSaid !== undefined) requestContext(req).pageState.clear("viewResolutionSaid");
   const view = { kind: "view", name: opened.name, missing: opened.missing > 0 ? SAVED_VIEW_WORDS.missing(opened.missing) : undefined, matrix, toCase, firstSeen, resolve, resolveSaid, resolveAction: RESOLVE_PATH, caseId, viewId };
   res.render("saved-view", context(opened.name, view, { pageData: pageData(caseId, viewId), draws: true, matrixWords: MATRIX_WORDS, firstSeenWords: FIRST_SEEN_WORDS }));
 }

@@ -14,7 +14,7 @@ import shutil
 import socket
 import subprocess
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 from typing import Any, Protocol
@@ -38,22 +38,29 @@ MIN_DISK_GB = 60.0
 OPENSEARCH_FLOOD_STAGE = 0.95
 OPENSEARCH_HIGH_WATERMARK = 0.90
 PROJECTED_GROWTH_BYTES = 20 * 1024**3
-#: The front proxy's, for the Lite address `http://ospreyflow.localhost` (ADR-114 Amendment 4): the
-#: only port a Lite deployment publishes to other machines.
-LITE_PORTS = (80,)
+#: What a default Lite deployment publishes, both on this computer only (INT 034, 0.7.7): the
+#: front proxy's 443, for the Lite address `https://ospreyflow.localhost`, and the graph store's
+#: own tools' 2480. **A copy of what `harness/render.py` publishes** (this package may not import
+#: the checkout's harness: ADR-114 decision 3); `tests/cli/test_doctor.py` fails if they differ.
+LITE_PORTS = (443, 2480)
 
 
 def lite_ports(product: Path) -> tuple[int, ...]:
-    """The port a Lite deployment's front proxy binds: its own `network.public_origin`'s (ADR-132
-    Amendment 1: a second deployment on the same machine takes another, such as 8081), else 80."""
+    """The ports a Lite deployment publishes. The front proxy's is its own
+    `network.public_origin`'s (ADR-132 Amendment 1: a second deployment on the same machine
+    takes another, such as 8081). The graph store's is `deployment.graph_port` where one is set
+    (ADR-138 decision 2), else 2480. With no `osprey.yaml` yet, the defaults: 443 and 2480."""
     from urllib.parse import urlsplit
 
-    from ospreyflow.home import public_origin
+    from ospreyflow.home import public_origin, read_config
 
     if not (product / "osprey.yaml").is_file():
         return LITE_PORTS
     origin = urlsplit(public_origin(product))
-    return (origin.port or (443 if origin.scheme == "https" else 80),)
+    deployment = read_config(product).get("deployment")
+    graph = deployment.get("graph_port") if isinstance(deployment, dict) else None
+    graph_port = graph if isinstance(graph, int) and not isinstance(graph, bool) else LITE_PORTS[1]
+    return (origin.port or (443 if origin.scheme == "https" else 80), graph_port)
 
 
 _CLOUD_CLI = {"aws": ("aws", "AWS"), "azure": ("az", "Azure")}
@@ -197,6 +204,10 @@ class Check:
     fix: str = ""
     #: A warning: said with its fix, but it does not stop an install (ADR-114 Amendment 33).
     warn: bool = False
+    #: The install screen's own words for the check (INS-1, D-389: "16.8 GB of memory", then what
+    #: it needs). Empty: the screen says `says`. Not part of what a check is, so not compared.
+    short: str = field(default="", compare=False)
+    detail: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True)
@@ -210,7 +221,6 @@ class ServerPlan:
     certificate: str
     key: str
     port: int = 443
-    dashboards: bool = True
     ca: str | None = None
     redirect_http: bool = False
     #: ADR-132: the GOV.UK brand on a name not under gov.uk earns a one-line notice (decision 10).
@@ -479,7 +489,12 @@ def _tool(probes: Probes, name: str, tool: str, label: str, fix: str, why: str =
     )
 
 
-def _docker_checks(probes: Probes, product: Path) -> list[Check]:
+def _docker_checks(
+    probes: Probes,
+    product: Path,
+    heap_env: Mapping[str, str] | None = None,
+    deployment_env: Path | None = None,
+) -> list[Check]:
     checks = [
         _tool(
             probes, "docker-installed", "docker", "Docker",
@@ -489,13 +504,14 @@ def _docker_checks(probes: Probes, product: Path) -> list[Check]:
     ]  # fmt: skip
     info = probes.docker_info()
     checks.append(
-        Check("docker-running", True, "Docker is running.")
+        Check("docker-running", True, "Docker is running.", short="Docker is running")
         if info is not None
         else Check(
             "docker-running",
             False,
             "Docker is not running.",
             "Start Docker (open Docker Desktop, or start the Docker service) and run this again.",
+            short="Docker is not running",
         )
     )
     version = probes.compose_version()
@@ -526,8 +542,15 @@ def _docker_checks(probes: Probes, product: Path) -> list[Check]:
                 f"{MIN_MEMORY_GB:.0f} GB (32 GB is comfortable).",
                 "" if enough else
                 "Raise the memory in Docker Desktop's settings (Resources), then restart Docker.",
+                short=f"{gigabytes:.1f} GB of memory",
+                detail=f"needs {MIN_MEMORY_GB:.0f}, happier with 32",
             )
         )  # fmt: skip
+        # 0.7.7 item 0.2 (hand-off 008): before a demo pack loads, Docker's memory against what
+        # the load needs at the graph store's heap.
+        heap = graph_heap(heap_env or {}, deployment_env, total)
+        if (pack := pack_memory_check(total, heap)) is not None:
+            checks.append(pack)
     free = probes.free_disk_gb(product)
     roomy = free >= MIN_DISK_GB
     checks.append(
@@ -537,12 +560,143 @@ def _docker_checks(probes: Probes, product: Path) -> list[Check]:
             f"{free:.0f} GB of disk is free here; OspreyFlow needs at least {MIN_DISK_GB:.0f} GB "
             "plus the demo packs you choose.",
             "" if roomy else "Free up disk space, or move the checkout to a larger drive.",
+            short=f"{free:.0f} GB of disk free",
+            detail=f"needs {MIN_DISK_GB:.0f}",
         )
     )
     total, used, _free = probes.disk_usage(product)
     if (share := disk_share_check(total, used)) is not None:
         checks.append(share)
     return checks
+
+
+# ---- 0.7.7 item 0.2 (hand-off 008): Docker's memory against what a demo pack's load needs --------
+#
+# **A copy of `harness/profiles.py`'s Lite heap rule and `harness/apply.py`'s test of whose heap it
+# is** (this package may not import the checkout's harness: ADR-114 decision 3);
+# `tests/cli/test_doctor_pack_memory.py` fails if they ever differ.
+
+LITE_HEAP_MIN_GIB = 4
+LITE_HEAP_MAX_GIB = 8
+LITE_HEAP_BEFORE_008 = "-Xms1G -Xmx8G -XX:+ExitOnOutOfMemoryError"
+HEAP_KEY = "OSPREY_ARCADEDB_HEAP"
+HEAP_SIZED_KEY = "OSPREY_ARCADEDB_HEAP_SIZED"
+#: What a demo pack's load needs beyond the graph store's heap, in GiB. **Measured on 22 December
+#: 2026** (seat 3's 002 findings, the prison-intelligence pack, the largest; E2 and E3): the graph
+#: store is about 1 GiB above its heap (5.0 GiB at a 4 GiB heap, 9.1 at 8), the load's own process
+#: about 3 GiB, the other stores about 1.5 GiB, and Lite's other services about 3.5 GiB (estimated:
+#: Keycloak, the name finder, the model gateway and the rest): 9.4 GiB above the heap at both heaps,
+#: rounded up to 10.
+PACK_LOAD_ABOVE_HEAP_GIB = 10
+
+
+def lite_heap_gib(mem_total: object) -> int:
+    """Lite's graph-store heap from Docker's `MemTotal` (`harness.profiles.lite_arcadedb_heap_gib`):
+    a quarter, rounded to the nearest whole GiB, from 4 to 8; 8 where Docker did not say."""
+    if (
+        isinstance(mem_total, bool)
+        or not isinstance(mem_total, int | float)
+        or not mem_total > 0
+        or mem_total != mem_total
+        or mem_total == float("inf")
+    ):
+        return LITE_HEAP_MAX_GIB
+    quarter = int(mem_total / 2**30 / 4 + 0.5)
+    return min(max(quarter, LITE_HEAP_MIN_GIB), LITE_HEAP_MAX_GIB)
+
+
+_XMX = re.compile(r"-Xmx(\d+(?:\.\d+)?)([kKmMgGtT]?)(?:\s|$)")
+
+
+def heap_gib_of(opts: str) -> float | None:
+    """The `-Xmx` of a JVM's options, in GiB (the last one, as the JVM reads it), or None."""
+    found = _XMX.findall(opts)
+    if not found:
+        return None
+    number, unit = found[-1]
+    scale = {"": 1 / 2**30, "k": 1 / 2**20, "m": 1 / 2**10, "g": 1, "t": 2**10}[unit.lower()]
+    return float(number) * scale
+
+
+@dataclass(frozen=True)
+class GraphHeap:
+    """The graph-store heap a demo pack would load under, and where it comes from."""
+
+    gib: float
+    #: Said in the check: where the heap is set.
+    where: str
+    #: Whether `ospreyflow apply` would size it to Docker's memory (the product's own value).
+    apply_sizes_it: bool
+
+
+def _env_file_pairs(path: Path) -> dict[str, str]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    return {
+        key.strip(): value.strip()
+        for key, sep, value in (line.partition("=") for line in text.splitlines())
+        if sep and key.strip() and not key.lstrip().startswith("#")
+    }
+
+
+def graph_heap(env: Mapping[str, str], deployment_env: Path | None, mem_total: object) -> GraphHeap:
+    """The heap a pack's load meets: `OSPREY_ARCADEDB_HEAP` in this shell (Compose takes it over
+    the file); else the installed deployment's `deployment.env`; else what an install would size
+    from Docker's memory."""
+    shell = env.get(HEAP_KEY, "").strip()
+    if shell and (gib := heap_gib_of(shell)) is not None:
+        return GraphHeap(gib, f"{HEAP_KEY} in this shell", False)
+    held = _env_file_pairs(deployment_env) if deployment_env is not None else {}
+    value = held.get(HEAP_KEY)
+    if value and (gib := heap_gib_of(value)) is not None:
+        sized = held.get(HEAP_SIZED_KEY)
+        product = value == (sized if sized is not None else LITE_HEAP_BEFORE_008)
+        return GraphHeap(gib, f"{HEAP_KEY} in deployment.env", product)
+    return GraphHeap(
+        float(lite_heap_gib(mem_total)), "a quarter of Docker's memory, from 4 to 8 GiB", False
+    )
+
+
+def _gib_words(value: float) -> str:
+    return f"{value:.0f}" if value == int(value) else f"{value:.1f}"
+
+
+def pack_memory_check(mem_total: object, heap: GraphHeap) -> Check | None:
+    """A warning, before a demo pack loads, where Docker has less memory than a load needs at the
+    graph store's heap (`PACK_LOAD_ABOVE_HEAP_GIB`); None where it has enough or did not say."""
+    if isinstance(mem_total, bool) or not isinstance(mem_total, int | float) or mem_total <= 0:
+        return None
+    have = mem_total / 2**30
+    needs = heap.gib + PACK_LOAD_ABOVE_HEAP_GIB
+    if have >= needs:
+        return None
+    sized = lite_heap_gib(mem_total)
+    fixes = [f"Give Docker at least {_gib_words(needs)} GiB (Docker Desktop: Settings, Resources, "
+             "Memory), then restart Docker"]  # fmt: skip
+    if heap.apply_sizes_it and sized < heap.gib:
+        fixes.append(
+            f"or run ospreyflow apply, which sizes the heap to {sized} GiB for this Docker "
+            "(a heap you set yourself is kept)"
+        )
+    elif sized < heap.gib:
+        fixes.append(
+            f"or set a smaller heap: {HEAP_KEY}=-Xms1G -Xmx{sized}G -XX:+ExitOnOutOfMemoryError "
+            "in deployment.env, then ospreyflow start"
+        )
+    return Check(
+        "pack-memory",
+        True,
+        f"Docker has {have:.1f} GiB of memory, and the graph store's heap is "
+        f"{_gib_words(heap.gib)} GiB ({heap.where}). Loading a demo pack needs about "
+        f"{_gib_words(needs)} GiB at that heap: the heap and about {PACK_LOAD_ABOVE_HEAP_GIB} GiB "
+        "more for the graph store, the load and Lite's other services (measured with the "
+        "prison-intelligence pack, 22 December 2026). With less, the graph store can run out of "
+        "memory and be restarted part-way through, and the load fails.",
+        ", ".join(fixes) + ". Run ospreyflow doctor again to check.",
+        warn=True,
+    )
 
 
 def disk_share_check(total: int, used: int) -> Check | None:
@@ -600,6 +754,11 @@ def arm64_checks() -> list[Check]:
             + ": images without an arm64 build run under emulation, which is slower.",
             "Nothing to do. The first build and start take longer than on an x86-64 computer.",
             warn=True,
+            short=(
+                "On an Apple Silicon Mac the first start is slower"
+                if mac
+                else "On an arm64 computer the first start is slower"
+            ),
         )
     ]
 
@@ -674,6 +833,8 @@ def run_doctor(
     joins_by_email: bool = False,
     model_states: Mapping[str, str] | None = None,
     submissions_waiting: int | None = None,
+    heap_env: Mapping[str, str] | None = None,
+    deployment_env: Path | None = None,
 ) -> list[Check]:
     """Every check for `mode`, in the order a person should fix them. `ports` are a deployment's
     own when it is not the checkout's (ADR-138: one installed by name, at an address of its own).
@@ -681,7 +842,10 @@ def run_doctor(
     `gpu` is the local engine on an NVIDIA GPU (ADR-135 Amendment 1), checked after the rest.
     `joins_by_email`: the installed `osprey.yaml` joins organisation arrivals by email ("Step 33"),
     warned of as the answers' own setting is."""
-    checks = _mode_checks(mode, probes, product=product, cloud=cloud, ports=ports, server=server)
+    checks = _mode_checks(
+        mode, probes, product=product, cloud=cloud, ports=ports, server=server,
+        heap_env=heap_env, deployment_env=deployment_env,
+    )  # fmt: skip
     if mode == "lite":
         checks += arm64_checks()
     if gpu is not None and (mode == "lite" or server is not None):
@@ -694,6 +858,15 @@ def run_doctor(
     )
 
 
+def _git_and_uv(probes: Probes) -> tuple[Check, Check]:
+    git = _tool(probes, "git", "git", "Git", "Install Git from https://git-scm.com/downloads.")
+    uv = _tool(
+        probes, "uv", "uv", "uv",
+        "Install uv: https://docs.astral.sh/uv/getting-started/installation/.",
+    )  # fmt: skip
+    return git, uv
+
+
 def _mode_checks(
     mode: str,
     probes: Probes,
@@ -702,17 +875,15 @@ def _mode_checks(
     cloud: str | None,
     ports: tuple[int, ...] | None,
     server: ServerPlan | None,
+    heap_env: Mapping[str, str] | None = None,
+    deployment_env: Path | None = None,
 ) -> list[Check]:
-    git = _tool(probes, "git", "git", "Git", "Install Git from https://git-scm.com/downloads.")
-    uv = _tool(
-        probes, "uv", "uv", "uv",
-        "Install uv: https://docs.astral.sh/uv/getting-started/installation/.",
-    )  # fmt: skip
+    git, uv = _git_and_uv(probes)
     if mode == "small" and server is not None:
         return _server_checks(probes, product, server, git, uv)
     if mode == "lite":
         return [
-            *_docker_checks(probes, product),
+            *_docker_checks(probes, product, heap_env, deployment_env),
             git,
             uv,
             *(_port_check(probes, port) for port in (ports or lite_ports(product))),
@@ -751,16 +922,29 @@ def _mode_checks(
 
 
 def _server_checks(
-    probes: Probes, product: Path, plan: ServerPlan, git: Check, uv: Check
+    probes: Probes,
+    product: Path,
+    plan: ServerPlan,
+    git: Check,
+    uv: Check,
+    *,
+    answers: bool = True,
 ) -> list[Check]:
     """ADR-114 Amendment 33 decision 8: a Small on a server of your own, every store in a
-    container, as cloud Small's first boot would have prepared it — checked, not installed."""
+    container, as cloud Small's first boot would have prepared it — checked, not installed.
+    `answers=False`: the server alone, without what its answers name (the certificate, the names,
+    the organisation's provider, the GOV.UK brand), as the install screen's step 1 asks it."""
     docker = _docker_checks(probes, product)
     # Lite's memory and disk are replaced by the server's own (the floor, and Docker's disk).
     checks = [c for c in docker if c.name not in ("memory", "disk")]
     at_boot = probes.docker_enabled_at_boot() if probes.which("docker") else None
     checks.append(
-        Check("docker-at-boot", True, "Docker starts when the server starts.")
+        Check(
+            "docker-at-boot",
+            True,
+            "Docker starts when the server starts.",
+            short="Docker starts with the server",
+        )  # fmt: skip
         if at_boot
         else Check(
             "docker-at-boot",
@@ -769,6 +953,7 @@ def _server_checks(
             + (" (systemctl could not say)" if at_boot is None else "")
             + ", so OspreyFlow would not come back after a restart.",
             "Run sudo systemctl enable --now docker.",
+            short="Docker does not start with the server",
         )
     )
     info = probes.docker_info()
@@ -794,6 +979,9 @@ def _server_checks(
                 f"Docker has {gibibytes:.1f} GiB of memory; a Small server needs at least "
                 f"{SERVER_MIN_MEMORY_GIB:.0f} GiB (a 32 GB server).",
                 "" if enough else "Give the server at least 32 GB of memory.",
+                # The screen's words (INS-2, D-393): "62 GB of memory   needs 32".
+                short=f"{total / 1e9 if isinstance(total, int | float) else 0:.0f} GB of memory",
+                detail="needs 32",
             )
         )
         root = Path(str(info.get("DockerRootDir") or "/var/lib/docker"))
@@ -807,6 +995,7 @@ def _server_checks(
                 f"needs at least {MIN_DISK_GB:.0f} GB there, plus what you load.",
                 "" if roomy else "Give Docker's data root more space (the server's data disk), "
                 "or move it there (data-root in /etc/docker/daemon.json).",
+                short=f"{free:.0f} GB of disk free", detail=f"needs {MIN_DISK_GB:.0f}",
             )
         )  # fmt: skip
         if plan.backups:
@@ -827,7 +1016,7 @@ def _server_checks(
     )  # fmt: skip
     synchronised = probes.clock_synchronised()
     checks.append(
-        Check("clock", True, "The server's clock is synchronised.")
+        Check("clock", True, "The server's clock is synchronised.", short="The clock is right")
         if synchronised
         else Check(
             "clock",
@@ -837,6 +1026,7 @@ def _server_checks(
             + "; sign-in tokens are checked against the time, so a wrong clock refuses sign-in.",
             "Turn on time synchronisation: sudo timedatectl set-ntp true (and allow the "
             "organisation's time server).",
+            short="The clock is not synchronised",
         )
     )
     wanted = [plan.port]
@@ -848,26 +1038,8 @@ def _server_checks(
         Check(graph.name, graph.ok, graph.says.replace("Port 2480", "Port 2480 (the graph "
               "store's door, on this server only)"), graph.fix)
     )  # fmt: skip
-    code, said = probes.certificate(product, plan.certificate, plan.key, plan.ca, plan.names)
-    refused = [line.removeprefix("refused: ") for line in said.splitlines()
-               if line.startswith("refused: ")]  # fmt: skip
-    warned = [line.removeprefix("warning: ") for line in said.splitlines()
-              if line.startswith("warning: ")]  # fmt: skip
-    if code == 0:
-        checks.append(
-            Check("certificate", True, f"The certificate covers {', '.join(plan.names)}.")
-        )
-    else:
-        checks.append(
-            Check(
-                "certificate",
-                False,
-                "The certificate is refused: " + ("; ".join(refused) or said.strip()) + ".",
-                "Fix the files named in server: (section 5a of the administration guide), "
-                "then run this again.",
-            )
-        )
-    checks += [Check("certificate-expiry", True, w, "", warn=True) for w in warned]
+    if answers:
+        checks += certificate_checks(probes, product, plan)
     count = probes.max_map_count()
     if count is None or count < MAX_MAP_COUNT:
         checks.append(
@@ -894,19 +1066,9 @@ def _server_checks(
             warn=root,
         )
     )  # fmt: skip
-    unresolved = [name for name in plan.names if not probes.resolves(name)]
-    checks.append(
-        Check(
-            "names",
-            True,
-            f"{', '.join(unresolved)} do not resolve from this server."
-            if unresolved
-            else f"{', '.join(plan.names)} resolve from this server.",
-            "Ask for them in the organisation's DNS, pointing at this server; the install's own "
-            "tools reach them on this server without it." if unresolved else "",
-            warn=bool(unresolved),
-        )
-    )  # fmt: skip
+    if not answers:
+        return checks
+    checks.append(names_check(probes, plan))
     if plan.organisation:
         checks += _organisation_checks(probes, plan)
     if plan.govuk and not (plan.host == "gov.uk" or plan.host.endswith(".gov.uk")):
@@ -920,6 +1082,67 @@ def _server_checks(
             )
         )
     return checks
+
+
+def certificate_checks(probes: Probes, product: Path, plan: ServerPlan) -> list[Check]:
+    """The organisation's certificate against every name it must cover, its key and its root
+    (`harness.tls_check`, decision 3): part of `_server_checks`, and asked again on its own by the
+    install screen's step 3 (R, "check again": INS-2 point 5) and by a server's final checks. Each
+    refusal is said in `refused`, as the check printed it."""
+    code, said = probes.certificate(product, plan.certificate, plan.key, plan.ca, plan.names)
+    refused = [line.removeprefix("refused: ") for line in said.splitlines()
+               if line.startswith("refused: ")]  # fmt: skip
+    warned = [line.removeprefix("warning: ") for line in said.splitlines()
+              if line.startswith("warning: ")]  # fmt: skip
+    checks: list[Check] = []
+    if code == 0:
+        checks.append(
+            Check("certificate", True, f"The certificate covers {', '.join(plan.names)}.")
+        )
+    else:
+        checks.append(
+            Check(
+                "certificate",
+                False,
+                "The certificate is refused: " + ("; ".join(refused) or said.strip()) + ".",
+                "Fix the files named in server: (section 5a of the administration guide), "
+                "then run this again.",
+                # The refusals one by one, for the screen's lines (not compared).
+                detail="\n".join(refused or [said.strip()]),
+            )
+        )
+    checks += [Check("certificate-expiry", True, w, "", warn=True) for w in warned]
+    return checks
+
+
+def names_check(probes: Probes, plan: ServerPlan) -> Check:
+    """The server's names resolve from it (a warning, not a refusal: the organisation's DNS may
+    come after the install)."""
+    unresolved = [name for name in plan.names if not probes.resolves(name)]
+    return Check(
+        "names",
+        True,
+        f"{', '.join(unresolved)} do not resolve from this server."
+        if unresolved
+        else f"{', '.join(plan.names)} resolve from this server.",
+        "Ask for them in the organisation's DNS, pointing at this server; the install's own "
+        "tools reach them on this server without it." if unresolved else "",
+        warn=bool(unresolved),
+    )  # fmt: skip
+
+
+def server_machine_checks(probes: Probes, product: Path, plan: ServerPlan) -> list[Check]:
+    """The server itself, as the install screen's step 1 shows it ("Checking this server": INS-2):
+    `_server_checks` less what is about the answers (the certificate, the names, the
+    organisation's provider, the GOV.UK brand), which step 3 and the install's own checks ask."""
+    return _server_checks(probes, product, plan, *_git_and_uv(probes), answers=False)
+
+
+def final_server_checks(probes: Probes, product: Path, plan: ServerPlan) -> list[Check]:
+    """A server's last step ("Final checks", INS-2 point 1): after the install, the certificate
+    the proxy now serves still covers every name, and the names resolve from the server. Cheap:
+    one `harness.tls_check` and a lookup of each name, no request to the service."""
+    return [*certificate_checks(probes, product, plan), names_check(probes, plan)]
 
 
 #: Decision 5: below this much free where backups are written, the doctor stops the install. Each
@@ -943,11 +1166,20 @@ def _backups_disk(probes: Probes, folder: Path) -> Check:
         "about the size of the deployment's data.",
         "" if roomy else f"Give {folder} at least {MIN_BACKUP_DISK_GB:.0f} GB (a disk of its own "
         "is best), or name another folder as server.backups.",
+        short=f"{free:.0f} GB free",
     )  # fmt: skip
 
 
 #: ADR-114 Amendment 33, "Step 33": joining by email, said by the doctor and the install whenever
 #: it is on — a warning, not a refusal: the organisation's security officer has decided it.
+#: What the install says of it, on its last question step, at its end and in typed output (the
+#: owner's words, 24 December 2026); the doctor keeps its longer text, and the guide the longest.
+TRUST_EMAIL_WARNING = (
+    "WARNING: accounts will be joined by email address. Anyone who can make your sign-in provider "
+    "give someone else's address can take over that person's account. Go on only if your security "
+    "officer has confirmed in writing that the provider checks every address and people can't "
+    "change their own. To turn this off, set trust_email: false in the settings file."
+)
 TRUST_EMAIL_SAYS = (
     "Sign-in through the organisation joins by email (sign_in.organisation.trust_email): a person "
     "arriving through the organisation's provider is joined, automatically, to the OspreyFlow "
@@ -1020,9 +1252,11 @@ def _server_port_check(probes: Probes, port: int) -> Check:
     name = f"port-{port}"
     free = probes.port_free_everywhere(port)
     if free:
-        return Check(name, True, f"Port {port} is free on every interface.")
+        return Check(name, True, f"Port {port} is free on every interface.",
+                     short=f"Port {port} is free")  # fmt: skip
     if probes.ours(port):
-        return Check(name, True, f"Port {port} is already in use by this deployment.")
+        return Check(name, True, f"Port {port} is already in use by this deployment.",
+                     short=f"Port {port} is this deployment's")  # fmt: skip
     if free is None:
         return Check(
             name,

@@ -135,6 +135,8 @@
             "dataset": null,
             "entries": 1250,
             "failure": null,
+            "id": "screening:Synthetic sanctions list",
+            "kind": "screens_customers",
             "licence": "Public domain (US government work)",
             "licence_confirmed": true,
             "licence_note": null,
@@ -159,6 +161,8 @@
             "dataset": null,
             "entries": 0,
             "failure": null,
+            "id": "screening:Synthetic UN list",
+            "kind": "screens_customers",
             "licence": "Synthetic, made for OspreyFlow",
             "licence_confirmed": false,
             "licence_note": "no open licence was found for the UN consolidated list, and the UN's general terms allow personal, non-commercial use only",
@@ -173,7 +177,8 @@
             "updated_at": null,
             "version": null
           }
-        ]
+        ],
+        "load_data_lists": null
       },
       "method": "GET",
       "path": "/v1/screening-lists",
@@ -189,6 +194,11 @@
           "id": "structuring-rules",
           "investigation_id": "case-rules",
           "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
           "name": "Payments just under the limit",
           "owner_id": "robin-rules",
           "params": {
@@ -215,6 +225,11 @@
           "id": "draft-rules",
           "investigation_id": "case-rules",
           "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
           "name": "Money moved on within the hour",
           "owner_id": "nameless-rules",
           "params": {
@@ -241,6 +256,11 @@
           "id": "routed-rules",
           "investigation_id": "case-rules",
           "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
           "name": "Payments split across the team's accounts",
           "owner_id": "robin-rules",
           "params": {

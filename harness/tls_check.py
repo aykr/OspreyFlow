@@ -9,9 +9,10 @@ install and every `apply`, and refuses with nothing changed.
 
 Refused: a file that cannot be read or holds no PEM; a key encrypted with a passphrase (the proxy
 cannot be given one); a key that does not match the certificate; a certificate expired or not yet
-valid; one of the deployment's names (`<host>`, `id.<host>`, and `bi.<host>` when the dashboards
-are on) not covered — a wildcard covers one label, so `*.example.internal` does not cover
-`id.osprey.example.internal`; and, with `network.tls.ca`, a chain that does not reach that root.
+valid; one of the deployment's names (`<host>` and `id.<host>`; the dashboards' `bi.` went with
+Superset in 0.7.6, ADR-156) not covered — a wildcard covers one label, so `*.example.internal`
+does not cover `id.osprey.example.internal`; and, with `network.tls.ca`, a chain that does not
+reach that root.
 Warned: fewer than 30 days left.
 
 Subject alternative names alone are read, as browsers read them: a certificate's common name is not

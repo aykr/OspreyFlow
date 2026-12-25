@@ -34,9 +34,18 @@ function required(name: string): string {
 
 /** The deployment's own sign-in (`/session/sign-in`, then its Keycloak's form, then back), as the account the job names. */
 export async function signIn(page: Page): Promise<void> {
+  await signInAs(page, "OSPREY_WALK_USER", "OSPREY_WALK_PASSWORD");
+}
+
+/**
+ * The same sign-in as the account two other variables of the job name (a pack's second person: Public money's senior analyst,
+ * `OSPREY_WALK_SENIOR_USER` and `OSPREY_WALK_SENIOR_PASSWORD`). The password is read from the environment and typed into the
+ * form; it is never logged or written.
+ */
+export async function signInAs(page: Page, userVariable: string, passwordVariable: string): Promise<void> {
   const origin = new URL(required("OSPREY_WALK_ORIGIN")).origin;
-  const user = required("OSPREY_WALK_USER");
-  const password = required("OSPREY_WALK_PASSWORD");
+  const user = required(userVariable);
+  const password = required(passwordVariable);
   await page.goto("/session/sign-in");
   await page.locator("#username").fill(user);
   await page.locator("#password").fill(password);

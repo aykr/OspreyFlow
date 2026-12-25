@@ -21,7 +21,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../server/app.js";
 import { ALL_PAGES } from "../../server/allPages.js";
 import { packTemplateFolders } from "../../server/pack.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { closeAll, openPage, recording } from "../kit/page.js";
 import { opensLeaf } from "../support/placeTree.js";
 import { checkPage } from "../kit/pageRules.js";
@@ -32,6 +32,7 @@ import type { GoldenConduit } from "../support/goldenConduit.js";
 import { request, signIn } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor } from "../support/studioWorld.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 /** The pack's side navigation, called with `params`, and with `body` beside it when one is given (a `call` block). */
 function renderSideNav(params: unknown, body?: string): string {
@@ -329,7 +330,7 @@ describe("batch 9, part T: one tree on every page of Rules and alerts", () => {
     // cowork 124b: a triager (triage_alerts and the queue's read, no author_rules). Presentation only: the menu leaves the leaf out, and
     // the page it led to is still refused by the Conduit for the right, said in words (B4R1).
     const base = recording("b4-queue-one-alert");
-    const rights = ["triage_alerts", "read_alert_queue", "investigate"];
+    const rights = ["triage_alerts", "read_alert_queue", ...INVESTIGATE_PARTS];
     const triager = { ...base, answers: [{ request: "GET /v1/me/rights", status: 200, body: { rights } }, ...base.answers.filter((a) => a.request !== "GET /v1/me/rights")] };
     const page = await openPage(`/alert-queue?case=${B4}`, { recording: triager });
     expect(page.status).toBe(200);
@@ -349,7 +350,7 @@ describe("batch 9, part T: one tree on every page of Rules and alerts", () => {
 
   it("B9T14: on a Reports page, a person who holds read_reports and investigate, and neither run_analysis nor read_data_feeds, is drawn the tabs Reports, Figures and Published, and no tree (Dashboards left in 0.7.5, ADR-156)", async () => {
     const base = recording("reports-published");
-    const narrow = { ...base, answers: [{ request: "GET /v1/me/rights", status: 200, body: { rights: ["read_reports", "investigate"] } }, ...base.answers.filter((a) => a.request !== "GET /v1/me/rights")] };
+    const narrow = { ...base, answers: [{ request: "GET /v1/me/rights", status: 200, body: { rights: ["read_reports", ...INVESTIGATE_PARTS] } }, ...base.answers.filter((a) => a.request !== "GET /v1/me/rights")] };
     const page = await openPage("/reports/published?case=case-estuary", { recording: narrow });
     expect(page.status).toBe(200);
     expect(treeOf(page.html)).toBeNull();

@@ -42,10 +42,13 @@ export function graphMapWorld(change: WorldChange = {}): Recording {
  * `investigate` (ADR-112 Amendment 10), as the views read and the analytics reads do: each refuses them, as the Conduit does. */
 export function graphMapWorldNoInvestigate(): Recording {
   const base = recording("map-depots-no-investigate");
-  const refused = { detail: { error: "right_required", right: "investigate" } };
+  // S1 (0.7.7): each of these routes asks the graph's part, and refuses in its name (rule 15).
+  const refused = { detail: { error: "right_required", right: "work_graph" } };
   const closed: Answer[] = [MEMBERS, "POST /v1/analytics/geobins", "POST /v1/analytics/histogram"].map((request) => ({ request, status: 403, body: refused }));
   const caseRead: Answer = { request: `GET /v1/investigations/${CASE}`, status: 200, body: { id: CASE, name: CASE_NAME } };
-  return { about: `${base.about ?? ""} With the case's read, and the working set's members refused (R103).`, answers: [...base.answers, caseRead, ...closed] };
+  // The recording's own refusals name the part too.
+  const recorded = base.answers.map((a) => (a.status === 403 ? { ...a, body: refused } : a));
+  return { about: `${base.about ?? ""} With the case's read, and the working set's members refused (R103).`, answers: [...recorded, caseRead, ...closed] };
 }
 
 /** A recording of case `k-depots` moved to `caseId` (its requests and its case's ids), to meet another page's recording. */

@@ -36,7 +36,8 @@ const swap = (changes: Record<string, unknown>): Recording => ({
 export const WRITER = BASE;
 export const DEPLOYER = swap({
   "GET /v1/me": { id: "sub-deployer", clearance: "OFFICIAL", org_unit: "unit-1", roles: ["rule_author"], receivable_handling_codes: [] },
-  [`GET ${R}/rule-ed-1/draft`]: { ...DRAFT_BODY, tested_at: "2026-12-06T10:00:00Z", tested_by: "sub-writer", tested_days: 30 },
+  // 0.7.7 item 0.20: the read's yes to this reader, who wrote none of it.
+  [`GET ${R}/rule-ed-1/draft`]: { ...DRAFT_BODY, tested_at: "2026-12-06T10:00:00Z", tested_by: "sub-writer", tested_days: 30, may_deploy: true, deploy_refusal: null },
 });
 
 /** Whether the walk runs with scripts on: its specs mark their way of reaching (`withMode`). */
@@ -222,7 +223,7 @@ export const PATTERN_TESTED_WORLD = swap({
 export const PATTERN_DEPLOYER_WORLD = {
   answers: [
     { request: "GET /v1/me", status: 200, body: { id: "sub-deployer", clearance: "OFFICIAL", org_unit: "unit-1", roles: ["rule_author"], receivable_handling_codes: [] } },
-    { request: `GET ${R}/rule-ed-2/draft`, status: 200, body: { ...DRAFT_BODY, rule_id: "rule-ed-2", name: "The ring", tested_at: "2026-12-06T10:00:00Z", params: { typology: "pattern", pattern_id: "pat-ring", max_matches: 200 } } },
+    { request: `GET ${R}/rule-ed-2/draft`, status: 200, body: { ...DRAFT_BODY, rule_id: "rule-ed-2", name: "The ring", tested_at: "2026-12-06T10:00:00Z", may_deploy: true, deploy_refusal: null, params: { typology: "pattern", pattern_id: "pat-ring", max_matches: 200 } } },
     ...PATTERN_TESTED_WORLD.answers.filter((a) => a.request !== "GET /v1/me" && a.request !== `GET ${R}/rule-ed-2/draft`),
   ],
 };
@@ -280,6 +281,32 @@ export async function wideningRefused(page: Page, reach: Reach, base: string): P
   await expect(page.locator('input[name="scope"][value="this_case"]')).toBeChecked();
 }
 
+/** W6: a pattern draft pinned at version 1 of a pattern now at version 2, the pattern's own read at version 1, and the route's save. */
+export const CHANGE_PATTERN_WORLD = swap({
+  [`GET /v1/investigations/${CASE}/monitors`]: { monitors: [] },
+  [`GET /v1/investigations/${CASE}/patterns`]: {
+    patterns: [{ id: "sp-1", pattern_id: "pat-ring", version: 2, name: "Phone ring round Wing F", owner_id: "sub-writer", created_at: "2026-12-01T09:00:00Z", definition: { nodes: [], edges: [] } }],
+  },
+  [`GET ${R}`]: [{ ...LISTED_RULE, id: "rule-ed-2", name: "The ring" }],
+  [`GET /v1/investigations/${CASE}/patterns/pat-ring?version=1`]: { id: "sp-1", pattern_id: "pat-ring", version: 1, name: "Phone ring round Wing F", owner_id: "sub-writer", created_at: "2026-12-01T09:00:00Z", definition: { nodes: [], edges: [] }, dataset_id: null },
+  [`GET ${R}/rule-ed-2/draft`]: { ...DRAFT_BODY, rule_id: "rule-ed-2", name: "The ring", params: { typology: "pattern", pattern_id: "pat-ring", pattern_version: 1, max_matches: 150, severity: "high" } },
+  [`PUT ${R}/rule-ed-2/draft/pattern`]: { id: "rule-ed-2" },
+});
+
+/** W6: from the draft, Change the pattern to its own page, and Save the draft: the route's save with the draft's own two values. */
+export async function changePattern(page: Page, reach: Reach, base: string, conduit: RecordedConduit): Promise<void> {
+  await page.goto(`${base}/rules?case=${CASE}&draft=rule-ed-2`);
+  await press(page, reach, page.getByRole("link", { name: "Change the pattern" }));
+  await expect(page).toHaveURL(`${base}/rules?case=${CASE}&draft=rule-ed-2&pattern=1`);
+  await expect(page.getByText("It uses the pattern's latest version when you save")).toBeVisible();
+  await press(page, reach, page.getByRole("button", { name: "Save the draft" }));
+  await expect(page).toHaveURL(`${base}/rules?case=${CASE}&draft=rule-ed-2&done=pattern`);
+  await expect(page.getByText("Draft saved. Test it again before it can be deployed.")).toBeVisible();
+  await expect(page.getByRole("main").locator(".govuk-summary-list__row", { hasText: "Last test" }).locator("dd")).toHaveText("Not tested since the pattern changed");
+  const put = conduit.sent.filter((s) => s.request === `PUT ${R}/rule-ed-2/draft/pattern`).map((s) => JSON.parse(s.body) as unknown);
+  expect(put).toEqual([{ name: "The ring", dataset_id: "ds-b4", pattern_id: "pat-ring", max_matches: 150, severity: "high" }]);
+}
+
 export const EDITOR_FLOWS: readonly [string, Recording, (page: Page, reach: Reach, base: string, conduit: RecordedConduit) => Promise<void>][] = [
   ["RW1: from the draft, a condition added by its own page, the draft saved with it", WRITER, addCondition],
   ["RW2: the count changed by its own page, the draft saved with it", WRITER, setCount],
@@ -288,6 +315,7 @@ export const EDITOR_FLOWS: readonly [string, Recording, (page: Page, reach: Reac
   // No basemap here, so the map module asks nothing of the recorded Conduit: the typed box is this walk's (the map's: `rule-area-map.spec.ts`).
   ["RW6: present at a place inside an area, its corners typed, the draft saved with it (part 4)", swap({ "GET /v1/map/providers": { default: null, providers: [] } }), addArea],
   ["RW7: from Several items, a saved pattern saved as a rule's draft (part 5), its severity High chosen by keyboard", PATTERN_WORLD, patternRule],
+  ["RW19: a pattern draft's pattern changed to its latest version by its own page (W6)", CHANGE_PATTERN_WORLD, changePattern],
   ["RW16: the writer follows Show the drawn pattern from the draft to the query builder (the S4 review's M4)", SHOW_PATTERN_WORLD, (p, r, b) => showDrawnPattern(p, r, b)],
   // The pages review's M4: one step for each action that had none.
   ["RW8: a condition removed by its own button", WRITER, (p, r, b, c) => removes(p, r, b, c, "Remove the condition: family name is Okafor", "conditions", [(SAVED_SENTENCE["conditions"] as unknown[])[1]])],

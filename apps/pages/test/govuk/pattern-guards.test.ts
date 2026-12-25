@@ -77,6 +77,8 @@ const GUARDS: Record<string, Guard> = {
       "views/cases.njk": "the integrator (Cowork): the case list's and the search results' sub-tabs, which are not the case header's tabs",
       "views/admin/ask-safeguards.njk": "seat 3 (0.7.6 item 4.1): Admin > Ask safeguards' six sub-tabs (`app-sub-tabs`, as the case list's), a page's own sections, not the case header's tabs",
       "views/search.njk": "the integrator (Cowork): the search results' tabs, as for the case list",
+      "views/search-everything.njk": "W15 (0.7.7): the everything search's two tabs (this case, or across your cases), plain links with the current one as bold text, as the frozen v9 prototype draws them (D-151, hand-off 052) and as `search.njk`'s; `tabs` is a tab strip with panels, a different look and behaviour",
+      "views/admin/api-reference.njk": "seat 2 (0.7.7 API-6): the API register's four views (every route, ways in for other systems, what changed, routes no page uses) as the approved prototype draws them, a page's own views, not the case header's tabs",
       "tree-govuk/graph-timeline.njk": "izi 021: the canvas and dock pages move to the pattern's parts (the dock's view tabs)",
     },
     planted: '<nav class="my-tabs" aria-label="x"><ul><li>One</li></ul></nav>',
@@ -117,7 +119,10 @@ const GUARDS: Record<string, Guard> = {
   PG6: {
     // Empty state and short id (pattern 8): said by the pattern, not by a bare paragraph or a hand-cut id.
     offences: (text) => drawsClass(text, ["app-empty", "app-short-id"]),
-    allow: {},
+    allow: {
+      "views/needs-you.njk":
+        "seat 2 (079, INT 184): the empty state is drawn by hand at 16 px; the shared pattern's `govuk-body` is 19 px on a phone and wraps the sentence to five lines (before and after pictures at 1280 and 390 in the seat 2 outbox, pg6/); a visible change, so the owner decides in 0.8.0 (`seat2/ci6-pg6` is the page change, unmerged)",
+    },
     planted: '<p class="app-empty">Nothing here.</p>',
   },
   PG7: {
@@ -142,6 +147,10 @@ const GUARDS: Record<string, Guard> = {
     allow: {
       "views/search.njk":
         "adviser hand-off 052 (the frozen v9 prototype's Search results, D-151): the filters stand open beside the results with no fold, Show and Where from the library's own checkboxes and select",
+      "views/search-everything.njk":
+        "W15 (0.7.7): the everything search's filters stand open beside the results with no fold, as the frozen v9 prototype draws them (D-151, hand-off 052), as `search.njk`'s do; `filtersPanel` is a closed fold",
+      "views/admin/api-reference.njk":
+        "seat 2 (0.7.7 API-6): the API register's Area, Right and search form beside the map and the list, as the approved prototype draws it, and it works with scripts off as a plain GET form",
     },
     planted: '<form method="get" class="my-filters"><input name="q"></form>',
   },

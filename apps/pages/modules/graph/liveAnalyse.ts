@@ -37,6 +37,9 @@ export interface AnalyseHooks {
   go(href: string): void;
   /** Whether the reader asked for reduced motion. */
   reduced(): boolean;
+  /** 0.7.7 W7: whether the page offers *Submit a direct link…* to this reader (the route's rights and the Editor level, as the server read
+   * them); the link goes to the server's own step, which asks again. */
+  submitLink?: boolean;
   fetcher?: Fetcher;
 }
 
@@ -196,7 +199,7 @@ export function attachAnalyse(doc: Document, hooks: AnalyseHooks): AnalyseUi | u
   const bring = (): void => {
     if (typeof result.scrollIntoView === "function") result.scrollIntoView({ block: "nearest", behavior: hooks.reduced() ? "auto" : "smooth" });
   };
-  const say = (found: Found): void => {
+  const say = (found: Found, asked?: { source: string; target: string; steps: number }): void => {
     result.replaceChildren();
     if ("refused" in found) {
       const p = make("p", found.refused);
@@ -224,6 +227,15 @@ export function attachAnalyse(doc: Document, hooks: AnalyseHooks): AnalyseUi | u
         ol.append(li);
       }
       result.append(p, ol, make("p", ANALYSE_WORDS.note));
+      // 0.7.7 W7: the server's own step for *Submit a direct link…*, a link as the panel draws it with no script (`&submit=1`).
+      if (hooks.submitLink === true && asked !== undefined) {
+        const link = make("a", ANALYSE_WORDS.submitLink);
+        link.href = `/cases/graph?case=${encodeURIComponent(hooks.caseId)}&analyse=connected&source=${encodeURIComponent(asked.source)}&target=${encodeURIComponent(asked.target)}&steps=${asked.steps}&submit=1#analyse`;
+        link.dataset["analyseSubmitOpen"] = "";
+        const row = make("p");
+        row.append(link);
+        result.append(row);
+      }
     }
     bring();
   };
@@ -246,7 +258,7 @@ export function attachAnalyse(doc: Document, hooks: AnalyseHooks): AnalyseUi | u
           hooks.go(`/cases/graph?case=${encodeURIComponent(hooks.caseId)}&analyse=connected&source=${encodeURIComponent(source)}&target=${encodeURIComponent(target)}&steps=${steps}#analyse`);
           return;
         }
-        say(found);
+        say(found, { source, target, steps });
         if ("nodes" in found) hooks.light(found.nodes, found.edges);
       });
     });

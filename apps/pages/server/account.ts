@@ -12,7 +12,7 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
+import { SessionEnded } from "../areas/shell/server/accessToken.js";
 import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
 import type { Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";

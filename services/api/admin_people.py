@@ -17,8 +17,8 @@ link-type proposals waiting for a decision and their open drawn-item watches, re
 (`person_ownership.owned_items`) in the administrator's unit and within the markings they clear
 (ADR-145 Amendment 8). An item they may not see is never offered: *Transfer and disable* is refused
 for it after the visible transfers commit (409 `withheld_items`, `refuse_if_withheld`), naming
-nothing. Promotions waiting for review, and reviews waiting on them, are still named as not yet
-listed (`L38_OWNED_KINDS`, L3.4's seam `person_ownership.promotion_items`).
+nothing. Promotions they proposed that wait for review are still named as not yet listed
+(`L38_OWNED_KINDS`, L3.4's seam `person_ownership.promotion_items`).
 
 **Refused, in words, while any item is untransferred** (409 `untransferred`), or given to someone
 who cannot take it (409 `recipient_refused`: the person themselves, a disabled account, an account
@@ -61,13 +61,13 @@ from schemas.units import unit_among, units_of
 
 from .audit import AuditWriter
 from .entra_people import STALE_ACCESS_WORDS, access_current
-from .investigations import TEAM_GRANT_PREFIX, AccessLevel, InvestigationStore
+from .investigations import TEAM_GRANT_PREFIX, AccessLevel, InvestigationStore, still_answered
 from .screening import ListClearance, _admitted_sql, _markings_join
 from .typology_rules import TypologyRuleStore, private_rule_sql
 
 #: The kinds a person owns that the plan cannot list yet (L3.4's promotions, through L3.8's seam).
 #: Said in the plan, so an administrator is never told the list is whole.
-L38_OWNED_KINDS: tuple[str, ...] = ("promotions waiting for review", "reviews waiting on them")
+L38_OWNED_KINDS: tuple[str, ...] = ("promotions waiting for review",)
 
 #: The rights an item's runs, or its own routes, are checked against, which its recipient must hold
 #: (`scheduler.py`, `rule_schedule.py`, `list_schedule.py`; the watches' and hotlists'
@@ -80,9 +80,9 @@ NEEDS: Mapping[str, tuple[Right, ...]] = {
     "hotlist": (Right.KEEP_WATCHES,),
     "monitor": (Right.KEEP_WATCHES,),
     "saved_pattern": (Right.KEEP_WATCHES,),
-    "view": (Right.INVESTIGATE,),
-    "board": (Right.SUBMIT_DATA, Right.INVESTIGATE),
-    "drawn_watch": (Right.SUBMIT_DATA, Right.INVESTIGATE),
+    "view": (Right.WORK_GRAPH,),
+    "board": (Right.SUBMIT_DATA, Right.WORK_BOARDS),
+    "drawn_watch": (Right.SUBMIT_DATA, Right.WATCH_IN_CASE),
     "link_type_proposal": (Right.PROPOSE_TYPES,),
 }
 
@@ -239,6 +239,81 @@ def answering(people: Sequence[PersonAccount], person: str) -> Callable[[str, st
     return answers
 
 
+async def elsewhere_count(conn: asyncpg.Connection, person: str, admin_units: list[str]) -> int:
+    """How many cases, rules and pipeline schedules the person answers for in another unit: what
+    *Transfer and disable* is refused for (409 `other_unit`). Counted for that refusal only; an
+    answer says whether there are any (`PersonOwnership.other_unit`), never how many."""
+    return int(await conn.fetchval(_ELSEWHERE_SQL, person, admin_units) or 0)
+
+
+async def author_only_items(
+    conn: asyncpg.Connection,
+    person: str,
+    admin_units: list[str],
+    answers: Callable[[str, str | None], bool] | None = None,
+) -> list[OwnedItem]:
+    """The cases of the administrator's unit where the person is the only Author (`answering`:
+    no other Author grant still answers for it), their dataset's home case among them. The plan's
+    own read, and the ownership answer's count of it (0.7.7 W12): one function, so the two never
+    disagree."""
+    items: list[OwnedItem] = []
+    for row in await conn.fetch(_AUTHOR_ONLY_SQL, person, admin_units):
+        if still_answered(list(row["others"]), row["owning_unit"], answers):
+            continue
+        if row["dataset_id"] is not None:
+            label = f"Author of the case for the dataset {row['dataset_name']}"
+            items.append(OwnedItem(kind="home_case_author", id=row["id"], label=label))
+        else:
+            label = f"Only Author of the case {row['name'] or row['id']}"
+            items.append(OwnedItem(kind="case_author", id=row["id"], label=label))
+    return items
+
+
+async def schedule_items(
+    conn: asyncpg.Connection, person: str, admin_units: list[str], lists_cleared: ListClearance
+) -> tuple[list[OwnedItem], dict[str, tuple[str, str]]]:
+    """The pipeline schedules of the administrator's unit and the list schedules they are cleared
+    for, whose runs act as the person, with each list's marking. The plan's own read, and the
+    ownership answer's count of it (0.7.7 W12)."""
+    items: list[OwnedItem] = []
+    # A pipeline's schedule keeps no case (ADR-140 Amendment 25, decision 3; WP-DS item 3): it runs
+    # in the pipeline's dataset, so its recipient is held to no case's level.
+    for row in await conn.fetch(
+        "SELECT recipe_id, max(label) AS label "
+        "FROM studio_recipes WHERE schedule_owner = $1 AND owning_unit = ANY($2::text[]) "
+        "GROUP BY recipe_id ORDER BY recipe_id",
+        person,
+        admin_units,
+    ):
+        items.append(
+            OwnedItem(
+                kind="pipeline_schedule",
+                id=row["recipe_id"],
+                label=f"The schedule of the pipeline {row['label']}, which runs as them",
+            )
+        )
+    # A list's schedule, read through the lists' own clearance filter, in the query (ADR-146
+    # Amendment 7 point 8; `screening._admitted_sql`). One the administrator is not cleared for is
+    # left out, its kind, number and place unsaid: `person_ownership`'s withheld check refuses the
+    # disable for it (409 `withheld_items`) until an administrator cleared for the list transfers it
+    # (the owner's ruling of 9 November 2026; the orchestrator's verification of 7a1c760). Its
+    # recipient must be cleared for the list too (`markings_hold`).
+    list_marking_of: dict[str, tuple[str, str]] = {}
+    for row in await conn.fetch(
+        "SELECT l.list_name, COALESCE(m.classification, 'OFFICIAL') AS classification, "
+        "COALESCE(m.handling_code, 'P') AS handling_code "
+        f"FROM screening_lists l{_markings_join('l')} "
+        f"WHERE l.schedule_owner = $1 AND {_admitted_sql('l', 2)} ORDER BY l.list_name",
+        person,
+        list(lists_cleared.classifications),
+        list(lists_cleared.codes),
+    ):
+        label = f"The refresh schedule of the list {row['list_name']}"
+        items.append(OwnedItem(kind="list_schedule", id=row["list_name"], label=label))
+        list_marking_of[row["list_name"]] = (row["classification"], row["handling_code"])
+    return items, list_marking_of
+
+
 async def _plan_items(
     conn: asyncpg.Connection,
     person: str,
@@ -257,16 +332,7 @@ async def _plan_items(
     them."""
     items: list[OwnedItem] = []
     case_of: dict[tuple[str, str], str] = {}
-    for row in await conn.fetch(_AUTHOR_ONLY_SQL, person, admin_units):
-        others = list(row["others"])
-        if any(answers(o, row["owning_unit"]) for o in others) if answers is not None else others:
-            continue
-        if row["dataset_id"] is not None:
-            label = f"Author of the case for the dataset {row['dataset_name']}"
-            items.append(OwnedItem(kind="home_case_author", id=row["id"], label=label))
-        else:
-            label = f"Only Author of the case {row['name'] or row['id']}"
-            items.append(OwnedItem(kind="case_author", id=row["id"], label=label))
+    items.extend(await author_only_items(conn, person, admin_units, answers))
     for row in await conn.fetch(
         "SELECT role_id, display_name FROM teams WHERE lead = $1 ORDER BY role_id", person
     ):
@@ -318,41 +384,8 @@ async def _plan_items(
         label = f"A rule of the case {case}, whose runs act as them"
         items.append(OwnedItem(kind="typology_rule", id=row["id"], label=label))
         case_of[("typology_rule", row["id"])] = row["investigation_id"]
-    # A pipeline's schedule keeps no case (ADR-140 Amendment 25, decision 3; WP-DS item 3): it runs
-    # in the pipeline's dataset, so its recipient is held to no case's level.
-    for row in await conn.fetch(
-        "SELECT recipe_id, max(label) AS label "
-        "FROM studio_recipes WHERE schedule_owner = $1 AND owning_unit = ANY($2::text[]) "
-        "GROUP BY recipe_id ORDER BY recipe_id",
-        person,
-        admin_units,
-    ):
-        items.append(
-            OwnedItem(
-                kind="pipeline_schedule",
-                id=row["recipe_id"],
-                label=f"The schedule of the pipeline {row['label']}, which runs as them",
-            )
-        )
-    # A list's schedule, read through the lists' own clearance filter, in the query (ADR-146
-    # Amendment 7 point 8; `screening._admitted_sql`). One the administrator is not cleared for is
-    # left out, its kind, number and place unsaid: `person_ownership`'s withheld check refuses the
-    # disable for it (409 `withheld_items`) until an administrator cleared for the list transfers it
-    # (the owner's ruling of 9 November 2026; the orchestrator's verification of 7a1c760). Its
-    # recipient must be cleared for the list too (`markings_hold`).
-    list_marking_of: dict[str, tuple[str, str]] = {}
-    for row in await conn.fetch(
-        "SELECT l.list_name, COALESCE(m.classification, 'OFFICIAL') AS classification, "
-        "COALESCE(m.handling_code, 'P') AS handling_code "
-        f"FROM screening_lists l{_markings_join('l')} "
-        f"WHERE l.schedule_owner = $1 AND {_admitted_sql('l', 2)} ORDER BY l.list_name",
-        person,
-        list(lists_cleared.classifications),
-        list(lists_cleared.codes),
-    ):
-        label = f"The refresh schedule of the list {row['list_name']}"
-        items.append(OwnedItem(kind="list_schedule", id=row["list_name"], label=label))
-        list_marking_of[row["list_name"]] = (row["classification"], row["handling_code"])
+    schedules, list_marking_of = await schedule_items(conn, person, admin_units, lists_cleared)
+    items.extend(schedules)
     l38 = await l38_owned_items(conn, person, admin_units=admin_units, cleared=cleared, top=top)
     marking_of: dict[tuple[str, str], str] = {}
     for kind, sql in _MARKING_SQL.items():
@@ -374,7 +407,7 @@ async def _plan_items(
             case_of[(item.kind, item.id)] = item.investigation_id
     l38 = [i.model_copy(update={"needs_clearance": marking_of.get((i.kind, i.id))}) for i in l38]
     items.extend(l38)
-    elsewhere = int(await conn.fetchval(_ELSEWHERE_SQL, person, admin_units) or 0)
+    elsewhere = await elsewhere_count(conn, person, admin_units)
     cases_of_items = {
         _key(i.kind, i.id): i.id
         if i.kind in ("case_author", "home_case_author")
@@ -701,8 +734,11 @@ _TRANSFER_SQL: Mapping[str, str] = {
     "board": (
         "UPDATE case_views SET created_by = $2 WHERE id = $1 AND created_by = $3 AND drawing"
     ),
+    # INT 042 point 1: who first proposed it is kept, also on a row whose column the start has not
+    # filled yet (a fleet of mixed versions, a downgrade): the holder moved, the first proposer not.
     "link_type_proposal": (
-        "UPDATE link_type_proposals SET proposed_by = $2 "
+        "UPDATE link_type_proposals SET proposed_by = $2, "
+        "first_proposed_by = COALESCE(first_proposed_by, proposed_by) "
         "WHERE id = $1 AND proposed_by = $3 AND status = 'pending'"
     ),
     "drawn_watch": (
@@ -959,10 +995,13 @@ __all__ = [
     "AdminPeopleStore",
     "DisableRefused",
     "Recipients",
+    "author_only_items",
     "check_transfers",
+    "elsewhere_count",
     "people_rows",
     "l38_owned_items",
     "case_highest",
     "markings_hold",
     "recipients",
+    "schedule_items",
 ]

@@ -43,7 +43,8 @@ _TYPE = re.compile(r"^[a-z][a-z0-9 _]*(\(\d+(,\s*\d+)?\))?(\[\])?$")
 # Each table is asked about by its OID (`pg_class.oid`), never by a name built from its schema and
 # its table: Postgres looks a name up by schema, and refuses a schema the login has no USAGE on
 # (`permission denied for schema <name>`), so a read-only login on a database that holds one (SE6b's
-# `osprey_report_control` is one) would be refused with a database error instead of being checked.
+# `osprey_report_control`, the report sync's until 0.7.7, was one) would be refused with a database
+# error instead of being checked.
 # An OID looks no schema up, so the same question is asked of every table of every schema, usable
 # or not (SE6c; `test_sql_connector_probe_shape.py` and the live cases of
 # `test_sql_connector_live.py`). The tables and the schemas left out are the ones `pg_tables` left

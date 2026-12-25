@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: 06 organisation sign in</title>
+<desc id="d">The organisation&#x27;s own sign-in: the provider&#x27;s name, its address and the client id. The client secret is never asked for: the screen says to set it in this terminal and checks only that it is set. The screen, line by line:
+OspreyFlow install
+
+  [ Your answers ]   &gt;   Install   &gt;   Ready
+  █████████████████████░░░░░  Step 4 of 5: Names, files and people
+  ────────────────────────────────────────────────────────────
+
+  Your organisation&#x27;s own sign-in
+
+    Provider&#x27;s name   Example Department account
+    Its address       https://login.example.internal/realms/org
+    Client id         osprey-app
+
+  Its client secret is never typed here. Before you install, set
+  OSPREY_ORG_SIGN_IN_SECRET in this terminal to the secret your
+  identity team gave you.
+    Not set  It is not set in this terminal yet
+
+  ────────────────────────────────────────────────────────────
+  Tab moves   Enter next   Esc back   ? help</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  [ Your answers ]   &gt;   Install   &gt;   Ready</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  █████████████████████░░░░░  Step 4 of 5: Names, files and people</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  Your organisation&#x27;s own sign-in</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">    Provider&#x27;s name   Example Department account</text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">    Its address       https://login.example.internal/realms/org</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">    Client id         osprey-app</text>
+<text x="18" y="247" xml:space="preserve" style="white-space:pre">  Its client secret is never typed here. Before you install, set</text>
+<text x="18" y="265" xml:space="preserve" style="white-space:pre">  OSPREY_ORG_SIGN_IN_SECRET in this terminal to the secret your</text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">  identity team gave you.</text>
+<text x="18" y="301" xml:space="preserve" style="white-space:pre">    Not set  It is not set in this terminal yet</text>
+<text x="18" y="337" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="355" xml:space="preserve" style="white-space:pre">  Tab moves   Enter next   Esc back   ? help</text>
+</g>
+</svg>

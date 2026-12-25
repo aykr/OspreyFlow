@@ -1,0 +1,75 @@
+# Public money: the council's approved suppliers, one row each: the company, its contact and phone, its bank
+# account and its address.
+id: public-money-suppliers
+version: 1
+label: "Public money: supplier list"
+connector:
+  profile: public-money-generic
+ontology_version: 18
+pack_versions: {fibo: 1}
+
+defaults:
+  legal_basis: Synthetic demonstration data
+  provenance: {state: asserted}
+  handling: {classification: OFFICIAL, handling_code: P, originator: fennmere-counter-fraud, owning_unit: public-money}
+
+
+row_template:
+  entities:
+    - ref: supplier
+      pole_class: organisation
+      type: Organisation
+      match_on: name
+      on_match: reference
+      properties:
+        name: {field: name}
+        org_ref: {field: company_number}
+    - ref: contact
+      pole_class: person
+      type: Person
+      match_on: family_name
+      on_match: reference
+      properties:
+        family_name: {field: contact_family}
+        given_names: {field: contact_given}
+    - ref: phone
+      pole_class: object
+      type: Endpoint
+      match_on: value_normalised
+      on_match: reference
+      properties:
+        value_raw: {field: phone}
+        value_normalised: {field: phone, transform: msisdn}
+        endpoint_kind: {literal: msisdn}
+    - ref: account
+      pole_class: object
+      type: Account
+      match_on: account_number
+      on_match: reference
+      properties:
+        account_number: {field: bank_account}
+        currency: {literal: GBP}
+    - ref: address
+      pole_class: location
+      type: Location
+      match_on: name
+      on_match: reference
+      properties:
+        name: {field: address}
+  edges:
+    - type: MEMBER_OF
+      from: contact
+      to: supplier
+    - type: USES
+      from: contact
+      to: phone
+    - type: HOLDS_ACCOUNT
+      from: supplier
+      to: account
+    - type: REGISTERED_AT
+      from: supplier
+      to: address
+
+unmapped_fields:
+  - {field: supplier_ref, action: ignore, note: "the supplier list's reference"}
+  - {field: approved_on, action: ignore, note: "when the council approved the supplier"}

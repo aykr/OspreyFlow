@@ -111,11 +111,56 @@ def arcadedb_java_memory_opts(profile: str = "local-lite") -> str:
     unless-stopped` then acts on. The heap dump is deliberately kept — it is how this was
     diagnosed — and is written before the exit.
     """
-    return (
-        f"-Xms{ARCADEDB_INITIAL_HEAP_GIB}G "
-        f"-Xmx{arcadedb_heap_gib(profile)}G "
-        "-XX:+ExitOnOutOfMemoryError"
-    )
+    return lite_heap_opts(arcadedb_heap_gib(profile))
+
+
+# ---- Lite's graph-store heap from Docker's memory (0.7.7 item 0.2, hand-off 008) ----------------
+#
+# **Measured, 22 December 2026** (seat 3's 002 findings, E1 to E4): at a 16 GiB limit, an 8 GB heap
+# makes ArcadeDB about 9 GiB resident, and with the load's own process (~3 GiB) and Lite's other
+# services (~3.5 GiB) the machine ran out: the kernel killed ArcadeDB mid-load and the load lost its
+# session (E1). At 4 GB the whole prison-intelligence pack loaded with 2.6 GiB to spare (E2). The
+# owner's rule (22 December 2026): a quarter of Docker's memory, in whole GiB, never under 4 and
+# never over 8 — 4 at 16 GB, 6 at 24, 8 from 32 up, so a machine of 32 GB or more is exactly as
+# before. `OSPREY_ARCADEDB_HEAP` stays the operator's own setting and wins (`harness.apply`'s
+# `lite_heap_lines`, which also says how an operator's value is told from the product's).
+
+#: The least and the most Lite's graph-store heap is given from Docker's memory, in GiB.
+LITE_HEAP_MIN_GIB = 4
+LITE_HEAP_MAX_GIB = 8
+#: The share of Docker's memory the heap is.
+LITE_HEAP_SHARE = 0.25
+
+#: The heap every Lite deployment was given before 008, exactly as `deployment.env` holds it.
+#: An install made before 008 that still holds it holds the product's default, not a value of the
+#: operator's (`harness.apply.lite_heap_lines`). `arcadedb_java_memory_opts("local-lite")` is the
+#: same string, and `test_lite_heap.py` fails if they ever differ.
+LITE_HEAP_BEFORE_008 = "-Xms1G -Xmx8G -XX:+ExitOnOutOfMemoryError"
+
+
+def lite_heap_opts(heap_gib: int) -> str:
+    """The `ARCADEDB_OPTS_MEMORY` string for a heap of `heap_gib` GiB, shaped as every other."""
+    return f"-Xms{ARCADEDB_INITIAL_HEAP_GIB}G -Xmx{heap_gib}G -XX:+ExitOnOutOfMemoryError"
+
+
+def lite_arcadedb_heap_gib(docker_memory_bytes: object) -> int:
+    """Lite's graph-store heap, in whole GiB, from the memory Docker reports (`docker info`'s
+    `MemTotal`, in bytes): a quarter of it, rounded to the nearest whole GiB (a half up), never
+    under `LITE_HEAP_MIN_GIB` nor over `LITE_HEAP_MAX_GIB`. Anything that is not a number of bytes
+    above nought (Docker did not say) gives `LITE_HEAP_MAX_GIB`, the heap before 008.
+
+    **Rounded, not truncated.** Docker Desktop set to 24 GB reports about 23.4 GiB, and a 24 GB
+    machine 22.4 GiB; a quarter truncated is 5 on both, where the owner's rule says 6 at 24. Rounded
+    it is 6 on both, and 4 at 16 (15.6 GiB reported) and 8 at 32 (31.3 GiB) as the rule says."""
+    if (
+        isinstance(docker_memory_bytes, bool)
+        or not isinstance(docker_memory_bytes, int | float)
+        or not docker_memory_bytes > 0
+        or not math.isfinite(docker_memory_bytes)
+    ):
+        return LITE_HEAP_MAX_GIB
+    quarter = docker_memory_bytes / 1024**3 * LITE_HEAP_SHARE
+    return int(_between(math.floor(quarter + 0.5), LITE_HEAP_MIN_GIB, LITE_HEAP_MAX_GIB))
 
 
 # ---- the stores sized to the server (ADR-114 Amendment 33 decision 6) ---------------------------
@@ -224,8 +269,9 @@ def store_memory(resources: ResourcesConfig) -> StoreMemory:
 #: 241. **The computed numbers do not move** (Amendment 43's 700 is pinned, and the floor's 440
 #: and the cloud platform's 818 and 826 follow from it): the 5 come out of `RUNNING_LOADS_ALLOWED`
 #: (20 to 15), so `CONDUIT_POOL_CEILING + RUNNING_LOADS_ALLOWED` is 260 as before and
-#: `POSTGRES_MAX_CONNECTIONS` is still 2 * 260 + 100 (Keycloak) + 10 (gateway) + 50 (reporting
-#: clients) + 20 (reserve) = 700: two Conduits at their ceiling with their loads, and the reserve.
+#: `POSTGRES_MAX_CONNECTIONS` is still 2 * 260 + 100 (Keycloak) + 10 (gateway) + 50 (headroom,
+#: the reporting clients' until 0.7.7) + 20 (reserve) = 700: two Conduits at their ceiling with
+#: their loads, and the reserve.
 #: The allowance is not a bound (nothing limits the loads running at once), so the choice is the
 #: adviser's to reverse.
 CONDUIT_POOL_CEILING = 245
@@ -240,19 +286,19 @@ RUNNING_LOADS_ALLOWED = 15
 KEYCLOAK_POOL_MAX = 100
 #: The gateway's pool, rendered (LiteLLM's `database_connection_pool_limit`, one worker).
 GATEWAY_POOL_MAX = 10
-#: The reporting clients: the report sync's mart pool (4, `services/report_sync/mart.py`). Sized at
-#: 50 when it also held Superset's two gunicorn workers and its mart queries (42 with the sync's);
-#: Superset left the product in 0.7.6 (ADR-156), and the 46 it held are kept as headroom, because
-#: Amendment 43's computed number (700) is pinned: lowering it changes every deployment, which is
-#: the adviser's to rule on, not a removal's.
-REPORTING_CLIENTS_MAX = 50
+#: Headroom, 50: the reporting clients' allowance until 0.7.7. It held Superset's workers and mart
+#: queries and the report sync's mart pool; Superset left in 0.7.6 (ADR-156) and the report sync in
+#: 0.7.7 (item 8.3; D-372, D-380), so no client holds it now. It is kept, because Amendment 43's
+#: computed number (700) is pinned: lowering it changes every deployment, which is the adviser's to
+#: rule on, not a removal's.
+HEADROOM = 50
 #: For the owner's `psql`, a backup, and PostgreSQL's own three superuser slots.
 OPERATOR_RESERVE = 20
 POSTGRES_MAX_CONNECTIONS = (
     CONDUITS_ALLOWED * (CONDUIT_POOL_CEILING + RUNNING_LOADS_ALLOWED)
     + KEYCLOAK_POOL_MAX
     + GATEWAY_POOL_MAX
-    + REPORTING_CLIENTS_MAX
+    + HEADROOM
     + OPERATOR_RESERVE
 )
 #: ADR-114 Amendment 49: the least `resources.postgres_max_connections` may be set to, 440: the same
@@ -264,7 +310,7 @@ POSTGRES_MAX_CONNECTIONS_FLOOR = (
     1 * (CONDUIT_POOL_CEILING + RUNNING_LOADS_ALLOWED)
     + KEYCLOAK_POOL_MAX
     + GATEWAY_POOL_MAX
-    + REPORTING_CLIENTS_MAX
+    + HEADROOM
     + OPERATOR_RESERVE
 )
 

@@ -29,13 +29,23 @@ PLACE_RIGHTS: dict[str, frozenset[Right]] = {
             # extract_files, propose_types, record_assessment, trace_ownership.
             R.ADD_SITE_PLANS,
             R.CREATE_CASE,
-            R.INVESTIGATE,
+            # S1: investigate's nine parts, any of which opens the case's place, as the whole did.
+            R.WORK_GRAPH,
+            R.SEARCH_RECORDS,
+            R.WORK_BOARDS,
+            R.WORK_DOSSIERS,
+            R.WRITE_CASE_REPORTS,
+            R.READ_DOCUMENTS,
+            R.WORK_BRIEF,
+            R.WATCH_IN_CASE,
+            R.WORK_MATCHES,
             R.MANAGE_STRENGTH_INFLUENCERS,
             # `propose_types` opens no place since FC8 part 2 took the last route it guarded
             # (ADR-112 Amendment 16 item 2): a role holding it alone is offered nothing.
             R.READ_ALERT_QUEUE,
             R.READ_DATA_FEEDS,
-            R.READ_REPORT_FEED,
+            # `read_report_feed` opens no place since 0.7.7 item 8.3 took the feed's route: it is
+            # checked inside the figures route, after `read_reports`, for the figures' CSV.
             R.READ_REPORTS,
             R.REMOVE_CASE,
             R.RESOLVE_ENTITIES,
@@ -47,9 +57,15 @@ PLACE_RIGHTS: dict[str, frozenset[Right]] = {
     "rules": frozenset({R.AUTHOR_RULES, R.TRIAGE_ALERTS}),
     "admin": frozenset(
         {
-            R.ADMINISTER_SYSTEM,
-            R.MANAGE_DASHBOARDS,
-            R.MANAGE_ONTOLOGY,  # RR-1 F3b (ce4ab8850; D-225): places.json's Admin gained it
+            # S1: the Admin place opens on each of administer_system's parts, as the whole did, each
+            # to its own section(s) (adviser 030 row 2).
+            R.MANAGE_APPEARANCE,
+            R.MANAGE_CASES,
+            R.MANAGE_CONNECTIONS,
+            R.MANAGE_DATASETS,
+            R.MANAGE_MARKINGS,
+            R.MANAGE_PRIVATE_RULES,
+            R.MANAGE_SYSTEM,
             R.MANAGE_PEOPLE,
             R.OPERATE_SCHEDULES,
             R.READ_AUDIT,

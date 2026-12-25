@@ -371,6 +371,10 @@ class IndexHit:
     #: The document's `date` as the index holds it (ADR-150: the type's event or sent time, else
     #: its making); `None` if undated.
     date: str | None = None
+    #: 045: the document's kind ("node" or "text") and a node's type, as the index holds them, so
+    #: a hit the graph withholds comes off its own group's count; `None` where the index has none.
+    kind: str = "node"
+    type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -443,6 +447,8 @@ def read_search_response(reply: dict[str, Any], *, page_size: int) -> IndexSearc
                 band=_band(hit["_score"]),
                 snippet=_snippet(fragments[0]) if fragments else [],
                 date=hit["_source"].get("date"),
+                kind=hit["_source"].get("kind", "node"),
+                type=hit["_source"].get("type"),
             )
         )
     aggs = reply["aggregations"]

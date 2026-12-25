@@ -42,7 +42,7 @@ import secrets
 from typing import Any, cast
 
 from harness import page_addresses
-from schemas.deployment import DEMO_UNIT, OspreyConfig
+from schemas.deployment import DEMO_UNIT, PUBLIC_MONEY_UNIT, OspreyConfig
 
 #: The Conduit's own confidential client.
 CONDUIT_CLIENT_ID = "osprey-conduit"
@@ -96,6 +96,13 @@ DEMO_ADMIN_SUBJECT = "osprey-demo-admin"
 #: published packs and dashboards, no graph). Rendered only with `demo_analyst=True`.
 DEMO_ENGINEER_SUBJECT = "osprey-demo-engineer"
 DEMO_REPORT_VIEWER_SUBJECT = "osprey-demo-report-viewer"
+#: 0.7.7 (the owner's word of 23 December 2026, for Public money): a senior analyst, the analyst's
+#: rights and the Rule author's, cleared one level higher. It writes the rule the analyst then makes
+#: live (a rule's writer never deploys it), and it is the second person who approves the analyst's
+#: proposed close of a high-severity alert. Not Admin. Public money's own (044, the owner's ruling
+#: of 24 December 2026): made by that pack's load, never by a realm an install imports
+#: (`render_realm`'s `senior_analyst`).
+DEMO_SENIOR_ANALYST_SUBJECT = "osprey-demo-senior-analyst"
 
 #: Granted to the Conduit's service account *after* import, by `harness/keycloak_admin.py`: a realm
 #: import cannot express a service-account role mapping onto `realm-management` without ids that do
@@ -146,7 +153,9 @@ def realm_display_name(config: OspreyConfig, themes_name: str | None = None) -> 
 #: names a missing claim rather than a missing mapper.
 PRINCIPAL_CLAIMS: tuple[tuple[str, bool], ...] = (
     ("clearance", False),
-    ("org_unit", False),
+    # 046 and R92: a person may be in several units, and every one reaches the token (a list, as
+    # `principal_auth` reads it); a person in one unit gets a list of one.
+    ("org_unit", True),
     ("receivable_handling_codes", True),
     ("roles", True),
 )
@@ -211,6 +220,28 @@ _DEMO_ANALYST_ATTRIBUTES = {
 
 _DEMO_ENGINEER_ATTRIBUTES = {**_DEMO_ANALYST_ATTRIBUTES, "roles": ["data_engineer"]}
 _DEMO_REPORT_VIEWER_ATTRIBUTES = {**_DEMO_ANALYST_ATTRIBUTES, "roles": ["reports_viewer"]}
+#: The senior analyst: two built-in roles, no single grant and no Admin role, so its rights are
+#: exactly the Analyst's and the Rule author's (`author_rules` the one right beyond the analyst's;
+#: `test_realm.py` holds it). Cleared to OFFICIAL-SENSITIVE, the other demo accounts' OFFICIAL plus
+#: one, so Public money's step 5 can show what that marking hides. A single-marking deployment gives
+#: it its one marking, as every account (below, `render_realm`).
+_DEMO_SENIOR_ANALYST_ATTRIBUTES = {
+    **_DEMO_ANALYST_ATTRIBUTES,
+    # 046: Public money's unit alone, so its clearance reaches no other demonstration's case,
+    # dataset or record (HMP's go to SECRET).
+    "org_unit": [PUBLIC_MONEY_UNIT],
+    "clearance": ["OFFICIAL-SENSITIVE"],
+    "roles": ["analyst", "rule_author"],
+}
+
+#: 046 (the owner's ruling of 24 December 2026): the demo accounts that hold Public money's unit
+#: beside the demo unit where the pack is loaded, so they work its case as before. Not the report
+#: viewer, and never the senior analyst, whose one unit it is.
+PUBLIC_MONEY_UNIT_HOLDERS: tuple[str, ...] = (
+    DEMO_ANALYST_SUBJECT,
+    DEMO_ENGINEER_SUBJECT,
+    DEMO_ADMIN_SUBJECT,
+)
 
 #: Roles a demo account no longer receives, removed by `make register-sign-in`, which otherwise only
 #: adds (so an administrator's changes in the Admin area survive a refresh). Each entry is a ruling.
@@ -351,7 +382,8 @@ PAGES_CLIENT_ID = "osprey-pages"
 PAGES_CLIENT_SECRET_KEY = "OSPREY_PAGES_CLIENT_SECRET"
 PAGES_SESSION_SECRET_KEY = "OSPREY_PAGES_SESSION_SECRET"
 #: Where Keycloak sends the page service its back-channel logout token: the service's own route
-#: (`BACKCHANNEL_LOGOUT_PATH` in `apps/pages/server/oidc.ts`; `test_realm_pages_client` pins both).
+#: (`BACKCHANNEL_LOGOUT_PATH` in `apps/pages/areas/shell/server/oidc.ts`;
+#: `test_realm_pages_client` pins both).
 PAGES_BACKCHANNEL_LOGOUT_PATH = "/session/back-channel-logout"
 
 
@@ -456,11 +488,11 @@ def sign_in_rules(config: OspreyConfig) -> dict[str, Any]:
 def session_lifetime_rules(config: OspreyConfig) -> dict[str, Any]:
     """The identity provider's own session lifetimes, from `governance.session_hours` (R261): the
     maximum and the idle limit of an SSO session, in seconds, so Keycloak's session lasts as long as
-    the page service's (`apps/pages/server/sessionPolicy.ts`: no TTL may pass the provider's own
-    session, and the provider's must not end first). **Empty at the default, 8**: nothing is
-    written and Keycloak's own defaults stand, as they did before this setting (the realm document
-    and every existing deployment are unchanged). A realm already imported is brought to it by
-    `keycloak_admin.ensure_realm_session_lifetimes`, since an import runs once."""
+    the page service's (`apps/pages/areas/shell/server/sessionPolicy.ts`: no TTL may pass the
+    provider's own session, and the provider's must not end first). **Empty at the default, 8**:
+    nothing is written and Keycloak's own defaults stand, as they did before this setting (the realm
+    document and every existing deployment are unchanged). A realm already imported is brought to it
+    by `keycloak_admin.ensure_realm_session_lifetimes`, since an import runs once."""
     hours = config.governance.session_hours or 8
     if hours == 8:
         return {}
@@ -715,7 +747,11 @@ def organisation_provider_mappers(alias: str) -> list[dict[str, Any]]:
 
 
 def render_realm(
-    config: OspreyConfig, *, realm_name: str = "osprey", demo_analyst: bool = False
+    config: OspreyConfig,
+    *,
+    realm_name: str = "osprey",
+    demo_analyst: bool = False,
+    senior_analyst: bool = False,
 ) -> dict[str, Any]:
     """The realm-import document. Pure — no secret and no password is in it, so this is safe to
     write into generated output and to diff.
@@ -723,6 +759,11 @@ def render_realm(
     `demo_analyst`: `06_DECISIONS.md` ADR-050 objection 3/4's resolution — `harness/apply.py`'s
     `--demo-analyst` flag. Off by default, so a plain `apply` renders exactly the realm it did
     before this subject existed.
+
+    `senior_analyst` (044, the owner's ruling of 24 December 2026): the demo senior analyst belongs
+    to Public money, so no realm an install imports holds it. Only Public money's load makes it
+    (`harness.register_sign_in.make_senior_analyst`), and registration keeps it where the load made
+    it; both ask for it by name. Never rendered without `demo_analyst`.
     """
     users = [
         {
@@ -764,6 +805,11 @@ def render_realm(
         for username, attributes, last in (
             (DEMO_ENGINEER_SUBJECT, _DEMO_ENGINEER_ATTRIBUTES, "Engineer"),
             (DEMO_REPORT_VIEWER_SUBJECT, _DEMO_REPORT_VIEWER_ATTRIBUTES, "Report Viewer"),
+            *(
+                ((DEMO_SENIOR_ANALYST_SUBJECT, _DEMO_SENIOR_ANALYST_ATTRIBUTES, "Senior Analyst"),)
+                if senior_analyst
+                else ()
+            ),
         ):
             users.append(
                 {
@@ -787,6 +833,12 @@ def render_realm(
                 "lastName": "Admin",
             }
         )
+    if demo_analyst and senior_analyst:
+        # 046: where Public money is loaded, its unit beside the demo unit.
+        for user in users:
+            if user["username"] in PUBLIC_MONEY_UNIT_HOLDERS:
+                attributes = cast("dict[str, list[str]]", user["attributes"])
+                user["attributes"] = {**attributes, "org_unit": [DEMO_UNIT, PUBLIC_MONEY_UNIT]}
     # D-219 question 2 (a): a single-marking deployment's accounts are at its one marking, so none
     # holds a clearance the one-marking list does not have.
     if config.markings.mode == "off":

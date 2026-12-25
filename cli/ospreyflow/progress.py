@@ -21,6 +21,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
+from . import install_routes
+from .install_steps import Planned, StepLines
+
 
 @dataclass(frozen=True)
 class StageBegan:
@@ -72,14 +75,82 @@ class Failed:
 
 
 @dataclass(frozen=True)
-class Finished:
-    """The install is done: the lines it ends with (the address, the sign-in file's path, the
-    HTTPS trust words, the map hint), said by the same code in plain mode and on the screen."""
+class Ready:
+    """What the end screen says (INS-1 point 7), read from the install's own answers and files."""
+
+    origin: str
+    #: The demo accounts' usernames with what each is for, or none (an install without them).
+    accounts: tuple[tuple[str, str], ...]
+    #: The folder and the file the passwords are kept in (named, never read).
+    secrets_folder: str
+    secrets_file: str
+    #: Whether the install made its own certificate authority, which the browser is asked to trust.
+    trust: bool
+    #: The case the demonstration opens on, or empty.
+    case: str
+    stop: str
+    #: How many steps the install had.
+    steps: int
+    #: The command that adds each demonstration that did not load (INS-1 part 3): the end then
+    #: says so instead of the case to try first.
+    not_loaded: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ServerReady:
+    """What a server's end screen says (INS-2 point 8): the address, who signs in, what the
+    network team is asked (the names to point at the server, who may reach its port), and whether
+    sign-in joins accounts by email (then the warning is said again at the end)."""
+
+    origin: str
+    names: tuple[str, ...]
+    port: int
+    sign_in_as: str
+    steps: int
+    joins_by_email: bool = False
+    #: The install's one-time codes (`screen_code.OneTimeCodes`), held in memory for the end screen
+    #: alone: its S key shows them once, Enter forgets them. None where there are none to show.
+    codes: object | None = None
+    #: What the final checks said, one line each ("Final checks: …").
+    final: tuple[str, ...] = ()
+    #: A new cloud server's (seat 1's 065): the folder its OpenTofu state is kept in, relative to
+    #: the checkout. The screen then says to keep it private in place of what to ask the network
+    #: team (the cloud made the names, or the person made them while the install waited).
+    cloud_folder: str | None = None
+
+
+@dataclass(frozen=True)
+class ToDo:
+    """What the person must do while the install waits on it (seat 1's 060: the records to make
+    while a cloud server waits for its address), drawn below the progress screen's rows; `()` once
+    it is done. A screen's own: typed output says it in its own words."""
 
     lines: tuple[str, ...]
 
 
-Event = StageBegan | StageEnded | Output | Warned | Failed | Finished
+@dataclass(frozen=True)
+class Finished:
+    """The install is done: the lines it ends with (the address, the sign-in file's path, the
+    HTTPS trust words, the map hint), said by the same code in plain mode and on the screen.
+    `ready`: the same facts for the end screen as drawn (INS-1 point 7); `trust_how` the words
+    that say how to trust the certificate, shown on the screen by T."""
+
+    lines: tuple[str, ...]
+    ready: Ready | ServerReady | None = None
+    trust_how: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class StepsPlanned:
+    """The install's steps (`install_steps.plan`), once it knows which apply: the plain output says
+    them ("Step 2 of 7: Build the service"; INS-1 point 9), a screen counts over them. `route` names
+    the table they come from (`install_routes.route`: INS-2 point 1), Lite's by default."""
+
+    steps: tuple[Planned, ...]
+    route: str = "lite"
+
+
+Event = StageBegan | StageEnded | Output | Warned | Failed | Finished | StepsPlanned | ToDo
 Reporter = Callable[[Event], None]
 
 
@@ -179,9 +250,20 @@ class PlainReporter:
 
     def __init__(self, say: Callable[[str], None] | None = None) -> None:
         self._say = say or (lambda text: print(text, flush=True))
+        #: The step lines (INS-1 point 9), once the install has said its steps.
+        self._steps: StepLines | None = None
 
     def __call__(self, event: Event) -> None:
+        if isinstance(event, StepsPlanned):
+            self._steps = StepLines(list(event.steps), install_routes.route(event.route))
+            return
+        if isinstance(event, ToDo):
+            return  # the screen's own: typed output says it in its own words
+        if self._steps is not None and isinstance(event, StageBegan):
+            for line in self._steps.began(event.id):
+                self._say(line)
         if isinstance(event, StageBegan | StageEnded) and event.screen_only:
+            self._step_end(event)
             return
         if isinstance(event, StageBegan):
             self._say(f"install: {event.label}")
@@ -190,6 +272,7 @@ class PlainReporter:
                 self._say(f"install: {event.label} done in {event.seconds:.0f}s")
             elif event.said:
                 self._say(event.said)
+            self._step_end(event)
         elif isinstance(event, Output):
             self._say(event.line)
         elif isinstance(event, Warned):
@@ -202,3 +285,8 @@ class PlainReporter:
                 f"install: {event.stage} failed (exit {event.code})."
                 + (f" {event.fix}" if event.fix else "")
             )
+
+    def _step_end(self, event: StageBegan | StageEnded) -> None:
+        if self._steps is not None and isinstance(event, StageEnded):
+            for line in self._steps.ended(event.id, event.seconds, event.outcome):
+                self._say(line)

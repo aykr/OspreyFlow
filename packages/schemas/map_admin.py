@@ -224,18 +224,6 @@ class PrefetchScheduleInput(BaseModel):
     schedule: PrefetchSchedule
 
 
-class BuildBasemapInput(BaseModel):
-    """`POST /v1/admin/geospatial/build-basemap`: a named region only. The tiles folder and the
-    planetiler jar are the deployment's own, never a path typed in the Glass."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    region: str = Field(min_length=1)
-    #: ADR-147 Amendment 2 (the owner's ruling 8): the unit the gazetteer's places and dataset are
-    #: held by. One that holds a case or a dataset here, or the administrator's own (the default).
-    unit: str | None = Field(default=None, min_length=1, max_length=64)
-
-
 class MapAdminEntry(BaseModel):
     """One row of the maps' history. Never a key, a fragment, a hash or a length."""
 
@@ -266,7 +254,6 @@ ALL_MODELS: tuple[type[BaseModel], ...] = (
     MapKeyInput,
     PrefetchAreasInput,
     PrefetchScheduleInput,
-    BuildBasemapInput,
     MapAdminEntry,
     MapAdminHistory,
 )

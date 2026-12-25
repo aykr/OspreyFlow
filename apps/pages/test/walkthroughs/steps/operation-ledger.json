@@ -1,7 +1,7 @@
 {
   "pack": "operation-ledger",
   "case": "Operation Ledger (synthetic demo)",
-  "_note": "Placeholder (R200): the pack's first screen only, so the frame runs green. The owner's sweep session's steps replace this list.",
+  "_note": "DEMO-L (0.7.7): the ten-minute script of DEMO_GUIDE 8b, on the finished example `scripts/seed_ledger_examples.py` writes after the seed. A step's `nav` is a link of a navigation of the page (its address is read and opened, as case-walk.ts does); `text` is read from the page by operation-ledger.spec.ts. The words are demo_fixtures/ledger_examples.py's.",
   "steps": [
     {
       "name": "Your cases lists the pack's case",
@@ -26,6 +26,124 @@
       "find": [
         {
           "role": "main"
+        }
+      ]
+    },
+    {
+      "name": "1. Open on the story: the purpose and its question, answered",
+      "nav": {
+        "in": "This case",
+        "link": "Case settings"
+      },
+      "find": [
+        {
+          "role": "heading",
+          "name": "What this case is for"
+        },
+        {
+          "role": "heading",
+          "name": "Questions this case should answer"
+        }
+      ],
+      "text": [
+        "A mail-forwarding address in Birmingham took twenty-six cash deposits just under £10,000. Who is behind it, and is it still going on?",
+        "Who stands behind Crescent Imports?",
+        "Answered",
+        "1 dossier and 1 saved result."
+      ]
+    },
+    {
+      "name": "2. The sketch: the ring on one page",
+      "nav": {
+        "in": "This case",
+        "link": "Field intelligence"
+      },
+      "find": [
+        {
+          "role": "link",
+          "name": "The ring on one page"
+        }
+      ]
+    },
+    {
+      "name": "3. A drumbeat: the case's timeline",
+      "nav": {
+        "in": "This case",
+        "link": "Timeline"
+      },
+      "find": [
+        {
+          "role": "heading",
+          "name": "The case's timeline"
+        },
+        {
+          "role": "heading",
+          "name": "Events over time"
+        }
+      ]
+    },
+    {
+      "name": "4a. Who is behind Crescent: the dossiers list",
+      "nav": {
+        "in": "This case",
+        "link": "Dossiers"
+      },
+      "find": [
+        {
+          "role": "heading",
+          "name": "Dossiers"
+        },
+        {
+          "role": "link",
+          "name": "Crescent Imports is controlled through the trust by Petrov and Nair"
+        }
+      ]
+    },
+    {
+      "name": "4b. The dossier cites the saved connection and concludes",
+      "follow": {
+        "role": "link",
+        "name": "Crescent Imports is controlled through the trust by Petrov and Nair"
+      },
+      "find": [
+        {
+          "role": "heading",
+          "name": "Crescent Imports is controlled through the trust by Petrov and Nair"
+        }
+      ],
+      "text": [
+        "Petrov",
+        "Hale Logistics Ltd",
+        "Supported",
+        "Elena Petrov and Priya Nair hold Crescent Imports through Ae"
+      ]
+    },
+    {
+      "name": "5a. For the board: Reports",
+      "nav": {
+        "in": "This case",
+        "link": "Reports"
+      },
+      "find": [
+        {
+          "role": "main"
+        }
+      ]
+    },
+    {
+      "name": "5b. For the board: the published dossier",
+      "follow": {
+        "role": "link",
+        "name": "Published"
+      },
+      "find": [
+        {
+          "role": "heading",
+          "name": "Published"
+        },
+        {
+          "role": "link",
+          "name": "Crescent Imports is controlled through the trust by Petrov and Nair"
         }
       ]
     }

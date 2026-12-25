@@ -104,6 +104,8 @@ export const ADMIN_PERSON_WORDS = {
   saved: "Saved.",
   errorTitle: "There is a problem",
   presetShort: "The Super user preset gives Analyst, Data Engineer and Rule author together: tick all three, or untick the preset.",
+  // 066 (the owner, 24 December): the Conduit's one sentence, whoever tries it on whatever road.
+  askWatchNotToYourself: "You may give See and manage Ask AI's safeguards to others, not to yourself.",
   locksOut: "This would leave nobody able to manage people: keep Manage people with at least one enabled person who has signed in.",
   leadLeavesTeam: "They lead or cover a team whose role this would take away: hand the lead over, or end the cover, first.",
   serviceAccount: "A service account is never a team member.",
@@ -410,6 +412,7 @@ export function personRefusalOf(status: number, body: unknown): FieldError[] | u
   if (status === 422 && isObject(detail) && detail["error"] === "unit_not_on_the_list") return [{ field: "org_unit", words: ADMIN_INVITE_WORDS.unitNotOnTheList }];
   if (status === 409 && isObject(detail)) {
     if (detail["error"] === "beyond_your_rights" && texts(detail["rights"])) return [{ field: "roles", words: ADMIN_INVITE_WORDS.beyondRights(detail["rights"]) }];
+    if (detail["error"] === "not_to_yourself") return [{ field: "roles", words: ADMIN_PERSON_WORDS.askWatchNotToYourself }];
     if (detail["error"] === "locks_out_administrators") return [{ field: "roles", words: ADMIN_PERSON_WORDS.locksOut }];
     if (detail["error"] === "lead_leaves_team") return [{ field: "roles", words: ADMIN_PERSON_WORDS.leadLeavesTeam }];
     if (detail["error"] === "service_account") return [{ field: "roles", words: ADMIN_PERSON_WORDS.serviceAccount }];

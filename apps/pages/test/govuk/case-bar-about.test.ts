@@ -8,7 +8,7 @@
  *  - a holder of the right shown no About this case on Risk or the full History                                -> AB1, AB3
  *  - a reader without the right shown the link, not the right it needs                                         -> AB2, AB3
  *  - the frame's rights not read (null): a link drawn, or the reason drawn, where nothing is known            -> AB3
- *  - a page that read the rights itself (`investigates`) overridden by the frame's reading                    -> AB3
+ *  - a page that read the rights itself (`about`) overridden by the frame's reading                    -> AB3
  */
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -33,7 +33,7 @@ describe("About this case on Risk, from the frame's own reading of the rights", 
     const [sam] = await signedIn({ links: [{}], risk: [{ "n-pier": riskOf("n-pier", []) }] }, [{ level: "viewer", rights: ["trace_ownership"] }]);
     const res = await getAs(sam!, RISK);
     expect(res.text).not.toContain('<a class="app-case-bar__about"');
-    expect(res.text).toContain("About this case needs the right to investigate");
+    expect(res.text).toContain("About this case needs the rights “Work brief” and “Work graph”");
   });
 });
 
@@ -50,8 +50,10 @@ describe("aboutFromFrame, the decision itself", () => {
     // Nothing known: nothing said either way.
     expect(aboutFromFrame({}, "/cases/risk", {}, null)).toEqual({});
     expect(aboutFromFrame({}, "/cases/risk", {}, undefined)).toEqual({});
-    // A page that read the rights itself keeps its own reading; a path the Conduit answers to holders alone keeps the bar's own rule.
-    expect(aboutFromFrame({ investigates: false }, "/cases/risk", {}, held)).toEqual({});
-    expect(aboutFromFrame({}, "/cases/explore", {}, notHeld)).toEqual({});
+    // A page that read the rights itself keeps its own reading; About's own page keeps the bar's own rule.
+    expect(aboutFromFrame({ about: false }, "/cases/risk", {}, held)).toEqual({});
+    expect(aboutFromFrame({}, "/cases", { case: "c" }, notHeld)).toEqual({});
+    // S1-P: a page answered to a holder of one part alone (Where to start: `work_graph`) vouches for nothing; the frame decides.
+    expect(aboutFromFrame({}, "/cases/explore", {}, notHeld).aboutOffered).toBe(false);
   });
 });

@@ -78,6 +78,11 @@ CREATE TABLE IF NOT EXISTS canvas_report_publications (
     withdrawal_reason TEXT,
     PRIMARY KEY (report_id, version)
 );
+-- W5 (0.7.7, seat 5 006; the owner's word of 22 December 2026): a report made by an import is
+-- marked so, the report's own, never a version's. A constant default adds it to a 0.7.6 table
+-- without rewriting a row (Postgres 11+), so every report made before reads false; run again at
+-- every start, it does nothing.
+ALTER TABLE canvas_reports ADD COLUMN IF NOT EXISTS brought_in BOOLEAN NOT NULL DEFAULT FALSE;
 """
 
 
@@ -167,6 +172,10 @@ class StoredReportVersion(BaseModel):
     content: ReportContent
     started_by: str
     started_at: datetime
+    #: W5: the report was made by an import of its definition
+    #: (`ReportCanvasService.import_definition`). The report's, set once when it is made, so every
+    #: version of it carries the same mark.
+    brought_in: bool = False
 
 
 class ReportPublication(BaseModel):
@@ -325,7 +334,14 @@ Change = Callable[[ReportContent], Awaitable[ReportContent]]
 
 class ReportStorage(Protocol):
     async def create(
-        self, case_id: str, report_id: str, by: str, at: datetime, content: ReportContent
+        self,
+        case_id: str,
+        report_id: str,
+        by: str,
+        at: datetime,
+        content: ReportContent,
+        *,
+        brought_in: bool = False,
     ) -> StoredReportVersion: ...
 
     async def change(
@@ -354,11 +370,16 @@ class ReportStorage(Protocol):
 
 
 def _first(
-    case_id: str, report_id: str, by: str, at: datetime, content: ReportContent
+    case_id: str,
+    report_id: str,
+    by: str,
+    at: datetime,
+    content: ReportContent,
+    brought_in: bool = False,
 ) -> StoredReportVersion:
     return StoredReportVersion(
         report_id=report_id, investigation_id=case_id, version=1, made_by=by, made_at=at,
-        content=content, started_by=by, started_at=at,
+        content=content, started_by=by, started_at=at, brought_in=brought_in,
     )  # fmt: skip
 
 
@@ -387,12 +408,19 @@ class InMemoryReports:
         return held if held and held[0].investigation_id == case_id else []
 
     async def create(
-        self, case_id: str, report_id: str, by: str, at: datetime, content: ReportContent
+        self,
+        case_id: str,
+        report_id: str,
+        by: str,
+        at: datetime,
+        content: ReportContent,
+        *,
+        brought_in: bool = False,
     ) -> StoredReportVersion:
         async with self._lock(case_id):
             if report_id in self.versions:
                 raise ValueError(f"report {report_id} exists")
-            made = _first(case_id, report_id, by, at, content)
+            made = _first(case_id, report_id, by, at, content, brought_in)
             self.versions[report_id] = [made]
             return made
 
@@ -458,8 +486,8 @@ class InMemoryReports:
 
 
 _SELECT = (
-    "SELECT r.id, r.investigation_id, r.started_by, r.started_at, v.version, v.made_by, "
-    "v.made_at, v.content FROM canvas_reports r JOIN canvas_report_versions v "
+    "SELECT r.id, r.investigation_id, r.started_by, r.started_at, r.brought_in, v.version, "
+    "v.made_by, v.made_at, v.content FROM canvas_reports r JOIN canvas_report_versions v "
     "ON v.report_id = r.id"
 )
 
@@ -474,6 +502,7 @@ def _row(row: asyncpg.Record) -> StoredReportVersion:
         content=ReportContent.model_validate_json(row["content"]),
         started_by=row["started_by"],
         started_at=row["started_at"],
+        brought_in=row["brought_in"],
     )
 
 
@@ -535,18 +564,27 @@ class ReportStore:
         )
 
     async def create(
-        self, case_id: str, report_id: str, by: str, at: datetime, content: ReportContent
+        self,
+        case_id: str,
+        report_id: str,
+        by: str,
+        at: datetime,
+        content: ReportContent,
+        *,
+        brought_in: bool = False,
     ) -> StoredReportVersion:
-        made = _first(case_id, report_id, by, at, content)
+        made = _first(case_id, report_id, by, at, content, brought_in)
         async with self._pool.acquire() as conn, conn.transaction():
             await self._case_lock(conn, case_id)
             inserted = await conn.fetchval(
-                "INSERT INTO canvas_reports (id, investigation_id, started_by, started_at) "
-                "VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING RETURNING id",
+                "INSERT INTO canvas_reports "
+                "(id, investigation_id, started_by, started_at, brought_in) "
+                "VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING RETURNING id",
                 report_id,
                 case_id,
                 by,
                 at,
+                brought_in,
             )
             if inserted is None:
                 raise ValueError(f"report {report_id} exists")

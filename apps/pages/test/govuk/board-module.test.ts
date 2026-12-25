@@ -32,7 +32,7 @@ import { BIG_STEP, MOVE_WORDS, OFFERED_BOARD_ACTIONS, PAUSE_MS, STEP, fractionOf
 import type { Clock, Place, Sent } from "../../modules/board/move.js";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
@@ -169,8 +169,9 @@ describe("the board module on the GOV.UK tree (scenario BD)", () => {
     expect((await putAs(w, { positions: { "n-trailer": { x: 0.3, y: 0.4 } } })).status).toBe(204);
     expect(w.options.boards[0]?.layout?.["n-trailer"]).toEqual({ x: 0.3, y: 0.4 });
     const again = await getAs(w, BOARD_PATH);
-    // FE3: each item also says whether a dropped file may be its picture: a loaded item never.
-    expect((dataOf(again.text)["items"] as { id: string; x: number; y: number }[]).find((i) => i.id === "n-trailer")).toEqual({ id: "n-trailer", x: 288, y: 192, picture: false, withdraw: null });
+    // FE3: each item also says whether a dropped file may be its picture: a loaded item never; 0.7.7 W7: and whether it is from the
+    // dataset, which the panel's Take off this sketch is shown for.
+    expect((dataOf(again.text)["items"] as { id: string; x: number; y: number }[]).find((i) => i.id === "n-trailer")).toEqual({ id: "n-trailer", x: 288, y: 192, picture: false, withdraw: null, takeOff: true });
   });
 
   it("BD103: a drag is sent on its drop, at once, and never before", async () => {
@@ -360,7 +361,8 @@ describe("the board module on the GOV.UK tree (scenario BD)", () => {
   it("BD115: no item's id is in the page's text, and the module's words name items by their labels", async () => {
     const w = await world();
     const res = await getAs(w, BOARD_PATH);
-    const text = res.text.replace(/<script type="application\/json" id="page-data"[\s\S]*?<\/script>/, "").replace(/\shref="[^"]*"/g, "");
+    const text = res.text.replace(/<script type="application\/json" id="page-data"[\s\S]*?<\/script>/, "").replace(/\shref="[^"]*"/g, "").replace(/(<input[^>]*name="node"[^>]*?)\svalue="[^"]*"/g, "$1");
+    // 0.7.7 W7: an item's id travels in an attribute alone (a link's address, the Show what is linked to it radio's value), never as text.
     for (const id of ["n-trailer", "n-depot", "n-crate", "l-1"]) expect(text, id).not.toContain(id);
     expect(MOVE_WORDS.linkFrom("Blue trailer")).not.toMatch(/n-/);
     expect(read(PAGES_DIR, "modules", "board.ts")).not.toMatch(/textContent = [^;]*\.id\b/);

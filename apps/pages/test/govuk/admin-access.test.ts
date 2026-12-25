@@ -1,8 +1,8 @@
 /**
  * Admin's access pages on the GOV.UK tree (the owner's rulings R89 and R90 of 5 December 2026; ADR-145 Amendment 21, ADR-052
  * Amendments 13 and 14; the prototype's screens, wave 2f): Organisation and units, Cases with Change Author, a person's "What <name> can
- * reach" and unit choice, and the cases a dashboard pulls. Each against a fixture Conduit that refuses what the real routes refuse, in
- * their order (`adminPeopleConduit.ts`, `adminDashboardsConduit.ts`; rule 15).
+ * reach" and unit choice. Each against a fixture Conduit that refuses what the real routes refuse, in their order
+ * (`adminPeopleConduit.ts`; rule 15). The cases a dashboard pulled went with dashboard accounts (0.7.7 item 8.3).
  *
  * Which test fails if the invariant is broken (rule 12):
  *  - a unit's counts, the people not on the list or the organisation's name not drawn                      -> OU1
@@ -13,7 +13,6 @@
  *  - Change Author sending anything but the account, a refusal said in the route's words                   -> CA2
  *  - Admin › Cases without administer_system                                                               -> CA3
  *  - a person's reach missing a part, or the unit typed rather than chosen from the list                   -> PR1
- *  - a dashboard's cases sent as anything but the ticked ids, a refusal not said                           -> DC1
  *  - a script, a hidden field a script would show                                                          -> OA1
  */
 import type { Express } from "express";
@@ -22,9 +21,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ADMIN_CASES_WORDS as CW } from "../../server/views/adminCasesWords.js";
-import { ADMIN_DASHBOARDS_WORDS as DW } from "../../server/views/adminDashboardsWords.js";
+import { PRIVATE_RULES_WORDS as PRW } from "../../server/views/adminPrivateRulesWords.js";
 import { ADMIN_PERSON_WORDS as PW } from "../../server/views/adminPersonWords.js";
 import { ADMIN_UNITS_WORDS as UW } from "../../server/views/adminUnitsWords.js";
 import { testClock } from "../support/clock.js";
@@ -34,12 +33,9 @@ import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { choicesOf } from "../batch5/support/read.js";
 import { account, adminConduit, MANAGE_ORGANISATION, MANAGE_PEOPLE } from "./adminPeopleConduit.js";
 import type { AdminConduit, AdminConduitOptions } from "./adminPeopleConduit.js";
-import { MANAGE_DASHBOARDS, dashboardsConduit } from "./adminDashboardsConduit.js";
-import type { DashboardsConduit } from "./adminDashboardsConduit.js";
 
 const UNITS = "/admin?section=units";
 const CASES = "/admin?section=cases";
-const DASHBOARDS = "/admin?section=dashboards";
 
 /** The Admin frame of the 6 December prototype (the adviser's NOTE_ADMIN_FRAME): the back link, the caption, the one heading. */
 function adminFrameOf(html: string): { back: { text: string; href: string } | undefined; caption: string | undefined; h1: string | undefined; sectionList: boolean } {
@@ -78,6 +74,7 @@ const CASE_ROWS = (): NonNullable<AdminConduitOptions["cases"]> => [
 ];
 
 interface World {
+  options: Partial<AdminConduitOptions>;
   app: Express;
   conduit: AdminConduit;
   cookie: string;
@@ -106,7 +103,7 @@ async function world(rights: string[] = [MANAGE_PEOPLE, "administer_system"], op
   const cookie = cookieFrom(await request(app).get("/session/sign-in"));
   const home = await request(app).get("/").set("Cookie", cookie);
   conduit.calls.splice(0);
-  return { app, conduit, cookie, csrf: csrfFromPage(home.text) };
+  return { options, app, conduit, cookie, csrf: csrfFromPage(home.text) };
 }
 
 const getAs = (w: { app: Express; cookie: string }, path: string) => request(w.app).get(path).set("Cookie", w.cookie);
@@ -276,7 +273,7 @@ describe("Admin › Cases (R90)", () => {
     const w = await world();
     const done = await postTo(w, CASES, { action: "author", case: "c-oc", account: "p-alex" });
     expect([done.status, done.headers["location"]]).toEqual([303, CASES]);
-    expect(writes(w.conduit)).toEqual(["PUT /v1/admin/cases/c-oc/authors/p-alex"]);
+    expect(writes(w.conduit)).toEqual(["PUT /v1/investigations/c-oc/author/p-alex?as=administrator"]);
     const after = await getAs(w, CASES);
     expect(said(after.text)).toContain(CW.changed("Alex Morgan", "Old contraband review"));
     // The name a person signs in with is no account id: refused (M1); another unit's case is not there (M3).
@@ -299,7 +296,8 @@ describe("Admin › Cases (R90)", () => {
     const w = await world([MANAGE_PEOPLE]);
     const res = await getAs(w, CASES);
     expect(res.status).toBe(403);
-    expect(said(res.text)).toContain("Administer system");
+    // S1 (0.7.7): the route refuses in the part it asks, manage_cases, and the page names it.
+    expect(said(res.text)).toContain("Manage cases");
     expect(said(res.text)).not.toContain("Fenwick");
     const posted = await postTo(w, CASES, { action: "author", case: "c-oc", account: "p-alex" });
     expect(posted.status).not.toBe(303);
@@ -335,7 +333,7 @@ describe("Admin › Cases: removing a case and restoring it (ADR-052 Amendment 1
     const w = await world(UNIT_ADMIN, {}, NORTH, ["osprey-admin"]);
     const done = await postTo(w, CASES, { action: "remove", case: "c-fm", confirm: "yes" });
     expect([done.status, done.headers["location"]]).toEqual([303, CASES]);
-    expect(writes(w.conduit)).toEqual(["DELETE /v1/admin/cases/c-fm"]);
+    expect(writes(w.conduit)).toEqual(["DELETE /v1/investigations/c-fm"]);
     const after = await getAs(w, CASES);
     expect(said(after.text)).toContain(CW.removed("Fenwick Moor throw-overs"));
     expect(tableRows(after.text).some((r) => r.startsWith("Fenwick Moor"))).toBe(false);
@@ -441,186 +439,13 @@ describe("Admin › a person (R89, R90)", () => {
   });
 });
 
-describe("Admin › Dashboards: the cases each dashboard pulls (ADR-052 Amendment 14)", () => {
-  async function dashWorld(): Promise<{ app: Express; conduit: DashboardsConduit; cookie: string; csrf: string }> {
-    const token = bearer();
-    const conduit = await dashboardsConduit({
-      readers: [{ token, rights: [MANAGE_DASHBOARDS], clearance: "SECRET" }],
-      dashboards: [{ client_id: "osprey-dashboard-orders", account_id: "svc-1", name: "orders", clearance: "OFFICIAL", org_unit: NORTH, chosen: ["c-fm"] }],
-      cases: [{ id: "c-fm", name: "Fenwick Moor throw-overs" }, { id: "c-wf", name: "Wing F phones" }],
-    });
-    stops.push(conduit);
-    const app = createApp({
-      store: new MemorySessionStore({ clock: testClock() }),
-      identityProvider: providerFor(token),
-      sessionSecret: generateSecret(48),
-      pages: PAGES,
-      tree: "govuk",
-      forward: { conduitUrl: conduit.url, bodyMaxBytes: 4096, uploadMaxBytes: 1024, upstreamTimeoutSeconds: 2 },
-    });
-    const cookie = cookieFrom(await request(app).get("/session/sign-in"));
-    const home = await request(app).get("/").set("Cookie", cookie);
-    conduit.calls.splice(0);
-    return { app, conduit, cookie, csrf: csrfFromPage(home.text) };
-  }
-
-  it("DC1: a dashboard's page ticks the cases it pulls; Save is one PUT of exactly the ticked ids, a 303 and a banner; a refused choice is said", async () => {
-    const w = await dashWorld();
-    const list = await getAs(w, DASHBOARDS);
-    expect(mainOf(list.text)).toContain('href="/admin?section=dashboards&amp;cases=osprey-dashboard-orders"');
-    const page = await getAs(w, `${DASHBOARDS}&cases=osprey-dashboard-orders`);
-    expect(page.status).toBe(200);
-    expect(choicesOf(page.text, "case_ids").map((c) => [c.label, c.checked])).toEqual([["Fenwick Moor throw-overs", true], ["Wing F phones", false]]);
-    w.conduit.calls.splice(0);
-    const done = await postTo(w, DASHBOARDS, { action: "cases", client: "osprey-dashboard-orders", case_ids: ["c-fm", "c-wf"] });
-    expect([done.status, done.headers["location"]]).toEqual([303, `${DASHBOARDS}&cases=osprey-dashboard-orders`]);
-    expect(writes(w.conduit)).toEqual(['PUT /v1/admin/dashboards/osprey-dashboard-orders/cases {"case_ids":["c-fm","c-wf"]}']);
-    const after = await getAs(w, `${DASHBOARDS}&cases=osprey-dashboard-orders`);
-    expect(said(after.text)).toContain(DW.casesSaved("osprey-dashboard-orders"));
-    expect(choicesOf(after.text, "case_ids").filter((c) => c.checked).length).toBe(2);
-    const none = await postTo(w, DASHBOARDS, { action: "cases", client: "osprey-dashboard-orders" });
-    expect(none.status).toBe(303);
-    expect(writes(w.conduit).at(-1)).toBe('PUT /v1/admin/dashboards/osprey-dashboard-orders/cases {"case_ids":[]}');
-    const refused = await postTo(w, DASHBOARDS, { action: "cases", client: "osprey-dashboard-orders", case_ids: ["c-elsewhere"] });
-    expect(refused.status).toBe(422);
-    expect(said(refused.text)).toContain(DW.caseRefused);
-    const unknown = await getAs(w, `${DASHBOARDS}&cases=osprey-dashboard-gone`);
-    expect(unknown.status).toBe(404);
-  });
-
-  async function twoUnits(): Promise<{ app: Express; conduit: DashboardsConduit; cookie: string; csrf: string }> {
-    const token = bearer();
-    const conduit = await dashboardsConduit({
-      readers: [{ token, rights: [MANAGE_DASHBOARDS], clearance: "SECRET", unit: NORTH }],
-      dashboards: [
-        { client_id: "osprey-dashboard-orders", account_id: "svc-1", name: "orders", clearance: "OFFICIAL", org_unit: NORTH, chosen: ["c-fm", "c-wf"] },
-        { client_id: "osprey-dashboard-south", account_id: "svc-2", name: "south", clearance: "OFFICIAL", org_unit: SOUTH, chosen: ["c-fm"] },
-      ],
-      cases: [{ id: "c-fm", name: "Fenwick Moor throw-overs" }, { id: "c-wf", name: "Wing F phones" }],
-    });
-    stops.push(conduit);
-    const app = createApp({
-      store: new MemorySessionStore({ clock: testClock() }),
-      identityProvider: providerFor(token),
-      sessionSecret: generateSecret(48),
-      pages: PAGES,
-      tree: "govuk",
-      forward: { conduitUrl: conduit.url, bodyMaxBytes: 4096, uploadMaxBytes: 1024, upstreamTimeoutSeconds: 2 },
-    });
-    const cookie = cookieFrom(await request(app).get("/session/sign-in"));
-    const home = await request(app).get("/").set("Cookie", cookie);
-    return { app, conduit, cookie, csrf: csrfFromPage(home.text) };
-  }
-
-  it("DC5: a reader of two units has each unit's dashboards as their own, and a third unit's as another's (the fake's unit_among)", async () => {
-    const EAST = "Intelligence unit, East";
-    const token = bearer();
-    const conduit = await dashboardsConduit({
-      readers: [{ token, rights: [MANAGE_DASHBOARDS], clearance: "SECRET", units: [NORTH, EAST] }],
-      dashboards: [
-        { client_id: "osprey-dashboard-orders", account_id: "svc-1", name: "orders", clearance: "OFFICIAL", org_unit: NORTH, chosen: ["c-fm"] },
-        { client_id: "osprey-dashboard-east", account_id: "svc-2", name: "east", clearance: "OFFICIAL", org_unit: EAST, chosen: [] },
-        { client_id: "osprey-dashboard-south", account_id: "svc-3", name: "south", clearance: "OFFICIAL", org_unit: SOUTH, chosen: ["c-fm"] },
-      ],
-      cases: [{ id: "c-fm", name: "Fenwick Moor throw-overs" }],
-    });
-    stops.push(conduit);
-    const app = createApp({
-      store: new MemorySessionStore({ clock: testClock() }),
-      identityProvider: providerFor(token),
-      sessionSecret: generateSecret(48),
-      pages: PAGES,
-      tree: "govuk",
-      forward: { conduitUrl: conduit.url, bodyMaxBytes: 4096, uploadMaxBytes: 1024, upstreamTimeoutSeconds: 2 },
-    });
-    const cookie = cookieFrom(await request(app).get("/session/sign-in"));
-    const w = { app, conduit, cookie, csrf: "" };
-    const list = mainOf((await getAs(w, DASHBOARDS)).text);
-    expect(list).toContain("cases=osprey-dashboard-orders");
-    expect(list).toContain("cases=osprey-dashboard-east");
-    expect(list).not.toContain("cases=osprey-dashboard-south");
-    expect((await getAs(w, `${DASHBOARDS}&cases=osprey-dashboard-east`)).status).toBe(200);
-    expect((await getAs(w, `${DASHBOARDS}&cases=osprey-dashboard-south`)).status).toBe(404);
-  });
-
-  it("DC4: another unit's dashboard is offered no action the Conduit refuses; Figures follows the chosen cases; the last column is Actions (the conductor's FE10 review)", async () => {
-    const w = await twoUnits();
-    const list = mainOf((await getAs(w, DASHBOARDS)).text);
-    const heads = [...list.matchAll(/<th\b[^>]*scope="col"[^>]*>([\s\S]*?)<\/th>/g)].map((h) => textOf(h[1] ?? "").trim());
-    expect(heads.at(-1)).toBe("Actions");
-    expect(list).not.toContain("cases=osprey-dashboard-south");
-    expect(list).not.toContain("remove=osprey-dashboard-south");
-    expect(list).toContain("cases=osprey-dashboard-orders");
-    const rows = [...(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(list)?.[1] ?? "").matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((r) => r[1] ?? "");
-    expect(rows[0]).toContain("Never pulled yet");
-    expect(rows[0]).not.toContain("no case is chosen");
-    // The page asked for another unit's dashboard's removal draws the not-found page, and nothing is removed.
-    expect((await getAs(w, `${DASHBOARDS}&remove=osprey-dashboard-south`)).status).toBe(404);
-    expect(w.conduit.dashboards.map((d) => d.client_id)).toEqual(["osprey-dashboard-orders", "osprey-dashboard-south"]);
-  });
-
-  it("DC3: the list says the cases each of the reader's unit's dashboards reads and nothing of another unit's; a dashboard's page says its unit and clearance; Register is the green button (FE10 gaps)", async () => {
-    const token = bearer();
-    const conduit = await dashboardsConduit({
-      readers: [{ token, rights: [MANAGE_DASHBOARDS], clearance: "SECRET", unit: NORTH }],
-      dashboards: [
-        { client_id: "osprey-dashboard-orders", account_id: "svc-1", name: "orders", clearance: "OFFICIAL", org_unit: NORTH, chosen: ["c-fm", "c-wf"] },
-        { client_id: "osprey-dashboard-south", account_id: "svc-2", name: "south", clearance: "OFFICIAL", org_unit: SOUTH, chosen: ["c-fm"] },
-      ],
-      cases: [{ id: "c-fm", name: "Fenwick Moor throw-overs" }, { id: "c-wf", name: "Wing F phones" }],
-    });
-    stops.push(conduit);
-    const app = createApp({
-      store: new MemorySessionStore({ clock: testClock() }),
-      identityProvider: providerFor(token),
-      sessionSecret: generateSecret(48),
-      pages: PAGES,
-      tree: "govuk",
-      forward: { conduitUrl: conduit.url, bodyMaxBytes: 4096, uploadMaxBytes: 1024, upstreamTimeoutSeconds: 2 },
-    });
-    const cookie = cookieFrom(await request(app).get("/session/sign-in"));
-    const w = { app, conduit, cookie, csrf: "" };
-    const list = (await getAs(w, DASHBOARDS)).text;
-    const rows = [...(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(mainOf(list))?.[1] ?? "").matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((r) => r[1] ?? "");
-    expect(mainOf(list)).toMatch(/<th\b[^>]*>\s*Cases it reads\s*<\/th>/);
-    expect(rows[0]).toMatch(/Fenwick Moor throw-overs<br>Wing F phones/);
-    expect(rows[1]).toContain("Another unit&#39;s");
-    expect(rows[1]).not.toMatch(/Fenwick Moor|Wing F/);
-    expect(mainOf(list)).toMatch(/<a href="\/admin\?section=dashboards&amp;new=1"[^>]*class="govuk-button"[^>]*>\s*Register a dashboard\s*<\/a>/);
-    const page = await getAs(w, `${DASHBOARDS}&cases=osprey-dashboard-orders`);
-    expect(said(page.text)).toContain(`Cases of ${NORTH}. It reads their figures at OFFICIAL or below. Each change is audited.`);
-    expect(conduit.calls.map((c) => `${c.method} ${c.url}`)).toContain("GET /v1/admin/dashboards/osprey-dashboard-orders");
-    // Another unit's dashboard is the routes' 404: not there, and nothing of it is said.
-    expect((await getAs(w, `${DASHBOARDS}&cases=osprey-dashboard-south`)).status).toBe(404);
-  });
-
-  it("OF1: FE10's and C3's pages are the Admin frame: ‹ Admin, the group's caption and the heading; one level down ‹ the parent and the parent as the caption (the 6 December prototype)", async () => {
-    const d = await dashWorld();
-    expect(adminFrameOf((await getAs(d, DASHBOARDS)).text)).toEqual({ back: { text: "Admin", href: "/admin" }, caption: "What people see", h1: "Dashboards", sectionList: false });
-    expect(adminFrameOf((await getAs(d, `${DASHBOARDS}&cases=osprey-dashboard-orders`)).text)).toEqual({
-      back: { text: "Dashboards", href: DASHBOARDS }, caption: "Dashboards", h1: "Which cases does osprey-dashboard-orders read?", sectionList: false,
-    });
+describe("the access pages in the Admin frame", () => {
+  it("OF1: C3's pages are the Admin frame: ‹ Admin, the group's caption and the heading; one level down ‹ the parent and the parent as the caption (the 6 December prototype)", async () => {
     const u = await world([MANAGE_PEOPLE, "administer_system", MANAGE_ORGANISATION]);
     expect(adminFrameOf((await getAs(u, UNITS)).text)).toEqual({ back: { text: "Admin", href: "/admin" }, caption: "People and access", h1: "Organisation and units", sectionList: false });
     expect(adminFrameOf((await getAs(u, `${UNITS}&unit=${encodeURIComponent(NORTH)}`)).text)).toEqual({
       back: { text: "Organisation and units", href: UNITS }, caption: "Units", h1: NORTH, sectionList: false,
     });
-  });
-
-  it("DC2: the list and a dashboard's page say what the prototype says, and nothing of the case Author's grant C4 removed (FE10)", async () => {
-    const w = await dashWorld();
-    const listPage = (await getAs(w, DASHBOARDS)).text;
-    const list = mainOf(listPage);
-    expect(said(listPage)).toContain(
-      "A dashboard shows a unit's figures to people who don't open cases. You choose which cases each dashboard reads; nobody gives it access one case at a time. It never reads above the clearance you give it.",
-    );
-    expect(list).not.toMatch(/Author/);
-    expect(list).toContain(">Account<");
-    const page = (await getAs(w, `${DASHBOARDS}&cases=osprey-dashboard-orders`)).text;
-    expect(textOf(/<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(page)?.[1] ?? "").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim()).toBe("Which cases does osprey-dashboard-orders read?");
-    expect(mainOf(page)).toMatch(/<button[^>]*>\s*Save\s*<\/button>/);
-    await postTo(w, DASHBOARDS, { action: "cases", client: "osprey-dashboard-orders", case_ids: ["c-fm"] });
-    expect(said((await getAs(w, `${DASHBOARDS}&cases=osprey-dashboard-orders`)).text)).toContain("The cases osprey-dashboard-orders reads are saved.");
   });
 });
 
@@ -631,6 +456,178 @@ describe("the access pages with scripts off", () => {
       const res = await getAs(w, path);
       expect(res.status, path).toBe(200);
       expect(scriptsOff(res.text), path).toEqual([]);
+    }
+  });
+});
+
+const PRIVATE = "/admin?section=cases&private-rules=1";
+const SECRET_NAME = "Quiet structuring watch (secret)";
+const SECRET_SENTENCE = "payments over 9137 three times in seven days (secret)";
+const RULES = (): NonNullable<AdminConduitOptions["private_rules"]> => [
+  { rule_id: "r-priya", investigation_id: "c-fm", case_name: "Fenwick Moor throw-overs", owner_id: "p-priya", status: "active", paused_at: null, unit: NORTH, name: SECRET_NAME, sentence: SECRET_SENTENCE },
+  { rule_id: "r-alex", investigation_id: "c-fm", case_name: "Fenwick Moor throw-overs", owner_id: "p-alex", status: "paused", paused_at: "2026-12-21T09:00:00Z", unit: NORTH, name: SECRET_NAME, sentence: SECRET_SENTENCE },
+  { rule_id: "r-south", investigation_id: "c-south", case_name: "East's own case", owner_id: "p-sam", status: "active", paused_at: null, unit: "Intelligence unit, East", name: SECRET_NAME, sentence: SECRET_SENTENCE },
+];
+
+describe("Admin › Cases › Private rules (0.7.7 W11; ADR-146 Amendment 10)", () => {
+  it("PV1: a grey button on Cases, then the owner, the case and the state of each rule of the unit; the rule's name and sentence never reach the page", async () => {
+    const w = await world(undefined, { private_rules: RULES() });
+    const cases = await getAs(w, CASES);
+    expect(mainOf(cases.text)).toMatch(/<a\b(?=[^>]*govuk-button--secondary)[^>]*href="\/admin\?section=cases&amp;private-rules=1"[^>]*>\s*Private rules: see or pause\s*<\/a>/);
+    w.conduit.calls.splice(0);
+    const res = await getAs(w, PRIVATE);
+    expect(res.status).toBe(200);
+    expect(tableRows(res.text)).toEqual([
+      "p-priya | Fenwick Moor throw-overs | Running | Pause p-priya's rule in Fenwick Moor throw-overs",
+      "p-alex | Fenwick Moor throw-overs | Paused Paused on 21 December 2026 | Resume p-alex's rule in Fenwick Moor throw-overs",
+    ]);
+    expect(said(res.text)).toContain(PRW.lede);
+    expect(res.text).not.toContain(SECRET_NAME);
+    expect(res.text).not.toContain(SECRET_SENTENCE);
+    expect(res.text).not.toContain("East's own case");
+    expect(scriptsOff(res.text)).toEqual([]);
+    expect(writes(w.conduit)).toEqual([]);
+  });
+
+  it("PV11: the owner's name is drawn in place of the id, and a paused rule says on what date and by whom; a null name draws the id, a null pauser draws nothing", async () => {
+    const rules = RULES();
+    (rules[0] as { owner_name?: string }).owner_name = "Priya Shah";
+    (rules[1] as { owner_name?: string; paused_by_name?: string }).owner_name = "Alex Morgan";
+    (rules[1] as { paused_by_name?: string }).paused_by_name = "Demo Administrator";
+    const w = await world(undefined, { private_rules: rules });
+    const res = await getAs(w, PRIVATE);
+    expect(tableRows(res.text)).toEqual([
+      "Priya Shah | Fenwick Moor throw-overs | Running | Pause Priya Shah's rule in Fenwick Moor throw-overs",
+      "Alex Morgan | Fenwick Moor throw-overs | Paused Paused on 21 December 2026 by Demo Administrator | Resume Alex Morgan's rule in Fenwick Moor throw-overs",
+    ]);
+    expect(res.text).not.toContain("p-priya");
+    expect(writes(w.conduit)).toEqual([]);
+    const noPauser = RULES();
+    (noPauser[1] as { owner_name?: string }).owner_name = "Alex Morgan";
+    const n = await world(undefined, { private_rules: noPauser });
+    expect(tableRows((await getAs(n, PRIVATE)).text)[1]).toBe("Alex Morgan | Fenwick Moor throw-overs | Paused Paused on 21 December 2026 | Resume Alex Morgan's rule in Fenwick Moor throw-overs");
+    expect(said((await getAs(n, PRIVATE)).text)).not.toContain(" by ");
+  });
+
+  it("PV2 (the page, whatever the answer's body holds): an answer that carried a rule's name and sentence would still reach no page; the real route's body is tested in test_private_rule_pause.py", async () => {
+    const w = await world(undefined, { private_rules: RULES(), private_rules_leak: true });
+    for (const url of [PRIVATE, `${PRIVATE}&rule=r-priya&action=pause`]) {
+      const res = await getAs(w, url);
+      expect(res.status).toBe(200);
+      expect(res.text).not.toContain(SECRET_NAME);
+      expect(res.text).not.toContain(SECRET_SENTENCE);
+    }
+    // The test cannot pass by testing nothing: the secret really was in an answer the Conduit sent.
+    expect((w.conduit.privateSent).some((b) => b.includes(SECRET_NAME) && b.includes(SECRET_SENTENCE))).toBe(true);
+    const done = await postTo(w, CASES, { action: "pause-rule", rule: "r-priya" });
+    expect(done.text).not.toContain(SECRET_NAME);
+    expect(said((await getAs(w, PRIVATE)).text)).not.toContain("secret");
+  });
+
+  it("PV3: Pause asks first, on its own page, and sends nothing; the question's button is one POST, a 303 and a banner said once", async () => {
+    const w = await world(undefined, { private_rules: RULES() });
+    const ask = await getAs(w, `${PRIVATE}&rule=r-priya&action=pause`);
+    expect(ask.status).toBe(200);
+    expect(said(ask.text)).toContain(PRW.askTitle("p-priya", "Fenwick Moor throw-overs"));
+    expect(said(ask.text)).toContain(PRW.askSaid("p-priya"));
+    expect(mainOf(ask.text)).toContain(`<a href="${PRIVATE.replace("&", "&amp;")}">${PRW.cancel}</a>`);
+    expect(writes(w.conduit)).toEqual([]);
+    const done = await postTo(w, CASES, { action: "pause-rule", rule: "r-priya" });
+    expect([done.status, done.headers["location"]]).toEqual([303, PRIVATE]);
+    expect(writes(w.conduit)).toEqual(["POST /v1/admin/private-rules/r-priya/pause"]);
+    const after = await getAs(w, PRIVATE);
+    expect(said(after.text)).toContain(PRW.didPause("p-priya", "Fenwick Moor throw-overs"));
+    expect(tableRows(after.text)[0]).toContain("Paused");
+    expect(said((await getAs(w, PRIVATE)).text)).not.toContain(PRW.didPause("p-priya", "Fenwick Moor throw-overs"));
+  });
+
+  it("PV4: Resume is one POST and a banner; a rule already as asked, another unit's, or a missing one is the page that is not there, nothing sent", async () => {
+    const w = await world(undefined, { private_rules: RULES() });
+    const done = await postTo(w, CASES, { action: "resume-rule", rule: "r-alex" });
+    expect([done.status, done.headers["location"]]).toEqual([303, PRIVATE]);
+    expect(writes(w.conduit)).toEqual(["POST /v1/admin/private-rules/r-alex/resume"]);
+    expect(said((await getAs(w, PRIVATE)).text)).toContain(PRW.didResume("p-alex", "Fenwick Moor throw-overs"));
+    w.conduit.calls.splice(0);
+    expect(await isNotFound(w, await postTo(w, CASES, { action: "resume-rule", rule: "r-priya" }))).toBe(true);
+    expect(await isNotFound(w, await postTo(w, CASES, { action: "pause-rule", rule: "r-south" }))).toBe(true);
+    expect(await isNotFound(w, await postTo(w, CASES, { action: "pause-rule", rule: "r-none" }))).toBe(true);
+    expect(await isNotFound(w, await getAs(w, `${PRIVATE}&rule=r-south&action=pause`))).toBe(true);
+    expect(await isNotFound(w, await getAs(w, `${PRIVATE}&rule=r-priya&action=erase`))).toBe(true);
+    expect(await isNotFound(w, await getAs(w, `${PRIVATE}&rule=r-priya`))).toBe(true);
+    expect(writes(w.conduit)).toEqual([]);
+  });
+
+  it("PV6 (S1, 0.7.7): the way to the private rules is drawn only to a holder of their part, manage_private_rules; Cases' part alone opens Cases without it", async () => {
+    const button = /href="\/admin\?section=cases&amp;private-rules=1"/;
+    const casesOnly = await world([MANAGE_PEOPLE, "manage_cases"], { private_rules: RULES() });
+    const without = await getAs(casesOnly, CASES);
+    expect(without.status).toBe(200);
+    expect(mainOf(without.text)).not.toMatch(button);
+    // The route refuses such a reader in its own right (the fake as the real `_as_part` asks it).
+    expect((await getAs(casesOnly, PRIVATE)).status).not.toBe(200);
+    const both = await world([MANAGE_PEOPLE, "manage_cases", "manage_private_rules"], { private_rules: RULES() });
+    expect(mainOf((await getAs(both, CASES)).text)).toMatch(button);
+    expect((await getAs(both, PRIVATE)).status).toBe(200);
+  });
+
+  it("PV5: without Administer the system the list and the writes are what Cases says to anyone without it (nobody gains a right)", async () => {
+    const w = await world([MANAGE_PEOPLE], { private_rules: RULES() });
+    const res = await getAs(w, PRIVATE);
+    expect(res.status).toBe(403);
+    // S1 (0.7.7): the private rules' routes refuse in their part, manage_private_rules, and the page names it.
+    expect(said(res.text)).toContain("Manage private rules");
+    expect(said(res.text)).not.toContain("Fenwick");
+    const posted = await postTo(w, CASES, { action: "pause-rule", rule: "r-priya" });
+    expect(posted.status).toBe(403);
+    expect(said(posted.text)).toContain("Manage private rules"); // S1: the pause's route asks the same part
+    expect(writes(w.conduit)).toEqual([]);
+  });
+
+  it("PV6: a list the page cannot read is said, never shown as none", async () => {
+    const odd = RULES();
+    (odd[0] as { status: string }).status = "retired";
+    const w = await world(undefined, { private_rules: odd });
+    const res = await getAs(w, PRIVATE);
+    expect(res.status).toBe(502);
+    expect(said(res.text)).toContain(PRW.unreadable);
+  });
+});
+
+describe("Admin › Cases › Private rules: INT's follow-ups (0.7.7 W11)", () => {
+  it("PV7: an error body of the pause or resume (409, 404) carrying the rule's name is never drawn, and the page says nothing was changed", async () => {
+    for (const race of ["409", "404"] as const) {
+      const w = await world(undefined, { private_rules: RULES(), private_rules_race: race });
+      const done = await postTo(w, CASES, { action: "pause-rule", rule: "r-priya" });
+      expect(done.text).not.toContain(SECRET_NAME);
+      expect(done.status).not.toBe(303);
+      expect((w.conduit.privateSent).some((b) => b.includes(SECRET_NAME))).toBe(true);
+      expect(said((await getAs(w, PRIVATE)).text)).not.toContain(SECRET_NAME);
+    }
+  });
+
+  it("PV8: a paused rule whose pause time the route does not give is drawn Paused, without a date, and the list is still read", async () => {
+    const rules = RULES();
+    (rules[1] as { paused_at: string | null }).paused_at = null;
+    const w = await world(undefined, { private_rules: rules });
+    const res = await getAs(w, PRIVATE);
+    expect(res.status).toBe(200);
+    expect(tableRows(res.text)[1]).toBe("p-alex | Fenwick Moor throw-overs | Paused | Resume p-alex's rule in Fenwick Moor throw-overs");
+  });
+
+  it("PV9: the owner's name, where the route sends one, is drawn in place of the account's id; where it sends none, the id stays", async () => {
+    const rules = RULES();
+    (rules[0] as { owner_name?: string }).owner_name = "Priya Shah";
+    const w = await world(undefined, { private_rules: rules });
+    const rows = tableRows((await getAs(w, PRIVATE)).text);
+    expect(rows[0]).toBe("Priya Shah | Fenwick Moor throw-overs | Running | Pause Priya Shah's rule in Fenwick Moor throw-overs");
+    expect(rows[1]?.startsWith("p-alex |")).toBe(true);
+    expect(said((await getAs(w, `${PRIVATE}&rule=r-priya&action=pause`)).text)).toContain(PRW.askTitle("Priya Shah", "Fenwick Moor throw-overs"));
+  });
+
+  it("PV10: a rule query that is no rule id is the page that is not there before the list is read", async () => {
+    const w = await world(undefined, { private_rules: RULES() });
+    for (const q of ["&rule=a%2Fb&action=pause", "&rule=&action=pause", "&rule=r-priya&action=resume"]) {
+      expect(await isNotFound(w, await getAs(w, PRIVATE + q))).toBe(true);
     }
   });
 });

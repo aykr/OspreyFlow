@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol
 
 import asyncpg
@@ -96,6 +96,56 @@ class BoardItemStore(Protocol):
     async def mark_promoted(
         self, case_id: str, item_ids: Sequence[str], at: datetime | None
     ) -> None: ...
+    #: Hand-off 024 point 1: *Bring into this case* once per record and case. A claim, taken before
+    #: anything is written, by one request alone (one statement), **with the ids its copy will
+    #: have** (INT's B2, 046: the node's and the registry item's, made by the route before it
+    #: claims), so a claim never waits to be filled: true for the first, and again only once the
+    #: copy it names is withdrawn or turned down. A claim whose copy has no registry item is not
+    #: taken here, however old: `stale_brought` says so, and the route looks for its copy first.
+    #: The record's id is kept here alone: no route returns these rows, and the copy carries
+    #: nothing of it.
+    async def claim_brought(
+        self, case_id: str, source_node_id: str, at: datetime, *, element_id: str, item_id: str
+    ) -> bool: ...
+    #: INT's B2: a claim another holds whose copy has no registry item (its request died, or is
+    #: still drawing) and that is older than `BROUGHT_CLAIM_STALE`: the ids it names, `(element_id,
+    #: item_id)`, either `None` for a claim an earlier build left unfilled; else `None`.
+    async def stale_brought(
+        self, case_id: str, source_node_id: str, at: datetime
+    ) -> tuple[str | None, str | None] | None: ...
+    #: INT's B2: a stale claim taken over, compare-and-swap on the item it named (`old_item_id`),
+    #: only while it is still stale and still has no registry item: of two at once, one wins.
+    async def retake_brought(
+        self,
+        case_id: str,
+        source_node_id: str,
+        at: datetime,
+        *,
+        old_item_id: str | None,
+        element_id: str,
+        item_id: str,
+    ) -> bool: ...
+    #: INT's B2: whether the claim on the record is still the one naming `item_id` (a slow request
+    #: asks, just before it writes its copy, that nobody took its claim over).
+    async def holds_brought(self, case_id: str, source_node_id: str, item_id: str) -> bool: ...
+    #: A claim given back by its own request when nothing was drawn under it: only the claim
+    #: naming `item_id`, and only while that item has no registry row.
+    async def release_brought(self, case_id: str, source_node_id: str, item_id: str) -> None: ...
+    #: Of `source_node_ids`, those with a live copy in the case: filled, its item not withdrawn,
+    #: and its submission not turned down (026: a rejected copy frees the record).
+    async def brought_from(self, case_id: str, source_node_ids: Sequence[str]) -> set[str]: ...
+
+
+#: A claim whose copy has no registry item after this long is taken to be a dead request's, and its
+#: copy is looked for before it is taken over (`stale_brought`, `retake_brought`).
+BROUGHT_CLAIM_STALE = timedelta(minutes=10)
+
+
+@dataclass
+class _Brought:
+    claimed_at: datetime
+    element_id: str | None = None
+    item_id: str | None = None
 
 
 def new_item(
@@ -142,11 +192,16 @@ class InMemoryBoardItemStore:
         self.items: dict[str, BoardItem] = {}
         self.watches: dict[str, DrawnWatch] = {}
         self.matches: dict[tuple[str, str, str], datetime] = {}
+        #: 024: each record brought into each case, by (case, record).
+        self.brought: dict[tuple[str, str], _Brought] = {}
         #: The submission rows' handlings by item id, as `InMemorySubmissionStore.handlings_of`
         #: answers them (`BoardService` links the two). Unlinked, the `*_for` reads filter nothing:
         #: a stand-in for tests of other things; the Postgres store's own access test is the
         #: store's (`test_board_reads_take_the_reader.py`).
         self.handlings_of: Callable[[str], list[Handling] | None] | None = None
+        #: 026: whether an item's submission is turned down (rejected, *Added* again), as
+        #: `InMemorySubmissionStore` holds it (`BoardService` links the two, as `handlings_of`).
+        self.turned_down: Callable[[str], bool] | None = None
 
     def _visible(self, item: BoardItem, reader: Principal, scheme: HandlingScheme) -> bool:
         if self.handlings_of is None:
@@ -267,6 +322,71 @@ class InMemoryBoardItemStore:
     async def release_match(self, watch: DrawnWatch, loaded_id: str) -> None:
         self.matches.pop((watch.case_id, watch.element_id, loaded_id), None)
 
+    def _live(self, held: _Brought) -> bool:
+        """A copy is live while its item is not withdrawn and its submission not turned down."""
+        item = self.items.get(held.item_id) if held.item_id is not None else None
+        if item is None or item.withdrawn_at is not None:
+            return False
+        return not (self.turned_down is not None and self.turned_down(item.item_id))
+
+    def _drawn(self, held: _Brought) -> bool:
+        """Whether the claim's copy has its registry item (live or not)."""
+        return held.item_id is not None and held.item_id in self.items
+
+    async def claim_brought(
+        self, case_id: str, source_node_id: str, at: datetime, *, element_id: str, item_id: str
+    ) -> bool:
+        # No await between the look and the write: one claim at a time on the event loop. As
+        # Postgres: a held claim is taken again only where its copy's item exists and is not live;
+        # one whose item is missing is in flight, or stale (`stale_brought`), never taken here.
+        held = self.brought.get((case_id, source_node_id))
+        if held is not None and not (self._drawn(held) and not self._live(held)):
+            return False
+        self.brought[(case_id, source_node_id)] = _Brought(at, element_id, item_id)
+        return True
+
+    async def stale_brought(
+        self, case_id: str, source_node_id: str, at: datetime
+    ) -> tuple[str | None, str | None] | None:
+        held = self.brought.get((case_id, source_node_id))
+        if held is None or self._drawn(held) or held.claimed_at >= at - BROUGHT_CLAIM_STALE:
+            return None
+        return held.element_id, held.item_id
+
+    async def retake_brought(
+        self,
+        case_id: str,
+        source_node_id: str,
+        at: datetime,
+        *,
+        old_item_id: str | None,
+        element_id: str,
+        item_id: str,
+    ) -> bool:
+        held = self.brought.get((case_id, source_node_id))
+        if held is None or held.item_id != old_item_id or self._drawn(held):
+            return False
+        if held.claimed_at >= at - BROUGHT_CLAIM_STALE:
+            return False
+        self.brought[(case_id, source_node_id)] = _Brought(at, element_id, item_id)
+        return True
+
+    async def holds_brought(self, case_id: str, source_node_id: str, item_id: str) -> bool:
+        held = self.brought.get((case_id, source_node_id))
+        return held is not None and held.item_id == item_id
+
+    async def release_brought(self, case_id: str, source_node_id: str, item_id: str) -> None:
+        held = self.brought.get((case_id, source_node_id))
+        if held is not None and held.item_id == item_id and not self._drawn(held):
+            del self.brought[(case_id, source_node_id)]
+
+    async def brought_from(self, case_id: str, source_node_ids: Sequence[str]) -> set[str]:
+        return {
+            s
+            for s in source_node_ids
+            if (held := self.brought.get((case_id, s))) is not None and self._live(held)
+        }
+
     async def mark_promoted(
         self, case_id: str, item_ids: Sequence[str], at: datetime | None
     ) -> None:
@@ -316,7 +436,96 @@ CREATE TABLE IF NOT EXISTS drawn_watch_matches (
     matched_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (case_id, element_id, loaded_id)
 );
+-- Hand-off 024 point 1: each record brought into each case, once (`bring_into_case`). The
+-- record's id is kept here alone, for the claim and the person read's `brought_here`; no route
+-- returns it.
+CREATE TABLE IF NOT EXISTS brought_records (
+    case_id TEXT NOT NULL,
+    source_node_id TEXT NOT NULL,
+    element_id TEXT,
+    item_id TEXT,
+    claimed_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (case_id, source_node_id)
+);
+-- INT's B1 (046): whether the claims were backfilled from the audit (`_backfill_brought`), once.
+CREATE TABLE IF NOT EXISTS brought_records_backfill (
+    done_at TIMESTAMPTZ NOT NULL
+);
 """
+
+#: INT's B1 (046 to seat 1): a copy made before the claims existed (0.7.6, or an earlier W2 build)
+#: has no claim, so the page would offer *Bring* again and the route allow it. Every such copy has
+#: its `bring_into_case` audit row (the case, the record's `node_id`, the copy's `element_id` and
+#: `item_id`): each record is claimed, filled, from it. Where an old build brought one record twice,
+#: the claim names a live copy first (its item there, not withdrawn and not turned down, as
+#: `_copy_gone` reads it: INT 058), else the latest. A claim already held is never rewritten, but
+#: one an earlier W2 build left with no ids is filled (INT 058), so a later Bring finds its copy. A
+#: case purged before the upgrade gets no claim (its claims went with it: `case_purge.py`; INT 058).
+_BROUGHT_BACKFILL_SQL = """
+INSERT INTO brought_records (case_id, source_node_id, element_id, item_id, claimed_at)
+SELECT DISTINCT ON (a.investigation_id, a.resolved_query->>'node_id')
+       a.investigation_id, a.resolved_query->>'node_id', a.resolved_query->>'element_id',
+       a.resolved_query->>'item_id', a.recorded_at
+FROM audit_log a
+LEFT JOIN board_items b ON b.item_id = a.resolved_query->>'item_id'
+WHERE a.action = 'bring_into_case' AND a.investigation_id IS NOT NULL
+  AND a.resolved_query->>'node_id' IS NOT NULL AND a.resolved_query->>'item_id' IS NOT NULL
+  AND {open_case}
+ORDER BY a.investigation_id, a.resolved_query->>'node_id',
+         (b.item_id IS NOT NULL AND b.withdrawn_at IS NULL AND NOT {turned_down}) DESC,
+         a.recorded_at DESC
+ON CONFLICT (case_id, source_node_id) DO UPDATE
+   SET element_id = EXCLUDED.element_id, item_id = EXCLUDED.item_id
+   WHERE brought_records.item_id IS NULL
+"""
+#: The backfill reads the whole audit once, at the store's start (INT 058): bounded, so a very
+#: large audit cannot hold the start. Over the bound nothing is written or marked, and the next
+#: start tries again (the upgrade note says the backfill needs a full stop of every 0.7.6 Conduit).
+BROUGHT_BACKFILL_TIMEOUT = "120s"
+
+
+#: SQL true when the copy a claim `a` names has its registry item (live or not): the claim's
+#: request drew it whole. A claim without one is in flight, or its request died (INT's B2).
+_DRAWN_SQL = (
+    "EXISTS (SELECT 1 FROM board_items b WHERE b.case_id = {a}.case_id AND b.item_id = {a}.item_id)"
+)
+
+
+async def _backfill_brought(conn: asyncpg.Connection) -> int:
+    """INT's B1: the claims for the copies the audit names, once (`brought_records_backfill` marks
+    it done); run at the store's start. Not done, and not marked, where the deployment has no audit
+    table yet, or where the read passes `BROUGHT_BACKFILL_TIMEOUT`: the next start looks again.
+    Returns the claims made or filled."""
+    if await conn.fetchval("SELECT 1 FROM brought_records_backfill LIMIT 1") is not None:
+        return 0
+    if await conn.fetchval("SELECT to_regclass('audit_log')") is None:
+        return 0
+    turned_down = (
+        "EXISTS (SELECT 1 FROM submission_states s WHERE s.item_id = b.item_id "
+        "AND s.state = 'added' AND s.rejected_at IS NOT NULL)"
+        if await conn.fetchval("SELECT to_regclass('submission_states')") is not None
+        else "FALSE"
+    )
+    open_case = (
+        "EXISTS (SELECT 1 FROM investigations i WHERE i.id = a.investigation_id "
+        "AND i.purged_at IS NULL)"
+        if await conn.fetchval(
+            "SELECT 1 FROM information_schema.columns WHERE table_name = 'investigations' "
+            "AND column_name = 'purged_at' AND table_schema = current_schema()"
+        )
+        is not None
+        else "TRUE"
+    )
+    sql = _BROUGHT_BACKFILL_SQL.format(turned_down=turned_down, open_case=open_case)
+    try:
+        async with conn.transaction():
+            await conn.execute(f"SET LOCAL statement_timeout = '{BROUGHT_BACKFILL_TIMEOUT}'")
+            made = await conn.execute(sql)
+            await conn.execute("INSERT INTO brought_records_backfill (done_at) VALUES (now())")
+    except asyncpg.exceptions.QueryCanceledError:
+        return 0
+    return int(made.split()[-1])
+
 
 #: The registry's columns, in `BoardItem`'s order, and its row reader: exported for a reader of
 #: the registry outside this store (the grading change, `scripts.grading_change`; CARRIES, L3.6).
@@ -365,6 +574,7 @@ class PostgresBoardItemStore:
         pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=4)
         async with pool.acquire() as conn:
             await conn.execute(_BOOTSTRAP_SQL)
+            await _backfill_brought(conn)
         return cls(pool)
 
     async def close(self) -> None:
@@ -542,6 +752,117 @@ class PostgresBoardItemStore:
                 "AND loaded_id = $3 AND watch_id = $4",
                 watch.case_id, watch.element_id, loaded_id, watch.id,
             )  # fmt: skip
+
+    async def claim_brought(
+        self, case_id: str, source_node_id: str, at: datetime, *, element_id: str, item_id: str
+    ) -> bool:
+        """One statement: a new claim with its copy's ids, or a held one taken again only where
+        its copy's item exists and is no longer live (withdrawn, or turned down). A held claim
+        whose item is missing is never taken here (`stale_brought`, `retake_brought`). Two at
+        once: the row's lock lets one win."""
+        async with self._pool.acquire() as conn:
+            gone = await self._copy_gone(conn, "r")
+            won = await conn.fetchval(
+                "INSERT INTO brought_records AS r "
+                "(case_id, source_node_id, element_id, item_id, claimed_at) "
+                "VALUES ($1, $2, $3, $4, $5) ON CONFLICT (case_id, source_node_id) DO UPDATE "
+                "SET element_id = EXCLUDED.element_id, item_id = EXCLUDED.item_id, "
+                "claimed_at = EXCLUDED.claimed_at "
+                f"WHERE r.item_id IS NOT NULL AND {_DRAWN_SQL.format(a='r')} AND {gone} "
+                "RETURNING true",
+                case_id, source_node_id, element_id, item_id, at,
+            )  # fmt: skip
+        return bool(won)
+
+    async def stale_brought(
+        self, case_id: str, source_node_id: str, at: datetime
+    ) -> tuple[str | None, str | None] | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT r.element_id, r.item_id FROM brought_records r "
+                "WHERE r.case_id = $1 AND r.source_node_id = $2 AND r.claimed_at < $3 "
+                f"AND NOT (r.item_id IS NOT NULL AND {_DRAWN_SQL.format(a='r')})",
+                case_id, source_node_id, at - BROUGHT_CLAIM_STALE,
+            )  # fmt: skip
+        return None if row is None else (row["element_id"], row["item_id"])
+
+    async def retake_brought(
+        self,
+        case_id: str,
+        source_node_id: str,
+        at: datetime,
+        *,
+        old_item_id: str | None,
+        element_id: str,
+        item_id: str,
+    ) -> bool:
+        """Compare-and-swap on the claim's old item: one statement, so of two retakers the row's
+        lock lets one win, and the second finds the item changed."""
+        async with self._pool.acquire() as conn:
+            won = await conn.fetchval(
+                "UPDATE brought_records r SET element_id = $3, item_id = $4, claimed_at = $5 "
+                "WHERE r.case_id = $1 AND r.source_node_id = $2 "
+                "AND r.item_id IS NOT DISTINCT FROM $6 AND r.claimed_at < $7 "
+                f"AND NOT (r.item_id IS NOT NULL AND {_DRAWN_SQL.format(a='r')}) RETURNING true",
+                case_id, source_node_id, element_id, item_id, at, old_item_id,
+                at - BROUGHT_CLAIM_STALE,
+            )  # fmt: skip
+        return bool(won)
+
+    async def holds_brought(self, case_id: str, source_node_id: str, item_id: str) -> bool:
+        async with self._pool.acquire() as conn:
+            held = await conn.fetchval(
+                "SELECT true FROM brought_records "
+                "WHERE case_id = $1 AND source_node_id = $2 AND item_id = $3",
+                case_id, source_node_id, item_id,
+            )  # fmt: skip
+        return bool(held)
+
+    async def _copy_gone(self, conn: asyncpg.Connection, alias: str) -> str:
+        """SQL true when the copy a claim `alias` holds is no longer live: its board item
+        withdrawn, or (where submission rows are kept) its submission turned down, a rejection
+        that left it *Added* (026).
+
+        A turned-down copy frees the record (the owner, 028 and 029), but stays on its sketch as
+        *Added*, its rejection kept. Once a second copy is brought, the claim names the second
+        alone, and nothing here holds the first: it is held only as any item turned down is, by
+        the two-person rule (R94; `submissions._check_verify`): its author cannot send it on, and
+        a second person may verify it again only by deciding to, beside the newer copy, both
+        linked *Same as* the anchor. Should both then be live, the case holds two copies by two
+        people's choice, never by a Bring; the person page's `brought_here` follows the claim's."""
+        withdrawn = (
+            f"EXISTS (SELECT 1 FROM board_items b WHERE b.case_id = {alias}.case_id "
+            f"AND b.item_id = {alias}.item_id AND b.withdrawn_at IS NOT NULL)"
+        )
+        if not await self._kept(conn):
+            return f"({withdrawn})"
+        rejected = (
+            f"EXISTS (SELECT 1 FROM submission_states s WHERE s.item_id = {alias}.item_id "
+            "AND s.state = 'added' AND s.rejected_at IS NOT NULL)"
+        )
+        return f"({withdrawn} OR {rejected})"
+
+    async def release_brought(self, case_id: str, source_node_id: str, item_id: str) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "DELETE FROM brought_records r WHERE r.case_id = $1 AND r.source_node_id = $2 "
+                f"AND r.item_id = $3 AND NOT {_DRAWN_SQL.format(a='r')}",
+                case_id, source_node_id, item_id,
+            )  # fmt: skip
+
+    async def brought_from(self, case_id: str, source_node_ids: Sequence[str]) -> set[str]:
+        if not source_node_ids:
+            return set()
+        async with self._pool.acquire() as conn:
+            gone = await self._copy_gone(conn, "r")
+            rows = await conn.fetch(
+                "SELECT r.source_node_id FROM brought_records r "
+                "WHERE r.case_id = $1 AND r.source_node_id = ANY($2::text[]) "
+                "AND r.item_id IS NOT NULL AND EXISTS (SELECT 1 FROM board_items b "
+                f"WHERE b.case_id = r.case_id AND b.item_id = r.item_id) AND NOT {gone}",
+                case_id, list(source_node_ids),
+            )  # fmt: skip
+        return {r["source_node_id"] for r in rows}
 
     async def mark_promoted(
         self, case_id: str, item_ids: Sequence[str], at: datetime | None

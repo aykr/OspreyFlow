@@ -8,7 +8,9 @@
  * **It reads strictly**: a saved trend lacking a field the generated `TrendDefinition` marks required, or figures lacking one of
  * `TrendFigures`', is "could not be read" (rule 2), never a guess.
  */
-import { isFigures, isList, isObject, isText, trendView } from "./packTrendsWords.js";
+import { formatDay } from "@ospreyflow/glass-shared";
+
+import { isDay, isFigures, isList, isObject, isText, trendView } from "./packTrendsWords.js";
 import type { Fields, TrendView } from "./packTrendsWords.js";
 
 export const TRENDS_WORDS = {
@@ -42,6 +44,13 @@ export const TRENDS_WORDS = {
   levelDelete: "Only an editor of this case can delete a trend.",
   levelAdd: "Only an editor of this case can cite a trend in a dossier.",
   toList: "All saved trends",
+  // 0.7.7 p43 (D-323; the owner's approval of 23 December 2026): the list draws a card for each of the first eight saved trends.
+  savedOn: (day: string): string => "Saved on " + day,
+  asTable: "The figures as a table",
+  notDrawnLabel: "Not drawn:",
+  notDrawn: "Its figures are not drawn here. Open the trend to see them, or why not.",
+  rest: (charts: number, others: number): string =>
+    "Charts are drawn for the first " + String(charts) + " saved trends. The other " + String(others) + (others === 1 ? " is" : " are") + " listed by name.",
   errorTitle: "There is a problem",
   unreadable: "The trends could not be read just now. Nothing is shown. Try again in a few minutes.",
   back: "Back to Home",
@@ -51,6 +60,8 @@ export interface SavedTrend {
   id: string;
   title: string;
   outside: boolean;
+  /** "Saved on 1 November 2026": the day it was saved, as a day (0.7.7 p43); who saved it is an account id, never drawn. */
+  savedOn: string;
 }
 
 const TREND_FIELDS = ["id", "investigation_id", "created_by", "created_at", "updated_at", "title"] as const;
@@ -61,8 +72,9 @@ export function readSaved(body: unknown): SavedTrend[] | undefined {
   const out: SavedTrend[] = [];
   for (const t of body) {
     if (!isObject(t) || TREND_FIELDS.some((f) => !isText(t[f]))) return undefined;
+    if (!isDay(t["created_at"])) return undefined;
     if (t["outside_case_domains"] !== undefined && typeof t["outside_case_domains"] !== "boolean") return undefined;
-    out.push({ id: t["id"] as string, title: t["title"] as string, outside: t["outside_case_domains"] === true });
+    out.push({ id: t["id"] as string, title: t["title"] as string, outside: t["outside_case_domains"] === true, savedOn: TRENDS_WORDS.savedOn(formatDay(t["created_at"] as string)) });
   }
   return out;
 }

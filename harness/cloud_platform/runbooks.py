@@ -27,11 +27,8 @@ from harness.cloud_platform.connections import (  # noqa: F401 - the figures, re
     GATEWAY_POOL_MAX,
     OPERATOR_RESERVE,
     POSTGRES_MAX_CONNECTIONS,
-    REPORT_SYNC_POOL,
     RUNNING_LOADS_ALLOWED,
-    UPGRADE_OVERLAP,
     least_connections,
-    least_for,
 )
 from harness.cloud_platform.decommission_check import DISK_NAMESPACE_TAG, KINDS
 from harness.cloud_platform.settings import PlatformSettings
@@ -53,30 +50,21 @@ _COUNT = {2: "two", 3: "three", 4: "four"}
 
 def entra_registrations(config: OspreyConfig) -> int:
     """The app registrations the client's Entra administrator makes for this deployment (the poc
-    manifest's `entra` list): the Glass and the API always, and the report sync's where reporting
-    renders it (ADR-148 Amendments 8 and 10). Superset's own (Amendment 9) left with Superset in
-    0.7.6 (ADR-156)."""
-    return 2 + int(config.reporting.sync)
+    manifest's `entra` list): the Glass and the API (ADR-148 Amendment 8). Superset's own
+    (Amendment 9) left with Superset in 0.7.6 (ADR-156), and the report sync's (Amendment 10) with
+    the sync in 0.7.7 (item 8.3; D-372, D-380)."""
+    return 2
 
 
-def _reporting_registrations(config: OspreyConfig, values: dict[str, Any]) -> str:
-    """ADR-148 Amendment 10: what the client's Entra administrator registers for the report sync,
-    before step 2 (whose Terraform asks for their secrets); and Amendment 20's app
-    role for an orchestrator's own registration."""
+def _orchestrator_registration(config: OspreyConfig) -> str:
+    """ADR-148 Amendment 20's app role for an orchestrator's own registration."""
     cp = config.cloud_platform
     assert cp is not None and cp.claims is not None
-    claims, parts = cp.claims, []
-    if config.reporting.sync:
-        parts.append(
-            "**For the report sync, before step 2** (ADR-148 Amendment 10): on this API's registration, an app role\n"
-            "`Dashboard.Read` (allowed member types: Applications). Each dashboard identity is an app\n"
-            "registration of its own with a client secret, granted `Dashboard.Read` with admin consent;\n"
-            "step 6a registers it here. Until there is one, step 2's `report_sync_dashboards` is `[]`."
-        )
+    claims = cp.claims
     # ADR-148 Amendment 20: the orchestrator's registration is the client's own, not one of the
-    # deployment's (entra_registrations does not count it), so it is said whatever reporting renders.
-    parts.append(
-        "**For an orchestrator that runs pipelines** (ADR-141 decision 10, ADR-148 Amendment 20): on this API's\n"
+    # deployment's (entra_registrations does not count it).
+    return (
+        "\n**For an orchestrator that runs pipelines** (ADR-141 decision 10, ADR-148 Amendment 20): on this API's\n"
         "registration, an app role `OspreyFlow.Run` (allowed member types: Applications). The orchestrator's\n"
         "own app registration, the client's and not one of this deployment's counted registrations, signs in\n"
         "with the client-credentials grant and is granted `OspreyFlow.Run` as an application permission with\n"
@@ -85,40 +73,8 @@ def _reporting_registrations(config: OspreyConfig, values: dict[str, Any]) -> st
         f"`OSPREY_CLIENT_SECRET`), `OSPREY_TOKEN_URL` set to\n"
         f"`https://login.microsoftonline.com/{claims.tenant_id}/oauth2/v2.0/token` and `OSPREY_TOKEN_SCOPE` to\n"
         f"`{claims.id_uri}/.default`, the API's application ID URI and `/.default`, without which Entra ID issues\n"
-        "no token."
+        "no token.\n"
     )
-    return ("\n" + "\n\n".join(parts) + "\n") if parts else ""
-
-
-def _reporting_section(config: OspreyConfig, values: dict[str, Any]) -> str:
-    """ADR-148 Amendment 11: reports on this profile, after sign-in."""
-    if not config.reporting.sync:
-        return ""
-    lines = ["## 6a. Reports\n"]
-    if config.reporting.sync:
-        # fmt: off
-        lines.append(
-            "**A dashboard identity**, for each dashboard the report sync fills: once its app registration\n"
-            "exists and holds `Dashboard.Read` (*What it needs*), an administrator registers it in\n"
-            "Admin › Dashboards by its application id, with a name (the dashboard's, lower case letters,\n"
-            "digits and hyphens), its clearance, unit and handling codes: it reads no more than those allow.\n"
-            "Then add it to the Terraform's `report_sync_dashboards`, a JSON list, as\n"
-            "`{\"client_id\": \"<its application id>\", \"secret\": \"<its client secret>\"}`, apply, and restart\n"
-            "the report sync:\n\n"
-            "```bash later\n"
-            'kubectl -n "$NS" rollout restart deploy/report-sync\n'
-            'kubectl -n "$NS" rollout status deploy/report-sync --timeout 10m\n'
-            "```\n"
-        )
-        # fmt: on
-    lines.append(
-        "**Power BI, if the client uses it** (an option, not a step): Power BI reads the schema\n"
-        "`osprey_reports` in `ospreyflow` through a read-only login of its own, made on the managed\n"
-        "PostgreSQL by the platform's team (`GRANT USAGE ON SCHEMA osprey_reports` and `SELECT ON ALL\n"
-        "TABLES IN SCHEMA osprey_reports`, nothing else), reached from wherever Power BI's gateway runs.\n"
-        "It reads every row of the mart: who may hold that login is the client's decision.\n"
-    )
-    return "\n".join(lines) + "\n"
 
 
 def _opensearch_needs(config: OspreyConfig, platform: PlatformSettings) -> str:
@@ -239,7 +195,7 @@ def render_install(config: OspreyConfig, platform: PlatformSettings, values: dic
     theirs = " ".join(s.name for s in (secrets.postgres, secrets.redis, secrets.s3))
     if cp.tls_secret:  # the certificate the platform's team makes for the deployment's name (R1)
         theirs += f" {cp.tls_secret}"
-    least = least_for(cp.environment == "production")
+    least = least_connections()
     rollouts = "\n".join(
         f'kubectl -n "$NS" rollout status {w["kind"].lower()}/{w["name"]} --timeout=900s'
         for w in values["workloads"]
@@ -277,13 +233,12 @@ one registration of type Web whose redirect URI is `https://<the deployment's na
 with a client secret, which the page service sends from the server: step 2's `osprey_pages_client_secret`,
 at least 32 characters (ADR-148 Amendment 25),
 and this API (`{claims.api_client_id}`, exposing the scope `{claims.scope}`, which the Glass is
-granted), with the claims `cloud_platform.claims` names{"; and, for reports, those below" if entra_registrations(config) > 2 else ""}.
-{_reporting_registrations(config, values)}
+granted), with the claims `cloud_platform.claims` names.
+{_orchestrator_registration(config)}
 **The managed PostgreSQL** allows a `max_connections` of {POSTGRES_MAX_CONNECTIONS}. The least it must allow in this
 shape is {least}: two Conduits side by side during an update, the worker, the gateway and a reserve (ADR-114
-Amendment 43's figures), with the report sync (as many copies as this shape renders) doubled by an
-upgrade in progress. {POSTGRES_MAX_CONNECTIONS} is set for every shape, the production shape's least
-({least_for(True)}) among them, so this shape has more room: {POSTGRES_MAX_CONNECTIONS - least} to spare. The Terraform
+Amendment 43's figures), the same in every shape. {POSTGRES_MAX_CONNECTIONS} is set for every shape, so there are
+{POSTGRES_MAX_CONNECTIONS - least} to spare. The Terraform
 renders it as a {RDS_INSTANCE_CLASS} (8 GiB) with a parameter group setting it. In the environments repository,
 with `cloud-platform-terraform-rds-instance`, set it on the module:
 `db_parameter = [{{ name = "max_connections", value = "{POSTGRES_MAX_CONNECTIONS}", apply_method = "pending-reboot" }}]`.
@@ -394,7 +349,7 @@ helm upgrade --install "$RELEASE" "$CHART" -n "$NS" -f "$FOLDER/values.yaml" --t
 kubectl -n "$NS" rollout status deploy/api --timeout 10m
 ```
 
-{_reporting_section(config, values)}## 7. Check
+## 7. Check
 
 The doors answer through the platform's ingress ({", ".join(hosts)}): `/healthz` is the Conduit's,
 answered through the Glass. `OSPREY_CURL_OPTS` is curl's options for that door, if it needs any:

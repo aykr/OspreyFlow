@@ -1,7 +1,7 @@
 /**
  * The fake Conduit's answer to the screening lists (slice IS5c1; scenario SL), as `services/api/app.py` answers them:
  *
- *   GET    /v1/studio/screening-lists                                  `list_deployment_lists`
+ *   GET    /v1/screening-lists                                         `list_screening_lists` (D1's kept read: its `load_data_lists`)
  *   GET    /v1/datasets/{d}/screening-subscriptions                    `dataset_list_subscriptions`
  *   PUT    /v1/datasets/{d}/screening-subscriptions/{list_id}          `subscribe_dataset_to_list`
  *   DELETE /v1/datasets/{d}/screening-subscriptions/{list_id}          `unsubscribe_dataset_from_list`
@@ -9,7 +9,9 @@
  * It refuses as the real routes do, in their order (rule 15), which FastAPI fixes: the route's own `dependencies` first, in the order
  * listed, then the handler's dependency parameters in the order they are declared, then the handler:
  *
- *  1. the right: `load_screening_lists` for the deployment read, `add_ingest_files` for the rest: 403
+ *  1. the kept read (D-371, D1) declares no right: it answers a holder of `load_screening_lists` with `load_data_lists`, a reader
+ *     of the alert queue with `load_data_lists: null` (the Rules place's own refusal, 403 `place_required`, reads the same to
+ *     these pages), and refuses anyone holding neither: 403 naming `read_alert_queue`. The rest ask `add_ingest_files`: 403
  *     `{"detail": {"error": "right_required", "right": …}}`, as `require_right` words it;
  *  2. for the two writes, `NoLoadingAComposite`: the dataset's gate (404 `not_found`, alike for a dataset not theirs and one that does
  *     not exist), then a composite (409 `composite_read_only`) or a drawn dataset (409 `drawn_not_loaded`), with their words;
@@ -26,6 +28,8 @@ import type { Person } from "../support/fakeConduit.js";
 export const ROLE_WORDS =
   "You may not edit pipelines here. It is held by the Data Engineer role, or by a custom role an administrator gives it to; ask an administrator in Admin › Roles.";
 export const NO_SUCH_LIST = "There is no deployment-wide list of that id.";
+/** `rules_place.refusal()`, the Rules place's 403 body. */
+export const PLACE_REQUIRED = { error: "place_required", place: "rules", rights: ["author_rules", "triage_alerts"], needs: ["read_alert_queue"] };
 
 /** A deployment-wide list as `DeploymentList` serialises it. */
 export function deploymentList(over: Record<string, unknown> = {}): Record<string, unknown> {
@@ -120,6 +124,7 @@ export interface ListsAsked {
   path: string;
   person: Person;
   has: (...rights: string[]) => boolean;
+  query?: URLSearchParams;
   visibleDataset: (id: string) => boolean;
   compositeWords: string;
   drawnWords: string;
@@ -129,9 +134,19 @@ export interface ListsAsked {
 export function answerLists(res: ServerResponse, asked: ListsAsked): boolean {
   const { method, path, person } = asked;
   const world = listsWorldOf(person);
-  if (path === "/v1/studio/screening-lists" && method === "GET") {
-    if (!asked.has("load_screening_lists")) return json(res, 403, rightRequired("load_screening_lists"));
-    return json(res, 200, world.lists);
+  if (path === "/v1/screening-lists" && method === "GET") {
+    // As `list_screening_lists` answers each kind, in its order. `named_by_rules` (these pages'): `load_screening_lists`, no
+    // place, the Load data lists read as OFFICIAL, P (a person cleared only to PUBLIC is given none). The default, the Rules
+    // lists (rules.ts's): `read_alert_queue` or a loader in the place, then the place; these pages never ask it.
+    if (asked.query?.get("kind") === "named_by_rules") {
+      if (!asked.has("load_screening_lists")) return json(res, 403, rightRequired("load_screening_lists"));
+      const loadData = (person.clearance ?? "OFFICIAL") === "PUBLIC" ? [] : world.lists;
+      return json(res, 200, { lists: [], can_manage: false, load_data_lists: loadData });
+    }
+    const inPlace = asked.has("read_alert_queue") && (asked.has("triage_alerts") || asked.has("author_rules"));
+    if (!asked.has("read_alert_queue") && !(asked.has("load_screening_lists") && inPlace)) return json(res, 403, rightRequired("read_alert_queue"));
+    if (!inPlace) return json(res, 403, { detail: PLACE_REQUIRED });
+    return json(res, 200, { lists: [], can_manage: false, load_data_lists: null });
   }
   const found = /^\/v1\/datasets\/([^/]+)\/screening-subscriptions(?:\/([^/]+))?$/.exec(path);
   if (!found) return false;

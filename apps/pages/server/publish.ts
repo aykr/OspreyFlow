@@ -373,6 +373,10 @@ function refusedWrite(reply: Reply | undefined, what: string, failed: string, is
  * page's are one call): the draft read as the person for the schedule it carries, `POST …/publish`, then, for Deploy and run now
  * only once the deploy is answered, `POST …/run`. A run is never sent after a refused deploy.
  */
+/** 016 (0.7.7; ADR-145 Amendment 30 point 4): the pipeline's own schedule and run routes, asked as the Studio. A Data
+ * engineer holds the operator's right too, so a run or a schedule's act that names no way is refused (422 `via_required`). */
+export const STUDIO = { via: "studio" } as const;
+
 export type Deployed =
   | { kind: "done"; lines: string[] }
   | { kind: "gate"; words: string; status: number }
@@ -392,7 +396,7 @@ export async function deployPipeline(conduit: Conduit, datasetId: string, pipeli
   const version = readDraft(deployed.json)?.version ?? d.version;
   if (!andRun) return { kind: "done", lines: [DEPLOY_WORDS.deployed(version)] };
   // Deploy and run now: the run, only now that the deploy is answered.
-  const ran = await ask(conduit, { method: "POST", path: `${base}/run`, json: { source_location: null } });
+  const ran = await ask(conduit, { method: "POST", path: `${base}/run`, json: { source_location: null }, query: STUDIO });
   if (ran?.status === 200) return { kind: "done", lines: [DEPLOY_WORDS.deployedThenRun(version), ...(outcomeOf(ran.json) ?? [DEPLOY_WORDS.unreadableReport])] };
   const said = refusedWrite(ran, DEPLOY_WORDS.runWhat, DEPLOY_WORDS.runFailed, true);
   // The deploy stands: its banner says so, and the run's refusal (or that it could not be confirmed) is the problem beside it.
@@ -419,7 +423,7 @@ async function deployPost(req: Request, res: Response): Promise<void> {
     req.session.deploySaid = { datasetId, pipeline, lines };
     res.redirect(303, pipelineHref(datasetId, pipeline));
   };
-  const run = (): Promise<Reply | undefined> => ask(frame.conduit as Conduit, { method: "POST", path: `${base}/run`, json: { source_location: null } });
+  const run = (): Promise<Reply | undefined> => ask(frame.conduit as Conduit, { method: "POST", path: `${base}/run`, json: { source_location: null }, query: STUDIO });
 
   if (isScheduleAction(action)) {
     await schedulePost(req, res, frame, frame.conduit, base, pipeline, action, fields, done);
@@ -543,7 +547,7 @@ async function schedulePost(
 
   if (action === "pause" || action === "resume") {
     // No body: the routes take none.
-    const reply = await ask(conduit, { method: "POST", path: `${base}/schedule/${action}` });
+    const reply = await ask(conduit, { method: "POST", path: `${base}/schedule/${action}`, query: STUDIO });
     if (reply?.status === 200) {
       done([action === "pause" ? SCHEDULE_WORDS.pausedSaid : SCHEDULE_WORDS.resumedSaid]);
       return;
@@ -588,7 +592,7 @@ async function schedulePost(
   }
 
   const body = scheduleBody(form);
-  const saved = await ask(conduit, { method: "PATCH", path: `${base}/schedule`, json: body });
+  const saved = await ask(conduit, { method: "PATCH", path: `${base}/schedule`, json: body, query: STUDIO });
   if (saved?.status !== 200) {
     await refuse(saved, SCHEDULE_WORDS.scheduleFailed, form);
     return;

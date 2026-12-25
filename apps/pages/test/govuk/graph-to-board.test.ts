@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { closeAll, openPage, recording } from "../kit/page.js";
 import type { Recording } from "../kit/page.js";
 import { checkPage } from "../kit/pageRules.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(async () => {
   await closeAll();
@@ -25,7 +26,7 @@ const withRights = (rights: string[]): Recording => ({
 });
 const linksOf = (html: string): [string, string | null][] =>
   Array.from(new JSDOM(html).window.document.querySelectorAll("a")).map((a) => [(a.textContent ?? "").replace(/\s+/g, " ").trim(), a.getAttribute("href")]);
-const SUBMITS = ["investigate", "edit_graph", "trace_ownership", "submit_data"];
+const SUBMITS = [...INVESTIGATE_PARTS, "edit_graph", "trace_ownership", "submit_data"];
 
 describe("from the graph's inspector to a board (R94 (2); FC9)", () => {
   it("GB1: an item's card offers Add to a board and Attach evidence…, each to FC9's chooser for that item", async () => {

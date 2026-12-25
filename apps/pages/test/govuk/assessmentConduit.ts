@@ -56,6 +56,9 @@ import { createServer } from "node:http";
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { withParts } from "@ospreyflow/glass-shared";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
+
 import { MARKINGS, edgeOf, nodeOf } from "./boardsConduit.js";
 import type { Item, Link, Marking } from "./boardsConduit.js";
 
@@ -147,12 +150,12 @@ export function assessmentWorld(): World {
     case_id: "c-supply",
     unit: "unit-supply",
     readers: {
-      senior: { id: "acct-senior", unit: "unit-supply", clearance: "SECRET", rights: ["investigate", "record_assessment", "export", "export_override"], level: "editor", name: "Sam Carter" },
-      junior: { id: "acct-junior", unit: "unit-supply", clearance: "OFFICIAL", rights: ["investigate", "record_assessment", "export"], level: "editor", name: "Jo Patel" },
-      viewer: { id: "acct-viewer", unit: "unit-supply", clearance: "SECRET", rights: ["investigate", "record_assessment", "export"], level: "viewer", name: "Vic Ahmed" },
-      reader: { id: "acct-reader", unit: "unit-supply", clearance: "SECRET", rights: ["investigate"], level: "editor", name: "Ray Lowe" },
-      outsider: { id: "acct-outsider", unit: "unit-supply", clearance: "SECRET", rights: ["investigate", "record_assessment"], level: null, name: "Olu Grant" },
-      elsewhere: { id: "acct-elsewhere", unit: "unit-other", clearance: "SECRET", rights: ["investigate", "record_assessment"], level: "editor", name: "Eli Stone" },
+      senior: { id: "acct-senior", unit: "unit-supply", clearance: "SECRET", rights: [...INVESTIGATE_PARTS, "record_assessment", "export", "export_override"], level: "editor", name: "Sam Carter" },
+      junior: { id: "acct-junior", unit: "unit-supply", clearance: "OFFICIAL", rights: [...INVESTIGATE_PARTS, "record_assessment", "export"], level: "editor", name: "Jo Patel" },
+      viewer: { id: "acct-viewer", unit: "unit-supply", clearance: "SECRET", rights: [...INVESTIGATE_PARTS, "record_assessment", "export"], level: "viewer", name: "Vic Ahmed" },
+      reader: { id: "acct-reader", unit: "unit-supply", clearance: "SECRET", rights: [...INVESTIGATE_PARTS], level: "editor", name: "Ray Lowe" },
+      outsider: { id: "acct-outsider", unit: "unit-supply", clearance: "SECRET", rights: [...INVESTIGATE_PARTS, "record_assessment"], level: null, name: "Olu Grant" },
+      elsewhere: { id: "acct-elsewhere", unit: "unit-other", clearance: "SECRET", rights: [...INVESTIGATE_PARTS, "record_assessment"], level: "editor", name: "Eli Stone" },
       noright: { id: "acct-noright", unit: "unit-supply", clearance: "SECRET", rights: [], level: "editor", name: "Nat Reid" },
     },
     nodes: [
@@ -416,23 +419,31 @@ export async function assessmentConduit(options: AssessmentConduitOptions): Prom
     if (failure === "no-answer") return void req.socket.destroy();
     if (failure !== undefined) return send(failure.status, failure.body);
 
-    if (route === "rights") return send(200, { rights: reader.rights });
+    if (route === "rights") return send(200, { rights: withParts(reader.rights) });
     if (route === "yardstick") return send(200, world.yardstick);
     if (route === "cases") {
       const listed = reader.unit === world.unit && reader.level !== null;
       return send(200, listed ? [{ id: world.case_id, name: "Northgate supply", level: reader.level, created_at: AT, created_by: "acct-senior", created_by_name: null, domains: [], tab_hidden: false, datasets: [], dataset_ids: [] }] : []);
     }
 
-    // The route's right, before the case's gate.
-    const needs =
-      route === "judgements" || route === "gaps" || route === "assumptions" || route === "threshold" || route === "members"
-        ? "investigate"
-        : route.startsWith("save")
-          ? "record_assessment"
-          : route === "export"
-            ? "export"
-            : undefined;
-    if (needs !== undefined && !reader.rights.includes(needs)) return send(403, { detail: { error: "right_required", right: needs } });
+    // The route's rights, in the route's order, before the case's gate. S1 (0.7.7): each asks its part of `investigate` (the lists and
+    // their saves the brief's, the threshold the matches', the members the graph's, the export the case reports'), and a holder of the
+    // whole holds every part, as the Conduit reads it (`withParts`); the refusal names the first right not held (rule 15).
+    const needs: readonly string[] =
+      route === "judgements" || route === "gaps" || route === "assumptions"
+        ? ["work_brief"]
+        : route === "threshold"
+          ? ["work_matches"]
+          : route === "members"
+            ? ["work_graph"]
+            : route.startsWith("save")
+              ? ["record_assessment", "work_brief"]
+              : route === "export"
+                ? ["export", "write_case_reports"]
+                : [];
+    const held = withParts(reader.rights);
+    const lacking = needs.find((right) => !held.includes(right));
+    if (lacking !== undefined) return send(403, { detail: { error: "right_required", right: lacking } });
     // The case's gate: no such case, another unit and no level are one 404.
     if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return send(404, { error: "investigation_not_found" });
     if ((route.startsWith("save") || route === "export") && reader.level !== "editor") return send(403, { detail: EDITOR_NEEDED });

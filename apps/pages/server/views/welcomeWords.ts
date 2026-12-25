@@ -70,17 +70,18 @@ export const WELCOME_ORDER: readonly StartId[] = ["cases", "data", "reports", "a
 
 /**
  * RR1-F4 (the owner's D-228: "The Welcome page picks its steps by role id: pick them by rights instead"): the sets a person's rights open,
- * in order. Each is opened by the rights its steps' pages ask, never by a role: working cases by `investigate` and `record_assessment`
+ * in order. Each is opened by the rights its steps' pages ask, never by a role: working cases by the graph's part (`work_graph`, the graph
+ * the steps describe; S1-P, seat 1's 027 choice 8: every step links to the case list, so no route decides it) and `record_assessment`
  * (testing a hypothesis is a dossier's write); loading data by Load data's place; reading reports by `read_reports` for a reader who does
- * not investigate (the published reports are then where they start); administering by `manage_people` (its steps invite people and
+ * not work a case's graph (the published reports are then where they start); administering by `manage_people` (its steps invite people and
  * make roles; Admin's place alone, which `operate_schedules` also opens, is not enough). Rights unread open none.
  */
 export function startsFor(rights: Held | undefined): StartId[] {
   const places = rights ? placesFor(rights) : [];
   const opens: Record<StartId, boolean> = {
-    cases: mayDo(rights, "investigate", "record_assessment"),
+    cases: mayDo(rights, "work_graph", "record_assessment"),
     data: places.includes("ingest"),
-    reports: mayDo(rights, "read_reports") && !mayDo(rights, "investigate"),
+    reports: mayDo(rights, "read_reports") && !mayDo(rights, "work_graph"),
     admin: mayDo(rights, "manage_people"),
   };
   return WELCOME_ORDER.filter((id) => opens[id]);

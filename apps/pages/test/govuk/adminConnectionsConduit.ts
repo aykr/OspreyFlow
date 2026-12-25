@@ -10,6 +10,8 @@
  *    403 `{"detail": {"error": "right_required", "right": "administer_system"}}`;
  *  - `GET /v1/admin/connections` (`list_admin_connections`): every connection, in the store's order, each `Connection` with its
  *    `created_by` (sent, as the real one sends it, and never to be drawn);
+ *  - `GET /v1/ingest/connections` (`list_ingest_connections`, P3 of 0.7.7): the one connections read the page now asks, with
+ *    `view=administer` (the same answer, behind the same right); its `register` view refused and answered as the real route does;
  *  - `GET /v1/admin/datasets`: every dataset, as `AdminDataset` (for the connections' datasets by name);
  *  - `POST /v1/admin/connections/{id}/test` (`test_admin_connection`): a connection it does not hold 404
  *    `{"detail": {"error": "not_found", "detail": "There is no such connection."}}`; then `ConnectionTest` (`ok`, `words`). A check that
@@ -26,6 +28,7 @@
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { withParts } from "@ospreyflow/glass-shared";
 
 import type { Call } from "./adminPeopleConduit.js";
 import { adminDataset } from "./adminDatasetsConduit.js";
@@ -33,6 +36,9 @@ import type { DatasetWorld } from "./adminDatasetsConduit.js";
 
 export const ADMINISTER_SYSTEM = "administer_system";
 export const REFUSAL = { detail: { error: "right_required", right: ADMINISTER_SYSTEM } };
+/** `studio_refusal(Right.EDIT_PIPELINES)`'s words, as the Conduit says them. */
+export const STUDIO_EDIT_REFUSAL =
+  "You may not edit pipelines here. It is held by the Data Engineer or Super user role, or by a custom role an administrator gives it to; ask an administrator in Admin › Roles.";
 /** Who the fixture says named a connection: sent, as the real route sends it, and never to be drawn (the drafts' convention 3). */
 export const NAMED_BY = "namer-0000-synthetic";
 
@@ -66,6 +72,8 @@ export interface ConnectionsConduitOptions {
   inside_hosts?: string[];
   /** A Conduit whose validator quotes a refused value and answers it back unredacted: NOT the real route, for the page's own guard only. */
   unredacted?: boolean;
+  /** The datasets of the reader's unit, for `GET /v1/ingest/connections`'s register view (`unit_datasets`); none if not given. */
+  unit_datasets?: string[];
 }
 
 export interface ConnectionsConduit {
@@ -194,7 +202,8 @@ export async function connectionsConduit(options: ConnectionsConduitOptions): Pr
     };
     const path = url.split("?")[0] ?? url;
     const test = /^\/v1\/admin\/connections\/([^/]+)\/test$/.exec(path);
-    const served = path === "/v1/me/rights" || path === "/v1/admin/datasets" ? ["GET"] : path === "/v1/admin/connections" ? ["GET", "POST"] : test ? ["POST"] : undefined;
+    const served =
+      path === "/v1/me/rights" || path === "/v1/admin/datasets" || path === "/v1/ingest/connections" ? ["GET"] : path === "/v1/admin/connections" ? ["GET", "POST"] : test ? ["POST"] : undefined;
     if (!served) return send(404, { detail: "Not Found" });
     if (!served.includes(req.method ?? "")) return send(405, { detail: "Method Not Allowed" });
     const header = req.headers["authorization"];
@@ -202,11 +211,40 @@ export async function connectionsConduit(options: ConnectionsConduitOptions): Pr
     const reader = options.readers.find((r) => r.token === token);
     if (!reader) return send(401, { detail: "Not authenticated" });
     if (path === "/v1/me/rights") return send(200, { rights: [...reader.rights].sort() });
-    if (!reader.rights.includes(ADMINISTER_SYSTEM)) return send(403, REFUSAL);
-    if (path === "/v1/admin/datasets") {
-      if (options.datasets_status !== undefined) return send(options.datasets_status, { detail: "refused" });
-      return send(200, (options.datasets ?? []).map(adminDataset));
+    if (path === "/v1/ingest/connections") {
+      // P3 (0.7.7): `list_ingest_connections`, in its order. FastAPI's check of `view` first (422 for any other value), then the view's
+      // own rights: `administer` asks administer_system and answers every connection, every field; `register` (the default) asks
+      // add_ingest_files, then edit_pipelines in the Studio's words, and answers the reader's unit's connections, names and kinds only.
+      // As the real route reads a repeated `view`: the last one given (INT 008, point 5).
+      const views = new URL(url, "http://fixture").searchParams.getAll("view");
+      const view = views.length === 0 ? "register" : (views[views.length - 1] as string);
+      if (view !== "register" && view !== "administer") return send(422, { detail: [{ type: "literal_error", loc: ["query", "view"], msg: "Input should be 'register' or 'administer'" }] });
+      if (view === "administer") return reader.rights.includes(ADMINISTER_SYSTEM) ? send(200, world.map(connectionOf)) : send(403, REFUSAL);
+      if (!reader.rights.includes("add_ingest_files")) return send(403, { detail: { error: "right_required", right: "add_ingest_files" } });
+      if (!reader.rights.includes("edit_pipelines")) return send(403, { detail: STUDIO_EDIT_REFUSAL });
+      const reached = new Set(options.unit_datasets ?? []);
+      return send(200, world.filter((c) => c.kind === "files" || (c.datasets ?? []).some((d) => reached.has(d))).map((c) => ({ ...connectionOf(c), settings: null, datasets: [] })));
     }
+    if (path === "/v1/admin/datasets") {
+      // S1 (0.7.7; the owner's answer 023, 1 (a)): `admin_datasets_route`, in its order. The view's right first, read as
+      // the Conduit reads a person's rights (a whole as its parts): `view=bind` (Admin › Connections) asks
+      // manage_connections and answers each bindable dataset (never a composite) by id and name alone; none (Admin ›
+      // Datasets) asks manage_datasets and answers `AdminDataset`. Any other view: the default's 403 to a person
+      // holding neither, else 422.
+      const held = new Set(withParts(reader.rights));
+      const view = new URL(url, "http://fixture").searchParams.get("view");
+      const refusal = (right: string): void => send(403, { detail: { error: "right_required", right } });
+      if (view !== null && view !== "bind") {
+        if (!held.has("manage_datasets") && !held.has("manage_connections")) return refusal("manage_datasets");
+        return send(422, { detail: { error: "view_refused", message: "view is bind (Admin › Connections) or none" } });
+      }
+      if (!held.has(view === "bind" ? "manage_connections" : "manage_datasets")) return refusal(view === "bind" ? "manage_connections" : "manage_datasets");
+      if (options.datasets_status !== undefined) return send(options.datasets_status, { detail: "refused" });
+      const listed = options.datasets ?? [];
+      if (view === "bind") return send(200, listed.filter((d) => (d.kind ?? "source") !== "composite").map((d) => ({ id: d.id, name: d.name })));
+      return send(200, listed.map(adminDataset));
+    }
+    if (!reader.rights.includes(ADMINISTER_SYSTEM)) return send(403, REFUSAL);
     if (path === "/v1/admin/connections" && req.method === "GET") return send(200, world.map(connectionOf));
     if (test) {
       const found = world.find((c) => c.id === decodeURIComponent(test[1] as string));

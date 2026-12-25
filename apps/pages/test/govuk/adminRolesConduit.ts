@@ -8,7 +8,8 @@
  *  - `GET /v1/me/rights` takes the principal alone (`my_rights_route`); every `/v1/admin/roles…` route asks for `manage_people` first
  *    (`require_right`): 403 `{"detail": {"error": "right_required", "right": "manage_people"}}`;
  *  - `GET /v1/admin/roles` (`RolesCatalogue`): the built-in roles, the preset (with `gives`) and the world's custom roles, each with
- *    `changed_by` (sent, as the real one sends it) and `holders`;
+ *    `changed_by` (sent, as the real one sends it) and `holders`; each built-in role and the preset with `holders` too, counted over
+ *    `people` (p78, adviser 047);
  *  - `POST /v1/admin/roles` and `PUT /v1/admin/roles/{id}`: the body as `CustomRoleInput` (`name` 1 to 60 characters, `rights` at most
  *    64, both required: 422 in FastAPI's words); for a PUT the role first (404 `{"detail": {"error": "no_such_role"}}`); then
  *    `role_refusal`'s order: `name_taken` (a built-in label or another custom role's name, compared trimmed, spaces folded and in lower
@@ -16,6 +17,10 @@
  *    right in the body, not only new ones); for a PUT, `locks_out_administrators` when the world says the change would leave nobody
  *    to manage people; each 409 `{"detail": {"error", "message", …}}` (`_role_refused`). Then 201 (a new role, v1) or 200 (the next
  *    version), and the versions grow;
+ *  - S1 (adviser 030 row 1): `investigate` is retired. A body naming it is refused 409 `retired_right` after `unknown_right` and before
+ *    `forbidden_pair`, as `role_refusal` refuses it; the catalogue reads each custom role through its parts (`with_parts`: a stored
+ *    `investigate` is its nine parts), as `list_roles_route` does since the split's condition, unless `asStored` asks for the answer
+ *    the Conduit gave before (each role by its stored names), which the page must read through its parts all the same;
  *  - `GET /v1/admin/roles/{id}/versions` (`list[CustomRoleVersion]`, oldest first as the store keeps them, each with `changed_by`); a
  *    role it has no versions of is 404 `no_such_role`.
  *
@@ -75,8 +80,15 @@ export interface CustomRoleWorld {
   history?: { name: string; rights: string[]; at: string }[];
 }
 
+/** S1: `investigate`'s nine parts (`schemas.rights.SPLIT_RIGHTS`), in order. */
+export const INVESTIGATE_PARTS = ["read_documents", "search_records", "watch_in_case", "work_boards", "work_brief", "work_dossiers", "work_graph", "work_matches", "write_case_reports"];
+
 export interface RolesConduitOptions {
   readers: RolesReader[];
+  /** The Super user preset's rights, in place of the synthetic four (the real preset holds both halves of the forbidden pair). */
+  preset?: string[];
+  /** The catalogue as the Conduit answered it before the split's condition: each custom role by its stored names. */
+  asStored?: boolean;
   custom?: CustomRoleWorld[];
   /** A PUT to these roles would leave nobody who can manage people (409 `locks_out_administrators`). */
   locks_out?: string[];
@@ -101,8 +113,15 @@ export const BUILT_IN = [
   { id: "rule_author", label: "Rule author", rights: ["author_rules"], gives: [] as string[] },
   { id: "super_user", label: "Super user", rights: ["author_rules", "create_case", "edit_pipelines", "run_pipelines"], gives: ["analyst", "data_engineer", "rule_author"] },
 ];
-const ALL_RIGHTS = new Set([...BUILT_IN.flatMap((r) => r.rights), "propose_types", "accept_types", "manage_models"]);
-const ADMINISTRATION = new Set(["administer_system", "manage_people", "manage_dashboards", "operate_schedules", "manage_ontology", "manage_geospatial", "read_audit", "read_export_ledger", "manage_models"]);
+// Deliberate (S1; `no-retired-right-in-fixtures.test.ts` allows it): the roles routes, as `custom_roles.py` does, still know the
+// retired whole: a stored role may name it, and a body naming it is refused. Never a person's `GET /v1/me/rights` answer.
+// S1: `investigate` is still a right of this deployment (a body naming it is `retired_right`, not `unknown_right`), beside its parts;
+// `watch_ask` is a right no built-in role holds (ADR-112 Amendment 17).
+const ALL_RIGHTS = new Set([...BUILT_IN.flatMap((r) => r.rights), "propose_types", "accept_types", "manage_models", "investigate", ...INVESTIGATE_PARTS, "watch_ask"]);
+const ADMINISTRATION = new Set(["administer_system", "manage_people", "operate_schedules", "manage_geospatial", "read_audit", "read_export_ledger", "manage_models",
+  "manage_markings", "manage_datasets", "manage_cases", "manage_connections", "manage_appearance", "manage_private_rules", "manage_system"]);
+/** `with_parts` for the one retired whole: a stored `investigate` read as its nine parts. */
+const withParts = (rights: readonly string[]): string[] => [...new Set(rights.flatMap((r) => (r === "investigate" ? INVESTIGATE_PARTS : [r])))].sort();
 // The real `FORBIDDEN_PAIRS` (`packages/schemas/rights.py`): (`promote_to_dataset`, `review_promotions`) went with the Promote… sheet (FC8).
 const PAIRS: [string, string][] = [["propose_types", "accept_types"]];
 const rightName = (r: string): string => {
@@ -172,9 +191,13 @@ export async function rolesConduit(options: RolesConduitOptions): Promise<RolesC
     if (!reader.rights.includes(MANAGE_PEOPLE)) return send(403, REFUSAL);
     const current = (r: (typeof world)[number]) => {
       const v = r.versions[r.versions.length - 1] as (typeof r.versions)[number];
-      return { id: r.id, name: v.name, version: v.version, rights: v.rights, changed_by: CHANGED_BY, changed_at: v.at, holders: r.holders ?? 0, team: teamOf(r) };
+      return { id: r.id, name: v.name, version: v.version, rights: options.asStored === true ? v.rights : withParts(v.rights), changed_by: CHANGED_BY, changed_at: v.at, holders: r.holders ?? 0, team: teamOf(r) };
     };
-    if (req.method === "GET" && path === "/v1/admin/roles") return send(200, { built_in: BUILT_IN, custom: world.map(current) });
+    // p78 (adviser 047): each built-in role's `holders`, counted over the world's people as `list_roles_route` counts them: a person once
+    // for each role they hold; the preset's, the people holding every role it gives.
+    const heldBy = (b: (typeof BUILT_IN)[number]): number => (options.people ?? []).filter((p) => (b.gives.length > 0 ? b.gives : [b.id]).every((g) => p.roles.includes(g))).length;
+    const builtIn = BUILT_IN.map((b) => ({ ...b, holders: heldBy(b) }));
+    if (req.method === "GET" && path === "/v1/admin/roles") return send(200, { built_in: options.preset === undefined ? builtIn : builtIn.map((b) => (b.id === "super_user" ? { ...b, rights: [...options.preset as string[]].sort() } : b)), custom: world.map(current) });
     if (versions) {
       const r = world.find((w) => w.id === decodeURIComponent(versions[1] as string));
       if (!r) return send(404, { detail: { error: "no_such_role" } });
@@ -254,9 +277,13 @@ export async function rolesConduit(options: RolesConduitOptions): Promise<RolesC
     const taken = [...BUILT_IN.map((b) => b.label), ...world.filter((w) => w !== target).map((w) => current(w).name)].map(nameKey);
     if (taken.includes(nameKey(name))) return refuse("name_taken", `a role called ${name.trim()} already exists`);
     if (rights.length === 0) return refuse("no_rights", "a role needs at least one right");
-    const unknown = [...new Set(rights as string[])].filter((r) => !ALL_RIGHTS.has(r)).sort();
+    // The preset's rights are this deployment's too, when a world gives them.
+    const unknown = [...new Set(rights as string[])].filter((r) => !ALL_RIGHTS.has(r) && !(options.preset ?? []).includes(r)).sort();
     if (unknown.length > 0) return refuse("unknown_right", `not a right of this deployment: ${unknown.join(", ")}`, { rights: unknown });
     const parsed = [...new Set(rights as string[])].sort();
+    if (parsed.includes("investigate")) {
+      return refuse("retired_right", `the right to investigate is now its parts: choose the ones the role needs (${listed(INVESTIGATE_PARTS)})`, { right: "investigate" });
+    }
     const pair = PAIRS.find(([a, b]) => parsed.includes(a) && parsed.includes(b));
     if (pair) return refuse("forbidden_pair", `a role cannot hold both ${rightName(pair[0])} and ${rightName(pair[1])}: no role both proposes and approves the same kind of decision`, { pair });
     const beyond = parsed.filter((r) => ADMINISTRATION.has(r) && !reader.rights.includes(r));

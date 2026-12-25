@@ -16,6 +16,7 @@ at the strictness: the opened record's group is the person; the rest linked at 8
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
+from typing import Protocol
 
 from ports.graph import GraphPort
 from schemas.domain import NOT_SAME_AS, SAME_AS, ExpandRequest, Node, Principal, ProvenanceState
@@ -177,4 +178,35 @@ async def person_page(
         linked_to=linked_to,
         more=more,
         limited_reason=LIMITED.format(limit=LIMIT) if more else None,
+    )
+
+
+class BroughtRecords(Protocol):
+    """The board store's one read the person page makes (`BoardItemStore.brought_from`)."""
+
+    async def brought_from(self, case_id: str, source_node_ids: Sequence[str]) -> set[str]: ...
+
+
+async def with_brought(page: PersonPage, items: BroughtRecords, case_id: str) -> PersonPage:
+    """Hand-off 024 point 1: `brought_here` on each record of another case in the answer that has
+    a live copy in this case. Asked of the records the reader's own read gave (rule 3: read by the
+    graph as the reader), so it is said only to a reader who may read the record; never on a record
+    of this case (the copy among them), and it names neither the copy nor the other case."""
+    away = [r.node_id for r in (*page.records, *page.possible) if not r.in_this_case]
+    if not away:
+        return page
+    here = await items.brought_from(case_id, away)
+    if not here:
+        return page
+
+    def marked(records: list[PersonRecord]) -> list[PersonRecord]:
+        return [
+            r.model_copy(update={"brought_here": True})
+            if not r.in_this_case and r.node_id in here
+            else r
+            for r in records
+        ]
+
+    return page.model_copy(
+        update={"records": marked(page.records), "possible": marked(page.possible)}
     )

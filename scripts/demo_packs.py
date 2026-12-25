@@ -128,6 +128,14 @@ _DESCRIPTIONS: dict[str, _Description] = {
         "grouped by community.",
         "Prison Intelligence Dataset: scale cohort (synthetic demo)",
     ),
+    # 0.7.7 DEMO-P (D-391).
+    "public-money": _Description(
+        "Public money: a council's counter-fraud case (synthetic)",
+        "One phone number on two grant applications, followed to a ring of nine applicants, a "
+        "director spelt three ways, two suppliers with one owner, an officer with an undeclared "
+        "interest and invoices split to stay under the signing limit.",
+        "Public money (synthetic demo)",
+    ),
 }
 
 

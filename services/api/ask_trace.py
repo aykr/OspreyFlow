@@ -164,9 +164,14 @@ def said_of(read: ReadSummary) -> list[TraceSaid]:
 
 
 #: The ask and revise routes' own requirements (`app.py`: `require_right(Right.ASK_MODEL)`,
-#: `require_right(Right.INVESTIGATE)` and `InvestigationEditorDep`), held to them by
+#: `require_right(Right.WORK_BRIEF)` and `InvestigationEditorDep`), held to them by
 #: `test_ask_trace.py::test_the_asked_step_says_exactly_what_the_routes_require`.
-ASKED_WITH_RIGHTS = ("ask_model", "investigate")
+ASKED_WITH_RIGHTS = ("ask_model", "work_brief")
+#: S1 (0.7.7): each route's own part of `investigate`, as its route asks it (`route_registry.py`):
+#: Ask to search's (`ask_to_search_route`) and a cluster's explanation's
+#: (`explain_cluster_ai_route`).
+SEARCH_ASKED_WITH_RIGHTS = ("ask_model", "watch_in_case")
+CLUSTER_ASKED_WITH_RIGHTS = ("ask_model", "work_matches")
 ASKED_AT_LEVEL = "editor"
 #: Ask to search's route asks at Viewer (`app.py`'s `ask_to_search_route`,
 #: `InvestigationViewerDep`).
@@ -315,7 +320,7 @@ def build_search(
         *(TraceTerm(kind="condition", term=t) for t in sorted(set(conditions))),
     ]
     return SearchTrace(
-        asked=TraceAsked(rights=list(ASKED_WITH_RIGHTS), case_level=SEARCH_ASKED_AT_LEVEL),
+        asked=TraceAsked(rights=list(SEARCH_ASKED_WITH_RIGHTS), case_level=SEARCH_ASKED_AT_LEVEL),
         selected=selected,
         checks=[
             TraceCheck(check="pattern_terms", result="passed", found=len(terms)),
@@ -402,7 +407,7 @@ def build_cluster(
     ]
     worst: StepResult = "warned" if any(c.result == "warned" for c in checks) else "passed"
     return ClusterTrace(
-        asked=TraceAsked(rights=list(ASKED_WITH_RIGHTS), case_level=CLUSTER_ASKED_AT_LEVEL),
+        asked=TraceAsked(rights=list(CLUSTER_ASKED_WITH_RIGHTS), case_level=CLUSTER_ASKED_AT_LEVEL),
         records=records,
         matches=matches,
         checks=checks,

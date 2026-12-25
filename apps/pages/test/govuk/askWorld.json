@@ -1,5 +1,5 @@
 {
- "about": "Synthetic (rule 9). One case's conversation for the Ask & Chat page (slice GA1a). `sent` and `refusals` are what the real list route answers each reader over this world: tests/glass_trees/test_govuk_ask_scenario.py runs the route in-process and fails if they differ. The fixture Conduit (askConduit.ts) serves them and nothing else. Slice GA1d: `saved_views` are the case's saved views, and `views_sent`, `views_refusals`, `sent_in_view` and `view_refusals` (with `asking.view_refusals`, `reviewing.view_refusals` and `reviewing.done_in_view`) are what the real routes answer with a view, held by the same test. Slice GA1e: `adding` and `saving` are what the real `POST .../working-set/add-by-ids` and `POST .../views` answer each add and save of an answer's items over this world, the cap's refusal (`adding.cap`, at a cap of 4) and items the Vault no longer holds (`adding.gone`) included, and each refusal in the routes' order; `<made>` stands where the store made a value (a view's id, when it was saved), and `<as sent>` where a refusal echoes what was posted whole. 0.7.6 item 2.2 (ADR-098 Amendment 11, the owner's ruling N1): a conversation is its asker's alone, so `sent` is each reader's own turns: the senior's five (the senior asked `q-documents` and `q-case` as well, so the Editor's page still holds every kind of answer), and the junior's one, `q-junior` (asked when the junior could, named by no display name, over the same graph facts as `q-graph-in`, so the Viewer's own answer has items to show).",
+ "about": "Synthetic (rule 9). One case's conversation for the Ask & Chat page (slice GA1a). `sent` and `refusals` are what the real list route answers each reader over this world: tests/glass_trees/test_govuk_ask_scenario.py runs the route in-process and fails if they differ. The fixture Conduit (askConduit.ts) serves them and nothing else. Slice GA1d: `saved_views` are the case's saved views, and `views_sent`, `views_refusals`, `sent_in_view` and `view_refusals` (with `asking.view_refusals`, `reviewing.view_refusals` and `reviewing.done_in_view`) are what the real routes answer with a view, held by the same test. Slice GA1e: `adding` is what the real `POST .../working-set/add-by-ids` answers each add of an answer's items over this world, the cap's refusal (`adding.cap`, at a cap of 4) and items the Vault no longer holds (`adding.gone`) included, and each refusal in the route's order; `<as sent>` stands where a refusal echoes what was posted whole. (`saving`, the answers of `POST .../views`, went with that route in API-3f.) 0.7.6 item 2.2 (ADR-098 Amendment 11, the owner's ruling N1): a conversation is its asker's alone, so `sent` is each reader's own turns: the senior's five (the senior asked `q-documents` and `q-case` as well, so the Editor's page still holds every kind of answer), and the junior's one, `q-junior` (asked when the junior could, named by no display name, over the same graph facts as `q-graph-in`, so the Viewer's own answer has items to show).",
  "case_id": "c-harbour",
  "unit": "harbour-unit",
  "readers": {
@@ -1297,7 +1297,7 @@
    "body": {
     "detail": {
      "error": "right_required",
-     "right": "investigate"
+     "right": "work_brief"
     }
    }
   }
@@ -2268,7 +2268,7 @@
    "body": {
     "detail": {
      "error": "right_required",
-     "right": "investigate"
+     "right": "work_graph"
     }
    }
   },
@@ -2562,7 +2562,7 @@
    "body": {
     "detail": {
      "error": "right_required",
-     "right": "investigate"
+     "right": "work_brief"
     }
    }
   },
@@ -2875,7 +2875,7 @@
     "body": {
      "detail": {
       "error": "right_required",
-      "right": "investigate"
+      "right": "work_graph"
      }
     }
    },
@@ -2884,7 +2884,7 @@
     "body": {
      "detail": {
       "error": "right_required",
-      "right": "investigate"
+      "right": "work_graph"
      }
     }
    },
@@ -3024,201 +3024,6 @@
    }
   }
  },
- "saving": {
-  "answers": [
-   {
-    "reader": "senior",
-    "node_ids": [
-     "n-vance",
-     "n-marchbank"
-    ],
-    "status": 201,
-    "body": {
-     "id": "<made>",
-     "case_id": "c-harbour",
-     "name": "<as sent>",
-     "created_by": "acct-senior",
-     "created_at": "<made>",
-     "shared": false,
-     "chosen": 2,
-     "first_item": null,
-     "filter": null,
-     "window": null,
-     "threshold": null,
-     "drawing": false,
-     "converted_from_case": null,
-     "merged_load": null
-    }
-   },
-   {
-    "reader": "senior",
-    "node_ids": [
-     "n-vance"
-    ],
-    "status": 201,
-    "body": {
-     "id": "<made>",
-     "case_id": "c-harbour",
-     "name": "<as sent>",
-     "created_by": "acct-senior",
-     "created_at": "<made>",
-     "shared": false,
-     "chosen": 1,
-     "first_item": null,
-     "filter": null,
-     "window": null,
-     "threshold": null,
-     "drawing": false,
-     "converted_from_case": null,
-     "merged_load": null
-    }
-   },
-   {
-    "reader": "junior",
-    "node_ids": [
-     "n-vance",
-     "n-marchbank"
-    ],
-    "status": 201,
-    "body": {
-     "id": "<made>",
-     "case_id": "c-harbour",
-     "name": "<as sent>",
-     "created_by": "acct-junior",
-     "created_at": "<made>",
-     "shared": false,
-     "chosen": 2,
-     "first_item": null,
-     "filter": null,
-     "window": null,
-     "threshold": null,
-     "drawing": false,
-     "converted_from_case": null,
-     "merged_load": null
-    }
-   },
-   {
-    "reader": "junior",
-    "node_ids": [
-     "n-vance"
-    ],
-    "status": 201,
-    "body": {
-     "id": "<made>",
-     "case_id": "c-harbour",
-     "name": "<as sent>",
-     "created_by": "acct-junior",
-     "created_at": "<made>",
-     "shared": false,
-     "chosen": 1,
-     "first_item": null,
-     "filter": null,
-     "window": null,
-     "threshold": null,
-     "drawing": false,
-     "converted_from_case": null,
-     "merged_load": null
-    }
-   }
-  ],
-  "refusals": {
-   "no_right": {
-    "status": 403,
-    "body": {
-     "detail": {
-      "error": "right_required",
-      "right": "investigate"
-     }
-    }
-   },
-   "no_right_no_case": {
-    "status": 403,
-    "body": {
-     "detail": {
-      "error": "right_required",
-      "right": "investigate"
-     }
-    }
-   },
-   "unshared": {
-    "status": 404,
-    "body": {
-     "error": "investigation_not_found"
-    }
-   },
-   "elsewhere": {
-    "status": 404,
-    "body": {
-     "error": "investigation_not_found"
-    }
-   },
-   "no_case": {
-    "status": 404,
-    "body": {
-     "error": "investigation_not_found"
-    }
-   },
-   "empty_name": {
-    "status": 422,
-    "body": {
-     "detail": [
-      {
-       "type": "string_too_short",
-       "loc": [
-        "body",
-        "name"
-       ],
-       "msg": "String should have at least 1 character",
-       "input": "<as sent>",
-       "ctx": {
-        "min_length": 1
-       }
-      }
-     ]
-    }
-   },
-   "long_name": {
-    "status": 422,
-    "body": {
-     "detail": [
-      {
-       "type": "string_too_long",
-       "loc": [
-        "body",
-        "name"
-       ],
-       "msg": "String should have at most 200 characters",
-       "input": "<as sent>",
-       "ctx": {
-        "max_length": 200
-       }
-      }
-     ]
-    }
-   },
-   "too_many": {
-    "status": 422,
-    "body": {
-     "detail": [
-      {
-       "type": "too_long",
-       "loc": [
-        "body",
-        "node_ids"
-       ],
-       "msg": "List should have at most 10000 items after validation, not 10001",
-       "input": "<as sent>",
-       "ctx": {
-        "field_type": "List",
-        "max_length": 10000,
-        "actual_length": 10001
-       }
-      }
-     ]
-    }
-   }
-  }
- },
  "dossiers": {
   "about": "0.7.6 item 3.10 (send to a dossier from Ask). What the real dossier routes (`GET` and `POST /v1/investigations/{id}/dossiers`, `POST .../dossiers/{d}/items`; `services/api/app.py`, `_CHANGE_DOSSIERS`) answer over this world. `listed` is each reader's list (the route lists only dossiers the reader may read: `d-hidden` cites an item only SECRET readers see, so no reader here is sent it); `closed` are those closed; `seen` are the items each reader may see, as the store reads them (`GraphPort.get_node` as the person). `refusals` are the routes' own answers, in their order: `record_assessment`, then `investigate` (403 `right_required`), the case's gate (one 404), the Editor's level (403), the item read as the person (404 `item_not_found`), the dossier (404 `dossier_not_found`, the same for one not there and one not theirs), a closed dossier (409). `started` is what the start route answers (`<as sent>` its hypothesis); `added` what an item's add answers. tests/glass_trees/test_govuk_ask_send_scenario.py holds each refusal to the real routes. `answers` (D-206, hand-off 044) is what `POST .../dossiers/{d}/answers` answers: `refusals` in its order (`record_assessment`, then `investigate`, the case's gate, the Editor's level, the dossier, the answer read as the person (404 `answer_not_found`, the same for another's, one resting on what they may no longer see, and none), a closed dossier), and `cited` a cited answer's 201; tests/glass_trees/test_govuk_ask_send_scenario.py holds them to the real route.",
   "listed": {
@@ -3316,7 +3121,7 @@
     "body": {
      "detail": {
       "error": "right_required",
-      "right": "investigate"
+      "right": "work_dossiers"
      }
     }
    },
@@ -3325,7 +3130,7 @@
     "body": {
      "detail": {
       "error": "right_required",
-      "right": "investigate"
+      "right": "work_dossiers"
      }
     }
    },
@@ -3373,6 +3178,7 @@
     "status": "working",
     "question_id": null,
     "marking": "OFFICIAL",
+    "notice": null,
     "entries": [],
     "gaps": [],
     "conclusion": null,
@@ -3397,6 +3203,7 @@
     "status": "working",
     "question_id": null,
     "marking": "OFFICIAL",
+    "notice": null,
     "entries": [],
     "gaps": [],
     "conclusion": null,
@@ -3427,7 +3234,7 @@
      "body": {
       "detail": {
        "error": "right_required",
-       "right": "investigate"
+       "right": "work_dossiers"
       }
      }
     },
@@ -3475,6 +3282,7 @@
      "status": "working",
      "question_id": null,
      "marking": "OFFICIAL",
+     "notice": null,
      "entries": [
       {
        "id": "e-answer",

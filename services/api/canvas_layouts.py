@@ -48,7 +48,7 @@ _SHARED_DIVIDERS = {"graph": "graph-map", "map": "graph-map"}
 
 
 #: The right each scope's layouts are kept for (hand-off 011; R103).
-SCOPE_RIGHT: dict[str, Right] = {"dataset": Right.EDIT_PIPELINES, "case": Right.INVESTIGATE}
+SCOPE_RIGHT: dict[str, Right] = {"dataset": Right.EDIT_PIPELINES, "case": Right.WORK_GRAPH}
 
 
 class LayoutRightRequired(PermissionError):

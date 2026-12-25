@@ -15,9 +15,9 @@ const PAGES = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (...parts: string[]): string => readFileSync(join(PAGES, ...parts), "utf8");
 
 describe("Start and account pages, batch 3 (uxf 013)", () => {
-  it("SA1: Needs you, when empty, leads on to Home through the empty-state part's next link", () => {
+  it("SA1: Needs you, when empty, says what it covers and leads on to Home (063: the empty state's words and its next link in one paragraph, as the part draws it)", () => {
     const source = read("views", "needs-you.njk");
-    expect(source).toMatch(/emptyState\(\{\s*text:\s*words\.nothing,\s*next:\s*\{\s*text:\s*words\.goHome,\s*href:\s*"\/"\s*\}\s*\}\)/);
+    expect(source).toMatch(/<p class="app-empty">\{\{ words\.nothingCovers\(covers\) \}\}[\s\S]*<a href="\/">\{\{ words\.goHome \}\}<\/a><\/p>/);
   });
 
   it("SA2: Your account says who changes the details in an inset, the note and the ask line together (v9's one sentence and its link)", () => {

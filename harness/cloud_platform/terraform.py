@@ -132,8 +132,8 @@ def render_terraform(
     nets = "[" + ", ".join(_q(n) for n in platform.egress.managed_nets) + "]"
     pg = secrets.postgres.keys
     files["rds.tf"] = _file(
-        "Decision 4: RDS PostgreSQL 16, the application's database `ospreyflow` (the report\n"
-        "mart a schema in it, osprey_reports, as on Small), encrypted, reached over TLS. The\n"
+        "Decision 4: RDS PostgreSQL 16, the application's database `ospreyflow`, encrypted,\n"
+        "reached over TLS. The\n"
         "gateway's `litellm` is made on it at start by its own start-up, as on a cluster\n"
         "(ADR-148 Amendment 11): two databases on the one instance.",
         [
@@ -450,7 +450,7 @@ def render_terraform(
     )
     account = secrets.irsa.service_account
     files["irsa.tf"] = _file(
-        "Decision 4: the service account the Conduit, the workers and the report sync run as,\n"
+        "Decision 4: the service account the Conduit and the workers run as,\n"
         "given the buckets through its role (IRSA), so no S3 key exists anywhere.",
         [
             (

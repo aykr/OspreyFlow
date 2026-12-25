@@ -86,7 +86,7 @@ test("BR3 (rule 13): Arrange is one stop, the arrow keys move its choice, and th
       const tidy = page.getByRole("radio", { name: /^Tidy/ });
       const organic = page.getByRole("radio", { name: /^Organic/ });
       const hierarchy = page.getByRole("radio", { name: /^Hierarchy/ });
-      const top = page.getByRole("radio", { name: "Tall man" });
+      const top = page.locator("form.board-arrange").getByRole("radio", { name: "Tall man" });
       await expect(top).toBeHidden();
       await tidy.focus();
       await page.keyboard.press("ArrowRight");

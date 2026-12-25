@@ -4240,7 +4240,7 @@
         "body": {
           "detail": {
             "error": "right_required",
-            "right": "investigate"
+            "right": "search_records"
           }
         }
       },
@@ -4249,7 +4249,7 @@
         "body": {
           "detail": {
             "error": "right_required",
-            "right": "investigate"
+            "right": "search_records"
           }
         }
       },

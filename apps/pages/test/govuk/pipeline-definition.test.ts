@@ -242,7 +242,8 @@ describe("a pipeline's definition on the GOV.UK tree (Scenario PD, IS4d)", () =>
     expect(() => formLimitsOf([{ ...pipelinePage, formBytes: MAX_FORM_BYTES + 1 }])).toThrow(/at most 1048576/);
     expect(() => formLimitsOf([{ ...pipelinePage, methods: ["GET"] }])).toThrow(/only with POST/);
     // FC11's Review submitted data asks for a larger form too: a merge posts up to 500 items with their tokens (RV14, RV16).
-    expect(formLimitsOf(PAGES)).toEqual(new Map([["/studio/pipelines", MAX_FORM_BYTES], ["/studio/review-submitted", 256 * 1024]]));
+    // W5's report canvas takes a design file and sends its text again as a field: it asks for the full 1 MiB too (`reportCanvas.ts`, formBytes).
+    expect(formLimitsOf(PAGES)).toEqual(new Map([["/reports/canvas", MAX_FORM_BYTES], ["/studio/pipelines", MAX_FORM_BYTES], ["/studio/review-submitted", 256 * 1024]]));
   });
 
   it("planted: each definition check is red against the real page with one thing changed (rule 15)", async () => {

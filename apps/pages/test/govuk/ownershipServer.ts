@@ -14,7 +14,7 @@ import type { Page } from "@playwright/test";
 import type { Assets } from "./helpServer.js";
 import { byRole, casesConduit } from "./casesConduit.js";
 import { ownershipConduit, ownershipWorld } from "./ownershipConduit.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
@@ -22,6 +22,7 @@ import { GLASS_PLACE_STOPS } from "../support/frameRead.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer } from "../support/studioWorld.js";
 import { CASE_BAR_STOPS, NAV_SEARCH_STOPS, caseNavStops } from "../support/caseBar.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 /** The frame's stops before the page's own: the reader's place, the sign-out and the account link (HM2, SI1). */
 // The Ownership pages need `trace_ownership`, not investigate; the reader of this world holds both, so the bar offers About this case, as AL14's does (izi 041).
@@ -41,7 +42,7 @@ export async function withOwnership(assets: Assets, run: (base: string) => Promi
   const token = bearer();
   const owners = await ownershipConduit({ world: ownershipWorld(), tokens: { [token]: "analyst" } });
   const cases = await casesConduit(byRole({
-    readers: [{ token, unit: WORLD.unit, rights: ["investigate", "trace_ownership"], levels: { [CASE_ID]: "viewer" } }],
+    readers: [{ token, unit: WORLD.unit, rights: [...INVESTIGATE_PARTS, "trace_ownership"], levels: { [CASE_ID]: "viewer" } }],
     cases: [{ id: CASE_ID, name: "Harbour watch", created_at: "2026-08-01T09:00:00Z", created_by: "acct-analyst", owning_unit: WORLD.unit, domains: [], datasets: [], brief: { priority: "", requirements: [] } }],
   }));
   // One front: the place's own reads to its fixture, every other path to the cases fixture.

@@ -4,6 +4,7 @@
     ended). Each write is a plain form with this session's anti-forgery token and one button (REQ-002: green for a decision, red for a
     delete or a withdrawal, which take something away). On the pack's components alone. -#}
 {% from "ui/button.njk" import button %}
+{% from "ui/textField.njk" import textField %}
 {% from "ui/errorSummary.njk" import errorSummary %}
 {% from "boards-new.njk" import newBoard %}
 {% if view.kind == "confirm-delete" %}
@@ -17,6 +18,22 @@
 </form>
 <p><a href="{{ view.here }}">{{ words.cancel }}</a></p>
 <p><a href="/">{{ words.back }}</a></p>
+{#- 0.7.7 W7 (seat 2 030): *Take off this sketch*, asked once, only where links drawn to it on this sketch would go: the route's own count. -#}
+{% elif view.kind == "confirm-take-off" %}
+<h1>{{ view.title }}</h1>
+{% if view.changed %}<p>{{ view.changed }}</p>{% endif %}
+<p>{{ view.links }}</p>
+<p>{{ words.takeOffConfirmStays }}</p>
+<form method="post" action="{{ view.here }}">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="{{ view.action }}">
+{% if view.node %}<input type="hidden" name="node" value="{{ view.node }}">{% endif %}
+<input type="hidden" name="links_go" value="yes">
+<input type="hidden" name="links_expected" value="{{ view.expected }}">
+{{ button({ text: view.button, kind: "warning" }) }}
+</form>
+<p><a href="{{ view.here }}">{{ words.cancel }}</a></p>
+<p><a href="/">{{ words.back }}</a></p>
 {% elif view.kind == "name-error" %}
 {{ errorSummary({ errors: view.form.errors, title: words.errorTitle }) }}
 <h1>{{ words.newTitle }}</h1>
@@ -24,13 +41,22 @@
 <p><a href="{{ view.toBoards }}">{{ words.toBoards }}</a></p>
 <p><a href="/">{{ words.back }}</a></p>
 {% elif view.kind == "choose-type" %}
+{% if view.errors and view.errors.length %}{{ errorSummary({ errors: view.errors, title: words.errorTitle }) }}{% endif %}
 <h1>{{ words.chooseTypeTitle }}</h1>
 <p>{{ words.chooseTypeLede }}</p>
 <ul>
 {% for t in view.types %}<li><a href="{{ t.href }}">{{ t.text }}</a></li>
 {% endfor %}</ul>
-<p>{{ words.anotherType }}</p>
+{% if view.another %}<form method="get" action="{{ view.another.action }}" novalidate>
+{% for h in view.another.place %}<input type="hidden" name="{{ h.name }}" value="{{ h.value }}">
+{% endfor %}<input type="hidden" name="add" value="item">
+<p>{{ words.anotherTypeYours }}</p>
+{{ textField({ name: "type", id: "another-type", label: words.anotherTypeLabel, value: view.another.typed, error: view.another.error or false }) }}
+{{ button({ text: words.anotherTypeButton }) }}
+</form>
+{% else %}<p>{{ words.anotherType }}</p>
 <p><a href="{{ words.anotherTypeHref }}">{{ words.anotherTypeLink }}</a></p>
+{% endif %}
 <p><a href="{{ view.back }}">{{ words.toBoard }}</a></p>
 <p><a href="/">{{ words.back }}</a></p>
 {% elif view.kind == "confirm-withdraw" %}

@@ -42,6 +42,11 @@ class PersonRecord(BaseModel):
     #: The link that score is from, for *See why* (P.B's
     #: `GET /v1/investigations/{id}/links/{link_id}/match`); `None` for the anchor.
     link_id: str | None = None
+    #: Hand-off 024 point 1: this record, of another case (`in_this_case` false), has been brought
+    #: into this case and its copy is live there (the board store's claim, never the copy's id).
+    #: Said only on a record in the reader's own answer, so only to a reader who may read it; never
+    #: on the copy, and never naming the copy or the case the record is in.
+    brought_here: bool = False
 
 
 class PersonLink(BaseModel):

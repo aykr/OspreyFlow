@@ -5,9 +5,9 @@ through `admin_people.l38_owned_items`).
 **The kinds.** Views and boards they made (ADR-144 decision 3: only a view's creator shares or
 deletes it, so each needs a new creator), link-type proposals they made that wait for a decision
 (ADR-090; ADR-143 decision 9), and the watches on items they drew that have not ended (ADR-143
-Amendment 2 decision 8). Promotions they proposed and reviews waiting on them are L3.4's store, not
-on main when this was built: `PROMOTION_KINDS` names them in `not_yet_listed`, and
-`promotion_items` is the seam the case lane wires.
+Amendment 2 decision 8). Promotions they proposed that wait for review are L3.4's store, not on
+main when this was built: `PROMOTION_KINDS` names them in `not_yet_listed`, and `promotion_items` is
+the seam the case lane wires.
 
 **Read in the query, never after it** (rules 3 and 4). Every statement names the administrator's
 unit, through the item's case (a removed case's items are left out with it), and an item on a
@@ -28,15 +28,23 @@ a board's or a proposed type's name is the analyst's own writing and is never re
 from __future__ import annotations
 
 from collections import Counter
-from typing import cast
+from collections.abc import Sequence
+from typing import Any, cast
 
 import asyncpg
 
 from ontology.handling import HandlingScheme
+from schemas.admin import PersonAccount
 from schemas.domain import Principal
 from schemas.person_ownership import OwnershipItem, OwnershipKind, PersonOwnership
 
-from .admin_people import DisableRefused
+from .admin_people import (
+    DisableRefused,
+    answering,
+    author_only_items,
+    elsewhere_count,
+    schedule_items,
+)
 from .screening import (
     DEFAULT_CLASSIFICATION,
     DEFAULT_HANDLING_CODE,
@@ -45,7 +53,7 @@ from .screening import (
 )
 
 #: The seam for L3.4's promotion store: the kinds said in `not_yet_listed` until it is on main.
-PROMOTION_KINDS: tuple[str, ...] = ("promotions waiting for review", "reviews waiting on them")
+PROMOTION_KINDS: tuple[str, ...] = ("promotions waiting for review",)
 
 _CASE = (
     "JOIN investigations i ON i.id = {col} AND i.removed_at IS NULL "
@@ -170,7 +178,7 @@ async def promotion_items(
     conn: asyncpg.Connection, person: str, *, admin_units: list[str], cleared: list[str], top: str
 ) -> list[OwnershipItem]:
     """The seam for L3.4's promotion store, wired by the case lane once it is on main: promotions
-    the person proposed that wait for review, and reviews waiting on them. None until then."""
+    the person proposed that wait for review. None until then."""
     del conn, person, admin_units, cleared, top
     return []
 
@@ -221,8 +229,45 @@ async def owned_items(
     return items
 
 
+#: 0.7.7 W12: the plan's kinds the ownership answer counts, by its field.
+PLAN_COUNTED: dict[str, str] = {
+    "case_author": "only_author_cases",
+    "home_case_author": "only_author_home_cases",
+    "pipeline_schedule": "pipeline_schedules",
+    "list_schedule": "list_schedules",
+}
+
+
+async def plan_counts(
+    conn: asyncpg.Connection,
+    person: str,
+    *,
+    admin: Principal,
+    scheme: HandlingScheme,
+    people: Sequence[PersonAccount] | None,
+) -> dict[str, Any]:
+    """0.7.7 W12: how many of the disable plan's cases and schedules the person holds, by the
+    plan's own functions with the plan's own arguments (`AdminPeopleStore.plan`): the
+    administrator's units in each statement, the list clearance in the lists' query (rule 3), and
+    the directory's `answering` for another Author. Counts only (rule 7). `other_unit` is whether
+    the plan's refusal for another unit's share would be given."""
+    units = admin.units
+    authors = await author_only_items(
+        conn, person, units, None if people is None else answering(people, person)
+    )
+    schedules, _ = await schedule_items(conn, person, units, ListClearance.of(admin, scheme))
+    found: Counter[str] = Counter(str(i.kind) for i in [*authors, *schedules])
+    counted: dict[str, Any] = {field: found[kind] for kind, field in PLAN_COUNTED.items()}
+    counted["other_unit"] = await elsewhere_count(conn, person, units) > 0
+    return counted
+
+
 def ownership_of(
-    person: str, items: list[OwnershipItem], *, withheld: bool = False
+    person: str,
+    items: list[OwnershipItem],
+    *,
+    withheld: bool = False,
+    counted: dict[str, Any] | None = None,
 ) -> PersonOwnership:
     counts = Counter(i.kind for i in items)
     return PersonOwnership(
@@ -231,6 +276,7 @@ def ownership_of(
         counts=dict(counts),
         withheld=withheld,
         not_yet_listed=list(PROMOTION_KINDS),
+        **(counted or {}),
     )
 
 
@@ -249,8 +295,16 @@ class PostgresOwnershipStore:
         await self._pool.close()
 
     async def owned_by(
-        self, person: str, *, admin: Principal, scheme: HandlingScheme
+        self,
+        person: str,
+        *,
+        admin: Principal,
+        scheme: HandlingScheme,
+        people: Sequence[PersonAccount] | None = None,
     ) -> PersonOwnership:
+        """L3.8's items and `withheld`, and the disable plan's cases and schedules counted
+        (`plan_counts`, 0.7.7 W12), in one read-only snapshot; `people` is the directory the plan
+        is asked with, for whether another Author answers for a case."""
         unit, cleared, top = reach(admin, scheme)
         async with (
             self._pool.acquire() as conn,
@@ -261,10 +315,12 @@ class PostgresOwnershipStore:
                 conn, person, admin_units=unit, cleared=cleared, top=top,
                 codes=list_codes(admin, scheme),
             )  # fmt: skip
-        return ownership_of(person, items, withheld=hidden)
+            counted = await plan_counts(conn, person, admin=admin, scheme=scheme, people=people)
+        return ownership_of(person, items, withheld=hidden, counted=counted)
 
 
 __all__ = [
+    "PLAN_COUNTED",
     "PROMOTION_KINDS",
     "WITHHELD_ERROR",
     "WITHHELD_WORDS",
@@ -272,6 +328,7 @@ __all__ = [
     "cleared_markings",
     "owned_items",
     "ownership_of",
+    "plan_counts",
     "promotion_items",
     "reach",
     "refuse_if_withheld",

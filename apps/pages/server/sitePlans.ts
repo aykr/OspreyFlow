@@ -29,15 +29,14 @@ import { MARKING_CHOICE_WORDS, MARKINGS_PATH, markingChoicesOf } from "./views/m
 import type { MarkingChoice } from "./views/markingChoiceWords.js";
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, formKind, requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
-import { formKind } from "./csrf.js";
 import type { PageModule } from "./pages.js";
-import { UploadRefusal, drainBody, readUploadForm } from "./upload.js";
+import { UploadRefusal, drainBody } from "./upload.js";
 import type { UploadedForm } from "./upload.js";
-import { basemapOf } from "./views/caseMapWords.js";
+import { basemapBuiltOf, basemapOf } from "./views/caseMapWords.js";
 import { caseGraphHref } from "./views/casesWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { CORNERS, SITE_WORDS, bearingOf, bearingSentence, carriedOf, gridLines, gridSizeOf, pixelOf, readSite, simplePlan, turnOf, whereOf } from "./views/sitePlansWords.js";
@@ -85,9 +84,9 @@ declare module "express-session" {
 
 /** The Conduit's reason for `siteId`, taken from the session as step 3 is drawn: said once, and only on that site's step 3. */
 function notPlacedWhy(req: Request, siteId: string): string {
-  const kept = req.session.siteNotPlaced;
+  const kept = requestContext(req).pageState.get("siteNotPlaced");
   if (kept === undefined || kept.site !== siteId) return ADD_WORDS.notPlaced;
-  delete req.session.siteNotPlaced;
+  requestContext(req).pageState.clear("siteNotPlaced");
   return ADD_WORDS.notPlacedBecause(kept.why);
 }
 
@@ -103,10 +102,10 @@ function context(title: string, view: unknown, extra: Record<string, unknown> = 
 
 async function conduitOf(req: Request): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return undefined;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return undefined;
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     return undefined;
@@ -236,7 +235,8 @@ async function readOne(conduit: Conduit, caseId: string, siteId: string): Promis
 async function mapRefsOf(res: Response, conduit: Conduit): Promise<MapRefs> {
   const providers = await ask(conduit, { path: v1("map", "providers") });
   const basemap = providers.status === 200 ? basemapOf(providers.json) : null;
-  return { basemap, worker: (res.locals["assetIfBuilt"] as (name: string) => string)("modules/map/worker.js") };
+  const basemapBuilt = providers.status === 200 ? basemapBuiltOf(providers.json) : true;
+  return { basemap, basemapBuilt, worker: (res.locals["assetIfBuilt"] as (name: string) => string)("modules/map/worker.js") };
 }
 
 async function drawSite(req: Request, res: Response, conduit: Conduit, caseId: string, site: SiteRead, over: { status?: number; steps?: StepState; gridProblem?: string } = {}): Promise<void> {
@@ -245,11 +245,12 @@ async function drawSite(req: Request, res: Response, conduit: Conduit, caseId: s
   const grid = held.includes("edit_graph");
   const providers = await ask(conduit, { path: v1("map", "providers") });
   const basemap = providers.status === 200 ? basemapOf(providers.json) : null;
-  const flash = req.session.siteSaid;
+  const basemapBuilt = providers.status === 200 ? basemapBuiltOf(providers.json) : true;
+  const flash = requestContext(req).pageState.get("siteSaid");
   let said: string | undefined;
   if (flash !== undefined && flash.caseId === caseId && flash.siteId === site.id && over.status === undefined) {
     said = flash.said;
-    delete req.session.siteSaid;
+    requestContext(req).pageState.clear("siteSaid");
   }
   const steps = over.steps ?? { step: 1, carried: [] };
   const corner = CORNERS[steps.step - 1] ?? "top-left";
@@ -294,6 +295,7 @@ async function drawSite(req: Request, res: Response, conduit: Conduit, caseId: s
     ? JSON.stringify({
         page: "site-plan",
         basemap,
+        basemapBuilt,
         worker,
         image: view.image,
         points: site.points,
@@ -359,8 +361,8 @@ async function sitesGet(req: Request, res: Response): Promise<void> {
 /** The upload (Q1 (a)): the token first (the reader), the right before any byte of the file, the cap, then one multipart post. */
 async function uploadPost(req: Request, res: Response): Promise<void> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     drainBody(req);
     return failedPage(res, "", 503, SITE_WORDS.uploadFailed);
   }
@@ -368,8 +370,7 @@ async function uploadPost(req: Request, res: Response): Promise<void> {
   let caseId: string | undefined;
   let form: UploadedForm;
   try {
-    form = await readUploadForm(req, {
-      auth,
+    form = await door.readUploadForm({
       // ADR-010 Amendment 3 decision 3: the page's own cap for this upload, 50 MB, in place of its general upload cap (documents keep
       // that), checked as the file arrives and before the Conduit's.
       maxBytes: PLAN_MAX_BYTES,
@@ -448,7 +449,7 @@ function goOn(req: Request, res: Response, caseId: string, siteId: string, answe
   if (answer?.["placed_from_file"] === true) return res.redirect(303, checkHref(caseId, siteId));
   const why = answer?.["not_placed_why"];
   if (typeof why === "string" && why.trim() !== "") {
-    req.session.siteNotPlaced = { site: siteId, why: why.trim() };
+    requestContext(req).pageState.set("siteNotPlaced", { site: siteId, why: why.trim() });
     return res.redirect(303, `${pinHref(caseId, siteId)}&unplaced=1`);
   }
   res.redirect(303, pinHref(caseId, siteId));
@@ -532,7 +533,7 @@ async function changePost(req: Request, res: Response): Promise<void> {
       if (reply.status === 403) return failedPage(res, caseId, 403, SITE_WORDS.notEditor);
       if (reply.status === 404) return notFound(res);
       if (reply.status !== 200) return failedPage(res, caseId, 502);
-      req.session.siteSaid = { caseId, siteId, said: SITE_WORDS.gridDrawn };
+      requestContext(req).pageState.set("siteSaid", { caseId, siteId, said: SITE_WORDS.gridDrawn });
       res.redirect(303, siteHref(caseId, siteId));
       return;
     }
@@ -557,7 +558,7 @@ async function changePost(req: Request, res: Response): Promise<void> {
     if (status === 403) return failedPage(res, caseId, 403, SITE_WORDS.notEditor);
     if (status === 404) return notFound(res);
     if (status !== 200) return failedPage(res, caseId, status === 422 ? 422 : 502, status === 422 ? SITE_WORDS.pointsRefused : SITE_WORDS.changeFailed);
-    req.session.caseMapsSaid = { caseId, said: MAPS_WORDS.added(site.label) };
+    requestContext(req).pageState.set("caseMapsSaid", { caseId, said: MAPS_WORDS.added(site.label) });
     res.redirect(303, sitesHref(caseId));
   } catch (error) {
     if (error instanceof Ended) return endedPage(res);

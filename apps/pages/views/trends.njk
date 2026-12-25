@@ -21,7 +21,7 @@
 {% from "ui/radios.njk" import radios %}
 {% from "ui/select.njk" import select %}
 {% from "ui/textField.njk" import textField %}
-{% from "reports-parts.njk" import trendFigures %}
+{% from "reports-parts.njk" import trendFigures, trendChart, trendTable %}
 {% block content %}
 {#- Batch 9: Rules and alerts' tree (the pack's side navigation, `server/views/reportsNav.ts`) with the page beside it, on the views where batch 4 drew the Reports places. -#}
 {#- Hand-off 088 item 3: the Reports frame (v9 `reports.html`) over the views that draw the tabs; each is then headed by its h2. -#}
@@ -31,10 +31,28 @@
 <h2>{{ words.title }}</h2>
 {% if view.done %}<p role="status">{{ view.done }}</p>
 {% endif %}<h3>{{ words.saved }}</h3>
-{% if view.trends.length > 0 %}<ul class="trends__saved">
-{% for t in view.trends %}<li><a href="{{ t.href }}">{{ t.title }}</a>{% if t.outside %} <span class="trends__tag">{{ words.outsideTag }}</span>{% endif %}</li>
+{% if view.trends.length > 0 %}{#- 0.7.7 p43: a card for each of the first eight (its name, the day it was saved, one line, the chart and its
+    table folded), then the others by name with a line that says so. A card whose figures cannot be drawn says why, alone. -#}
+<ul class="app-trend-cards trends__saved">
+{% for t in view.cards %}<li class="app-trend-card">
+<h4 class="app-trend-card__name"><a href="{{ t.href }}">{{ t.title }}</a></h4>
+{% if t.outside %}<p><span class="trends__tag">{{ words.outsideTag }}</span></p>
+{% endif %}<p class="app-trend-card__saved">{{ t.savedOn }}</p>
+{% if t.trend %}<p>{{ t.trend.line }}</p>
+{{ trendChart(t.trend, t.chartId) }}
+<details class="app-trend-card__table"><summary>{{ words.asTable }}</summary>
+{{ trendTable(t.trend, t.chartId) }}
+</details>
+{% elif t.limit %}<p><strong>{{ words.notDrawnLabel }}</strong> {{ t.limit }}</p>
+{% else %}<p>{{ words.notDrawn }}</p>
+{% endif %}{% if t.citeHref or t.deleteHref %}<p class="app-trend-card__actions">{% if t.citeHref %}<a href="{{ t.citeHref }}">{{ words.citeHeading }}<span class="visually-hidden"> {{ t.title }}</span></a>{% endif %}{% if t.citeHref and t.deleteHref %} · {% endif %}{% if t.deleteHref %}<a href="{{ t.deleteHref }}">{{ words.delete }}<span class="visually-hidden"> {{ t.title }}</span></a>{% endif %}</p>
+{% endif %}</li>
 {% endfor %}</ul>
-<p><a href="{{ view.newHref }}">{{ build.newTrend }}</a></p>
+{% if view.rest.length > 0 %}<p>{{ view.restLine }}</p>
+<ul class="trends__saved trends__rest">
+{% for t in view.rest %}<li><a href="{{ t.href }}">{{ t.title }}</a>{% if t.outside %} <span class="trends__tag">{{ words.outsideTag }}</span>{% endif %}</li>
+{% endfor %}</ul>
+{% endif %}<p><a href="{{ view.newHref }}">{{ build.newTrend }}</a></p>
 {% else %}{{ emptyState({ text: words.noTrends, next: { text: words.buildOne, href: view.newHref } }) }}
 {% endif %}
 {% elif view.kind == "build" %}

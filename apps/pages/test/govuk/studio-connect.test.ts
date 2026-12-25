@@ -336,10 +336,14 @@ describe("Connect on the GOV.UK tree (Scenario CN)", () => {
   });
 
   it("CN11: a file from the person's computer is streamed through the shared translation to the route, then chosen as the source", async () => {
-    // One translation: the page calls `translateFormUpload` and reads no multipart body of its own (GG3e's DR36, for this page).
+    // One translation: the page sends its file through the door's `formUpload` (ADR-163 step 2), which calls `translateFormUpload`;
+    // neither reads a multipart body of its own (GG3e's DR36, for this page).
     const source = readFileSync(new URL("../../server/connectUpload.ts", import.meta.url), "utf8");
-    expect(source).toMatch(/translateFormUpload\(/);
+    expect(source).toMatch(/\.formUpload\(/);
     expect(source).not.toMatch(/readMultipart\(|readUploadForm\(|const UPLOAD_ROUTES\b/);
+    const door = readFileSync(new URL("../../areas/shell/server/door.ts", import.meta.url), "utf8");
+    expect(door).toMatch(/translateFormUpload\(/);
+    expect(door).not.toMatch(/readMultipart\(|const UPLOAD_ROUTES\b/);
     const w = await make();
     const form = placeOf((await w.get(PAGE)).text);
     expect(form).toContain(`<form id="connect-upload-form" method="post" action="/studio/connect?dataset=${DATASET}" enctype="multipart/form-data" novalidate></form>`);

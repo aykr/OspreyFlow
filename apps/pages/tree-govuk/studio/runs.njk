@@ -32,6 +32,29 @@
 <dl class="govuk-summary-list studio-run-summary">{% for r in rv.one.summary %}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">{{ r.key }}</dt>
 <dd class="govuk-summary-list__value">{{ r.value }}</dd></div>
 {% endfor %}</dl>
+{#- 0.7.7 W9 (the owner's drawing "Let a stopped run carry on"): a run waiting for its size, and the control that lets it carry on. The
+    button is a link to the question and the question is a form, so it works from the keyboard and with scripts off; the route decides who may. -#}
+{% if rv.one.size %}<section class="studio-run-size" id="allow-size" aria-labelledby="run-size-heading">
+<h3 class="govuk-heading-m" id="run-size-heading">{{ sw.heading }}</h3>
+<p class="govuk-body"><strong class="govuk-tag govuk-tag--{{ rv.one.size.tag.tone }}">{{ rv.one.size.tag.text }}</strong></p>
+{% if rv.one.size.why %}<div class="govuk-inset-text">{{ rv.one.size.why }}</div>{% endif %}
+{% if rv.one.size.note %}<p class="govuk-body">{{ rv.one.size.note }}</p>{% endif %}
+{% if rv.one.size.startedAs %}<p class="govuk-body"><a class="govuk-link" href="{{ rv.one.size.startedAs.href }}">{{ rv.one.size.startedAs.text }}</a></p>{% endif %}
+{% if rv.one.size.button %}<a href="{{ rv.one.size.button.href }}" role="button" draggable="false" class="govuk-button" data-module="govuk-button">{{ rv.one.size.button.text }}</a>
+<p class="govuk-body"><a class="govuk-link" href="{{ rv.one.size.button.rules.href }}">{{ rv.one.size.button.rules.text }}</a></p>{% endif %}
+{% if rv.one.size.ask %}<form method="post" action="{{ rv.one.size.ask.form.action }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="do" value="allow-size">
+<input type="hidden" name="dataset" value="{{ rv.one.size.ask.form.dataset }}">
+<input type="hidden" name="pipeline" value="{{ rv.one.size.ask.form.pipeline }}">
+<input type="hidden" name="run" value="{{ rv.one.size.ask.form.run }}">
+{% if rv.one.size.ask.form.view %}<input type="hidden" name="view" value="{{ rv.one.size.ask.form.view }}">{% endif %}
+<p class="govuk-body"><strong>{{ rv.one.size.ask.question }}</strong></p>
+<p class="govuk-hint">{{ rv.one.size.ask.explain }}</p>
+<div class="govuk-button-group"><button type="submit" class="govuk-button" data-module="govuk-button">{{ rv.one.size.ask.go }}</button>
+<a class="govuk-link" href="{{ rv.one.size.ask.cancel.href }}">{{ rv.one.size.ask.cancel.text }}</a></div>
+</form>{% endif %}
+</section>{% endif %}
 <section class="studio-run-undo" id="undo" aria-labelledby="run-undo-heading">
 <h3 class="govuk-heading-m" id="run-undo-heading">{{ ow.undoHeading }}</h3>
 {% if rv.one.undo.noLoad %}<p class="govuk-body">{{ rv.one.undo.noLoad }}</p>{% endif %}

@@ -215,6 +215,80 @@ describe("the proposed link types on the GOV.UK tree (Scenario MP)", () => {
   });
 });
 
+const DRONE = (over: Partial<FakeProposal> = {}): FakeProposal => ({
+  id: "p-drone", name: "Drone", label: null, from_types: [], to_types: [], directed: false, proposed_by: "alex-1", proposed_at: "2026-12-22T09:00:00Z",
+  reason: "Drones seen over Yard 04 have no type of their own.", status: "pending", kind: "entity", pole_class: "object",
+  submission: { state: "verified", added_by: "Alex Morgan", added_at: "2026-12-22T09:00:00Z", verified_by: "Priya Shah", verified_at: "2026-12-22T10:00:00Z" },
+  ...over,
+});
+
+describe("an entity type proposed in a case, on Proposals and versions (ET-S, 0.7.7; the prototype v1.5)", () => {
+  it("MP20: its card says New type, the class it sits under and why; Accept asks Sits under, the proposer's class chosen, said with who chose it, and no basis", async () => {
+    const w = await make(person({ id: ME }), {}, [DRONE()]);
+    const list = await w.get(PAGE);
+    expect(list.status).toBe(200);
+    const card = cardsOf(list.text)[0] as Card;
+    expect(card.text).toContain("New type: Drone");
+    expect(card.text).toContain("Sits under Object.");
+    expect(card.text).toContain("Why: “Drones seen over Yard 04 have no type of their own.”");
+    expect(card.text).not.toContain("either way");
+    const form = cardsOf((await w.get(`${PAGE}&proposal=p-drone&decide=accept`)).text)[0] as Card;
+    expect(form.html).toContain('<legend class="govuk-fieldset__legend govuk-fieldset__legend--s">Drone sits under</legend>');
+    expect(form.html).toContain('<div id="decision-class-hint" class="govuk-hint">Alex Morgan chose Object. You can change it.</div>');
+    const classes = [...form.html.matchAll(/<input class="govuk-radios__input" id="decision-class-([a-z]+)" name="pole_class" type="radio" value="[a-z]+"( checked)?>/g)].map((m) => [m[1], m[2] !== undefined]);
+    expect(classes).toEqual([["person", false], ["object", true], ["location", false], ["event", false], ["organisation", false]]);
+    expect(form.html).not.toContain('name="basis"');
+    expect(form.html).toContain('<input type="hidden" name="kind" value="entity">');
+    expect(decisions(w)).toEqual([]);
+    // INT's read of ET-S: a reason holding a script is text (item 2); with no submission, who chose the class is said without an
+    // account's id, which is never drawn (item 5, rule 7).
+    const bare = await make(person({ id: ME }), {}, [DRONE({ submission: null, reason: "<script>alert(1)</script> over Yard 04" })]);
+    const bareList = await bare.get(PAGE);
+    expect(bareList.text).not.toContain("<script>alert(1)</script>");
+    expect((cardsOf(bareList.text)[0] as Card).text).toContain("Why: “<script>alert(1)</script> over Yard 04”");
+    const bareForm = cardsOf((await bare.get(`${PAGE}&proposal=p-drone&decide=accept`)).text)[0] as Card;
+    expect(bareForm.html).toContain('<div id="decision-class-hint" class="govuk-hint">The proposer chose Object. You can change it.</div>');
+    expect(bareForm.html).not.toContain("alex-1 chose");
+  });
+
+  it("MP21: Accept sends the reason and the class the data engineer chose, and no basis; the class kept is the one chosen", async () => {
+    const w = await make(person({ id: ME }), {}, [DRONE()]);
+    const done = await decide(w, { proposal: "p-drone", decide: "accept", kind: "entity", pole_class: "location", reason: "Yard 04 is a place" });
+    expect(done.status).toBe(303);
+    expect(decisions(w).map((c) => [c.path, JSON.parse(c.body)])).toEqual([
+      [`/v1/datasets/${DATASET}/model/proposals/p-drone/accept`, { reason: "Yard 04 is a place", pole_class: "location" }],
+    ]);
+    expect(textOf((await w.get(PAGE)).text)).toContain("Sits under Location.");
+  });
+
+  it("MP22: no class is said at Sits under and nothing is sent; the draft's refusal of a type retired under another class is said in its words, the form kept", async () => {
+    const w = await make(person({ id: ME }), {}, [DRONE({ retiredAs: "object" })]);
+    const noClass = await decide(w, { proposal: "p-drone", decide: "accept", kind: "entity", reason: "Why" });
+    expect(noClass.status).toBe(422);
+    expect(noClass.text).toContain('<a href="#decision-class-person">Choose what it sits under: Person, Object, Location, Event or Organisation.</a>');
+    expect(decisions(w)).toEqual([]);
+    const refused = await decide(w, { proposal: "p-drone", decide: "accept", kind: "entity", pole_class: "location", reason: "Why" });
+    expect(refused.status).toBe(409);
+    expect(summaryOf(refused.text)).toContain("Drone was in this model before, under Object, and is retired there: accept it under Object, or give the new type another name.");
+    expect(refused.text).toMatch(/id="decision-class-location" name="pole_class" type="radio" value="location" checked>/);
+  });
+
+  it("MP23: the fixture refuses as the routes do: a link type with no basis, a sixth class, the proposer either way (rule 15)", async () => {
+    const w = await make(person({ id: ME }), {}, [DRONE(), DRONE({ id: "p-mine-type", proposed_by: ME }), ...PROPOSALS()]);
+    const ask = async (id: string, verb: string, body: unknown): Promise<[number, unknown]> => {
+      const res = await fetch(`${w.conduit.url}/v1/datasets/${DATASET}/model/proposals/${id}/${verb}`, { method: "POST", headers: { Authorization: `Bearer ${w.me.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      return [res.status, await res.json()];
+    };
+    expect((await ask("p-works", "accept", { reason: "r" }))[0]).toBe(422);
+    expect(((await ask("p-drone", "accept", { reason: "r", pole_class: "vehicle" }))[1] as { error?: string }).error).toBe("proposal_refused");
+    for (const verb of ["accept", "decline"]) expect(((await ask("p-mine-type", verb, { reason: "r" }))[1] as { detail?: string }).detail).toContain("You proposed this type");
+    // Through the page (INT's read of ET-S, item 2): the proposer's own Accept of a type is refused by the route, and said in its words.
+    const own = await decide(w, { proposal: "p-mine-type", decide: "accept", kind: "entity", pole_class: "object", reason: "Mine" });
+    expect(own.status).toBeGreaterThanOrEqual(400);
+    expect(textOf(own.text)).toContain("You proposed this type, so another data engineer of the dataset decides it.");
+  });
+});
+
 describe("the proposed link types' access control (rules 3 and 4)", () => {
   it("MP9: without the right, for a dataset not theirs, and for one that does not exist, the list is one sentence and no card, count or name", async () => {
     const noRight = await make(person({ id: ME, rights: ["edit_target_model"], proposals: [{ dataset_id: DATASET, dataset_name: DATASET_NAME, to_decide: 4 }] }));

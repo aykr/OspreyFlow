@@ -99,6 +99,11 @@ export const INSPECTOR_WORDS = {
   maxShown: (shown: number, total: number): string => `The ${n(shown)} most are shown of ${n(total)}.`,
   showMore: "Show more",
   shares: (count: number): string => `shares ${n(count)} ${count === 1 ? "contact" : "contacts"}`,
+  // Control 6 (0.7.7 W8; the owner's drawing of 22 December): a person who shares contacts, added to the case with those contacts.
+  addToCase: "Add to the case",
+  addToCaseName: (name: string, count: number): string => `Add to the case: ${name} and the ${n(count)} ${count === 1 ? "contact" : "contacts"} shared`,
+  addSays: "Adds the person, the contacts they share and the links between them. If they would not all fit, none is added.",
+  inCase: "In the case",
   linkCount: (typeName: string, count: number): string => `${typeName}: ${n(count)}`,
   noLinks: "It has no links in the case's graph.",
 } as const;
@@ -210,7 +215,7 @@ export function linkNotesOf(body: unknown): InspectorNote[] | undefined {
 
 /** The part of a shared contact the inspector reads: the other node, named, and how many contacts it shares. */
 export interface InspectorContact {
-  node: { type: string; properties: Record<string, unknown> };
+  node: { id: string; type: string; properties: Record<string, unknown> };
   shared: number;
 }
 
@@ -227,7 +232,7 @@ export function sharedContactsOf(body: unknown): InspectorContacts | undefined {
     if (!isObject(contact) || !isCount(contact["shared"]) || !isObject(contact["node"])) return undefined;
     const node = contact["node"];
     if (!isText(node["id"]) || !isText(node["type"]) || (node["properties"] !== undefined && !isObject(node["properties"]))) return undefined;
-    contacts.push({ node: { type: node["type"], properties: (node["properties"] as Record<string, unknown> | undefined) ?? {} }, shared: contact["shared"] as number });
+    contacts.push({ node: { id: node["id"] as string, type: node["type"], properties: (node["properties"] as Record<string, unknown> | undefined) ?? {} }, shared: contact["shared"] as number });
   }
   return { contacts, total: body["total"] as number };
 }
@@ -256,6 +261,10 @@ export interface InspectorItem {
   /** A link from the item (an email to GG3b's reader), with its words and its full name; `go`, an item of the graph the module selects
    * in place of following the address (PV-GRAPH item 5: a link's other end). */
   link?: { href: string; words: string; name: string; go?: string };
+  /** Control 6: a person who shares contacts is added to the case, with what they share (the module's alone; the server draws none). */
+  add?: InspectorAction;
+  /** Control 6: the person is in the case already, said in place of the action. */
+  inCase?: string;
   /** More links from the item (a note's own *Change* and *Remove*, GG3d2). */
   links?: { href: string; words: string; name: string }[];
 }
@@ -280,8 +289,13 @@ export interface InspectorForm {
 /** An action of the panel: a button of the module, a link of the server's page, the same words either way. */
 export interface InspectorAction {
   /** What the module does: page the events, or ask who shares contacts. */
-  kind: "events" | "contacts" | "change-link";
+  kind: "events" | "contacts" | "change-link" | "add-pair";
   words: string;
+  /** Control 6: the full name of an *Add to the case* button, and the other end of the pair it adds. */
+  name?: string;
+  otherId?: string;
+  /** Control 6: the person's name, for what is said once they are added. */
+  who?: string;
   /** The server's address for the same (GG3d1 question 3 (a)): the live page with `&link=`/`&node=` and the ask. */
   href: string;
   /** The events' offset, or the contacts' link type and limit. */
@@ -645,6 +659,9 @@ export interface NodeInspection {
   /** PV-GRAPH item 5: the addresses of the row's first two links, which only the caller can make (the map's page and Find connections are
    * the page service's own). Absent: neither is offered. */
   jumps?: { map?: string; relationships?: string };
+  /** Control 6: set where each person who shares contacts is offered *Add to the case* (the module, for a reader the route would answer),
+   * with the ones the reader has added since selecting this item, said as in the case. */
+  share?: { added: ReadonlySet<string> };
 }
 
 /** GG3d3: the risk page's address, with the name the panel showed (said there as "the item you chose", never trusted beyond it). */
@@ -712,11 +729,20 @@ export function nodeInspection(input: NodeInspection): InspectorView {
     const { contacts, total } = ask.answer.body;
     const shown = contacts.length;
     const more = Math.min(CONTACTS_MAX, ask.limit + CONTACTS_STEP);
+    const addSays = input.share !== undefined && shown > 0 ? [INSPECTOR_WORDS.addSays] : [];
     const says = total === 0 ? [INSPECTOR_WORDS.nobodyShares] : shown >= total ? [INSPECTOR_WORDS.allShown(total)] : ask.limit >= CONTACTS_MAX ? [INSPECTOR_WORDS.mostShown(total, shown), INSPECTOR_WORDS.maxShown(shown, total)] : [INSPECTOR_WORDS.mostShown(total, shown)];
     return {
       title: INSPECTOR_WORDS.contactsBy(typeName),
-      says,
-      items: contacts.map((contact) => ({ text: `${inspectorName(contact.node)}, ${INSPECTOR_WORDS.shares(contact.shared)}`, lines: [] })),
+      says: [...says, ...addSays],
+      items: contacts.map((contact) => ({
+        text: `${inspectorName(contact.node)}, ${INSPECTOR_WORDS.shares(contact.shared)}`,
+        lines: [],
+        ...(input.share === undefined
+          ? {}
+          : input.share.added.has(contact.node.id)
+            ? { inCase: INSPECTOR_WORDS.inCase }
+            : { add: { kind: "add-pair" as const, words: INSPECTOR_WORDS.addToCase, name: INSPECTOR_WORDS.addToCaseName(inspectorName(contact.node), contact.shared), href: "", otherId: contact.node.id, who: inspectorName(contact.node), edgeType: type.name } }),
+      })),
       actions: shown < total && ask.limit < CONTACTS_MAX ? [{ kind: "contacts" as const, words: INSPECTOR_WORDS.showMore, href: nodeHref(place, nodeId, { edgeType: type.name, limit: more }), edgeType: type.name, limit: more }] : [],
     };
   });
@@ -752,7 +778,7 @@ export function emptyInspection(): InspectorView {
 /** Every word the view holds, in reading order: the parity of the module's drawing and the server's (GG3d1 case 13). */
 export function inspectionText(view: InspectorView): string[] {
   const out: string[] = [view.heading, ...(view.marking ? [view.marking] : []), ...(view.jumps ?? []).map((j) => j.words)];
-  const item = (i: InspectorItem): string[] => [i.text, ...i.lines, ...(i.link ? [i.link.words] : []), ...(i.links ?? []).map((l) => l.words)];
+  const item = (i: InspectorItem): string[] => [i.text, ...i.lines, ...(i.add ? [i.add.words] : []), ...(i.inCase ? [i.inCase] : []), ...(i.link ? [i.link.words] : []), ...(i.links ?? []).map((l) => l.words)];
   const form = (f: InspectorForm): string[] => [f.title, ...(f.error ? [f.error] : []), ...f.says, ...(f.textarea ? [f.textarea.label, f.textarea.hint] : []), f.submit, ...(f.cancel ? [f.cancel.words] : [])];
   for (const p of view.parts) {
     out.push(p.title, ...p.says, ...p.facts.flatMap((f) => [f.term, f.value]), ...p.items.flatMap(item), ...p.actions.map((a) => a.words));

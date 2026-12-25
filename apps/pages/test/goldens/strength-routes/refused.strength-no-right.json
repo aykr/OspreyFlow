@@ -4,7 +4,7 @@
       "body": {
         "detail": {
           "error": "right_required",
-          "right": "investigate"
+          "right": "work_matches"
         }
       },
       "method": "GET",

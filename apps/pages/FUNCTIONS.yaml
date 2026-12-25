@@ -36,7 +36,7 @@ functions:
     name: "Studio: Model step, proposed link types"
     where: "apps/workspace/src/linktypes/ModelProposals.tsx, packages/glass-shared/src/linktypes/modelProposalsApi.ts, mounted apps/workspace/src/ingest/IngestStudio.tsx:20,219 (shares packages/glass-shared/src/linktypes/http.ts 53 and packages/glass-shared/src/linktypes/linkTypesApi.ts 171)"
     slice: "IS2"
-    scenario: "MP1, MP2, MP3, MP4, MP5, MP6, MP7, MP8, MP9, MP10, MP11, MP12, MP13, MP14, MP15, MP16, MP17"
+    scenario: "MP1, MP2, MP3, MP4, MP5, MP6, MP7, MP8, MP9, MP10, MP11, MP12, MP13, MP14, MP15, MP16, MP17, MP20, MP21, MP22, MP23"
     route: "/studio/model/proposals"
     status: "planned"
   # 0.7.6 item P.B p (D-194): no React original; built to the drawn Load data pages' pattern.
@@ -296,7 +296,7 @@ functions:
     name: "Inspector (link change, notes, events, risk)"
     where: "apps/workspace/src/inspector/; GOV.UK panel apps/pages/modules/graph/liveInspector.ts, apps/pages/tree-govuk/inspector.njk; GOV.UK risk page apps/pages/server/risk.ts"
     slice: "GG3d1"
-    scenario: "B11, IN1, IN2, IN3, IN4, IN5, IN6, IN7, IN8, IN9, IN10, IN11, IN12, IN13, IN14, IN15, IN16, IN17, IN18, IN19, IN20, IN21, IN22, IN23, IN24, IN25, IN26, IN27, IN28, IN29, IN30, IN31, IN32, IN33, IN34, IN35, IN36, IN37, IN38, IN39, IN40, IN41, IN42, IN43, IN44, IN45"
+    scenario: "B11, IN1, IN2, IN3, IN4, IN5, IN6, IN7, IN8, IN9, IN10, IN11, IN12, IN13, IN14, IN15, IN16, IN17, IN18, IN19, IN20, IN21, IN22, IN23, IN24, IN25, IN26, IN27, IN28, IN29, IN30, IN31, IN32, IN33, IN34, IN35, IN36, IN37, IN38, IN39, IN40, IN41, IN42, IN43, IN44, IN45, IN46, IN47, IN48, IN49, IN50"
     route: ""
     status: "planned"
   # The plan has not yet named a build for this row; the inventory's own slice is kept.
@@ -304,7 +304,7 @@ functions:
     name: "Search and the results page"
     where: "apps/workspace/src/search/"
     slice: "R5"
-    scenario: "B4, SP1, SP2, SP3, SP4, SP5, SP6, SP7, SP8, SP9, SP10, SP11, SP12, SP13, SP14, SP15, SP16, SP17, SP18"
+    scenario: "B4, SP1, SP2, SP3, SP4, SP5, SP6, SP7, SP8, SP9, SP10, SP11, SP12, SP13, SP14, SP15, SP16, SP17, SP18, SP19, SP20, SP21, SP22, SP23, SP24, SP25"
     route: ""
     status: "planned"
   # The plan has not yet named a build for this row; the inventory's own slice is kept.
@@ -416,11 +416,12 @@ functions:
     status: "planned"
   # The Trends place (slice GR4d1; the reports and alerts briefs of 28 November 2026: one row is one page). GR4d1 reads and deletes a
   # saved trend, and FC7 cites one in a dossier (adding it to a pack went with R124); GR4d2 builds, previews and saves one, which makes the function whole: its route is written.
+  # 0.7.7 p43: the list draws the first eight saved trends as charts (TB34 to TB39, and TB40, the cards' own actions).
   - id: reports-trends
     name: "Reports: trends, built, previewed, saved, read and deleted"
     where: "apps/workspace/src/reports/TrendsTab.tsx; GOV.UK page apps/pages/server/trends.ts"
     slice: "GR4"
-    scenario: "TB1, TB2, TB3, TB4, TB5, TB6, TB7, TB8, TB9, TB10, TB11, TB12, TB13, TB14, TB15, TB16, TB17, TB18, TB19, TB20, TB21, TB22, TB23, TB24, TB25, TB26, TB27, TB28, TB29, TB30, TB31, TB32, TB33"
+    scenario: "TB1, TB2, TB3, TB4, TB5, TB6, TB7, TB8, TB9, TB10, TB11, TB12, TB13, TB14, TB15, TB16, TB17, TB18, TB19, TB20, TB21, TB22, TB23, TB24, TB25, TB26, TB27, TB28, TB29, TB30, TB31, TB32, TB33, TB34, TB35, TB36, TB37, TB38, TB39, TB40"
     route: "/reports/trends"
     status: "planned"
   # The report canvas (FS6, FC12; R99, R100): the case's reports, one read with each reader's own figures, and its forms for an

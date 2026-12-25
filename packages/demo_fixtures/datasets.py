@@ -105,8 +105,18 @@ CYBER_INTRUSION = SeedDataset(
     domains=("stix",),
 )
 
+#: 0.7.7 DEMO-P (D-391): a council's counter-fraud case (`demo_fixtures.public_money`).
+PUBLIC_MONEY = SeedDataset(
+    id="public-money",
+    name="Public money (synthetic)",
+    source="public-money-fixture",
+    case_name="Public money (synthetic demo)",
+    domains=("fibo",),
+)
+
 SEED_DATASETS: tuple[SeedDataset, ...] = (
     ENRON, FIXTURE_CORP, HMP, LEDGER, PAYSIM, SCENARIOS, PID, PID_SCALE, CYBER_INTRUSION,
+    PUBLIC_MONEY,
 )  # fmt: skip
 
 

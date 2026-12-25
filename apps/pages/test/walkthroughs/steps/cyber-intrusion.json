@@ -1,0 +1,48 @@
+{
+  "pack": "cyber-intrusion",
+  "case": "Cyber intrusion (synthetic demo)",
+  "_note": "DEMO-C (0.7.7): the R200 frame (the pack's first screens); the eight steps' assertions are in packs/cyber-intrusion.spec.ts, read from `expect` here. `expect` is written from the generator and held to it by test_cyber_intrusion_story.py. The locators are readings of the pages' words, not yet run.",
+  "steps": [
+    {
+      "name": "Your cases lists the pack's case",
+      "go": "/cases",
+      "find": [
+        {
+          "role": "heading",
+          "name": "Your cases"
+        },
+        {
+          "role": "link",
+          "name": "{case}"
+        }
+      ]
+    },
+    {
+      "name": "The case opens",
+      "follow": {
+        "role": "link",
+        "name": "{case}"
+      },
+      "find": [
+        {
+          "role": "main"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "question": "Whose servers did the engineering workstation call at 02:14",
+    "server": "203.0.113.47",
+    "actor": "Harbour Kestrel",
+    "campaign": "Operation Tidewater",
+    "engineer": "Ottoline Ferrand-Wyke",
+    "engineer_family": "Ferrand-Wyke",
+    "odd_host": "192.0.2.88",
+    "dossier_start": "Harbour Kestrel's Operation Tidewater reached",
+    "hosts": [
+      "192.0.2.14",
+      "192.0.2.31",
+      "192.0.2.57"
+    ]
+  }
+}

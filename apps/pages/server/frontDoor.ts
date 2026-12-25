@@ -17,7 +17,7 @@ import type { Conduit } from "./conduit.js";
 import { conduitFor, v1 } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import { cardsFor, needsYouView } from "./home.js";
-import { SessionEnded } from "./accessToken.js";
+import { SessionEnded } from "../areas/shell/server/accessToken.js";
 import { refusalWords } from "./views/studioWords.js";
 import { rightsOfPerson } from "./mayDo.js";
 import { roleNamesOf, startsFor } from "./views/welcomeWords.js";
@@ -43,6 +43,13 @@ export const FRONT_DOOR_WORDS = {
   needsYouTitle: "Needs you",
   needsYouLead: "These are waiting for you to decide or act on.",
   nothing: "Nothing needs you just now.",
+  // 063 (the owner's yes to 060's answer): Needs you says what it covers, only the parts the person's rights reach, and where the alerts are.
+  nothingCovers: (parts: readonly string[]): string => `Nothing needs you just now: ${parts.join(", ")}.`,
+  partPromotion: "no promotion to review",
+  partLinkType: "no link type to decide",
+  partScheduledLoad: "no scheduled load to look at",
+  alertsAre: "Alerts are in",
+  alertsPlace: "Rules and alerts",
   needsYouUnread: "What needs you could not be read just now. Try again shortly.",
   placesTitle: "Places",
   placesLead: "Choose what you want to do.",
@@ -181,7 +188,19 @@ export async function needsYouGet(req: Request, res: Response): Promise<void> {
   }
   const served = (req.app.locals["pagePaths"] as ReadonlySet<string> | undefined) ?? new Set<string>();
   const view = needsYouView(body, served);
-  res.render("needs-you", { title: FRONT_DOOR_WORDS.needsYouTitle, page: "needs-you", words: FRONT_DOOR_WORDS, view });
+  // 063: what this page covers is said only for the parts the person's rights reach (a part they have no right to is not named), and the
+  // alerts' place is linked only for one who holds it. Rights unread: the one part no right gates (a person's own scheduled loads).
+  const rightsRead = await read(await conduitOf(req), v1("me", "rights"));
+  const raw = (rightsRead as { rights?: unknown } | undefined)?.rights;
+  const rights = new Set<string>(rightsRead !== "ended" && Array.isArray(raw) ? raw.filter((r): r is string => typeof r === "string") : []);
+  const covers = [
+    ...(rights.has("review_promotions") ? [FRONT_DOOR_WORDS.partPromotion] : []),
+    ...(rights.has("accept_types") ? [FRONT_DOOR_WORDS.partLinkType] : []),
+    FRONT_DOOR_WORDS.partScheduledLoad,
+  ];
+  // 075 item 7: the place check `places.ts` uses (Rules and alerts opens on `read_alert_queue` and one of its other rights), not the one right.
+  const alertsHref = rights.has("read_alert_queue") && placesFor(rights).includes("rules") && served.has("/alert-queue") ? "/alert-queue" : null;
+  res.render("needs-you", { title: FRONT_DOOR_WORDS.needsYouTitle, page: "needs-you", words: FRONT_DOOR_WORDS, view, covers, alertsHref });
 }
 
 /** `/places`: the launcher, each place the person's rights open. */

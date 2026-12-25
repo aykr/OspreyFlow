@@ -6,8 +6,10 @@ graph.
 
 Writes the graph `demo_fixtures.cyber_intrusion.graph()` makes from its STIX 2.1 bundle — a threat
 actor, a campaign, a backdoor, two command-and-control servers, the indicators and the observed
-traffic — into the dataset `cyber-intrusion` (ADR-099), and makes its case, whose `domains` are
-`stix` (ADR-126) unless the install gives a starter's. Run inside the deployment's network by
+traffic — and the second part's (`cyber_intrusion_story`: the phished engineer, the email, the flaw,
+the named hosts) into the dataset `cyber-intrusion` (ADR-099), and makes its case, whose
+`domains` are `stix` (ADR-126) whatever starter the install chose. Run inside the deployment's
+network by
 `scripts.seed_internal`, as every seed is. Running it twice changes nothing: every id is fixed, and
 the store merges a write of an element it holds.
 """
@@ -26,7 +28,7 @@ from services.api.dataset_scope import stamping
 from adapters.graph_arcadedb.adapter import GraphArcadeDBAdapter
 from adapters.graph_arcadedb.client import ArcadeDBClient, ArcadeDBConfig
 from conduit_common.identity import now_utc
-from demo_fixtures import cyber_intrusion
+from demo_fixtures import cyber_intrusion, cyber_intrusion_story
 from demo_fixtures.datasets import CYBER_INTRUSION
 from ontology.handling import load_uk_le_scheme
 from ontology.packs import load_deployment_ontology
@@ -48,16 +50,29 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("--clearance", default=os.environ.get("OSPREY_CLEARANCE", "OFFICIAL"))
     args = parser.parse_args(argv)
+    stix_domains(args)
     check_case_arguments(parser, args)
     return args
 
 
+def stix_domains(args: argparse.Namespace) -> None:
+    """The case is a STIX case whatever starter the install chose (DEMO-C, the adviser's answer 2):
+    the walk deployment's starter is a crime one, and its packs would leave the case without
+    ThreatActor, Campaign and the rest. The seed's own `stix` is set, as `ensure_case` does, only
+    while nobody has chosen."""
+    args.case_domains = ",".join(CYBER_INTRUSION.domains)
+
+
 def node_writes(load_id: str) -> list[NodeWrite]:
-    return [_node_write(node, load_id) for node in cyber_intrusion.graph().nodes]
+    return [
+        _node_write(node, load_id) for node in cyber_intrusion_story.all_nodes_and_edges().nodes
+    ]
 
 
 def edge_writes(load_id: str) -> list[EdgeWrite]:
-    return [_edge_write(edge, load_id) for edge in cyber_intrusion.graph().edges]
+    return [
+        _edge_write(edge, load_id) for edge in cyber_intrusion_story.all_nodes_and_edges().edges
+    ]
 
 
 def _node_write(node: Node, load_id: str) -> NodeWrite:
@@ -100,7 +115,8 @@ async def _run(args: argparse.Namespace) -> int:
         await client.aclose()
     print(
         f"Seeded the cyber intrusion: {len(nodes)} nodes and {len(edges)} links from a STIX 2.1 "
-        f"bundle of {len(cyber_intrusion.stix_objects())} objects."
+        f"bundle of {len(cyber_intrusion.stix_objects())} objects and a second part of "
+        f"{len(cyber_intrusion_story.stix_objects())}."
     )
     return 0
 

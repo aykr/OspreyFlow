@@ -8,7 +8,7 @@ import { expect, test } from "@playwright/test";
 import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { MANAGE_PEOPLE, account, adminConduit } from "../adminPeopleConduit.js";
-import { MemorySessionStore } from "../../../server/sessionStore.js";
+import { MemorySessionStore } from "../../../areas/shell/server/sessionStore.js";
 import { main } from "../../../server/start.js";
 import type { Running } from "../../../server/start.js";
 import { generateSecret } from "../../support/secret.js";
@@ -20,7 +20,7 @@ import { bearer } from "../../support/studioWorld.js";
 // (Policies, slice AD3u) and Demo packs (slice AD3w), as React orders the groups. Themes (slice AD4b) follows System in Running: the GOV.UK
 // tree's own section, offered on the right to administer the system.
 // The GOV.UK frame's place, account link and footer (FRM1) around the index's own.
-const INDEX_TAB_ORDER = ["a: Skip to main content", "a: Home", "a: Admin", "a: Your account", "button: Sign out", "input: ", "button: Search", "a: How access works: units, roles, cases and data", "a: Organisation and units", "a: People", "a: Sign-in and access", "a: Roles and rights", "a: Grading scheme", "a: Datasets", "a: Cases", "a: Connections", "a: Demo packs", "a: Menu", "a: Themes", "a: System", "a: System map", "a: API reference", "a: Back to Home", ...FOOTER_TAB_STOPS];
+const INDEX_TAB_ORDER = ["a: Skip to main content", "a: Home", "a: Admin", "a: Your account", "button: Sign out", "input: ", "button: Search", "a: How access works: units, roles, cases and data", "a: Organisation and units", "a: People", "a: Sign-in and access", "a: Roles and rights", "a: Grading scheme", "a: Datasets", "a: Cases", "a: Connections", "a: Demo packs", "a: Menu", "a: Themes", "a: System", "a: System map", "a: API register", "a: Back to Home", ...FOOTER_TAB_STOPS];
 // 071: v9's How access works at the index's top, and its two Running the service cards, System map and API reference (0.7.6).
 
 let assets: Assets;

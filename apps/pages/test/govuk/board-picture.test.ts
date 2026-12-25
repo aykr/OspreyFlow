@@ -34,7 +34,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildAssets } from "../../scripts/assets.mjs";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { BOARDS_WORDS, CENSUS, boardView } from "../../server/views/boardsWords.js";
 import { testClock } from "../support/clock.js";
 import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";

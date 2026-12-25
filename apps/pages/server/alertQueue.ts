@@ -25,14 +25,15 @@
  *
  * It is the GOV.UK tree's alone for now: a GOV.UK page may exist before its Default twin (the owner, 24 November 2026).
  */
-import { safeReturnTo } from "./loginState.js";
+import { safeReturnTo } from "./safeReturnTo.js";
 import { refusalWords } from "./views/studioWords.js";
 import { answerRefusal } from "./rulesRefused.js";
 import { showRulesAndAlerts } from "./rulesAndAlerts.js";
+import { leafHref, leafToChoose } from "./views/rulesAndAlertsNav.js";
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -51,7 +52,7 @@ interface Settings {
 /** What the template draws, and the status it is sent with. */
 type View =
   | { kind: "table"; caption: string; caseName: string; rows: QueueRow[]; filters: FilterForm; pager: Pager | null }
-  | { kind: "cases"; cases: CaseLink[] }
+  | { kind: "cases"; lede?: string; cases: CaseLink[] }
   | { kind: "empty" | "unreadable" | "message"; message: string; filters?: FilterForm; next?: { text: string; href: string } }
   | { kind: "wrong"; filters: FilterForm };
 
@@ -90,12 +91,20 @@ function draw(res: Response, status: number, view: View): void {
 
 async function alertQueueGet(req: Request, res: Response): Promise<void> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     res.status(503).render("error", ALERT_QUEUE_WORDS.unavailable);
     return;
   }
   const asked: unknown = req.query["case"];
+  // 0.7.7 (seat5 007, 009): `then=<leaf>`, with no case, is the choosing step of a menu leaf that needs a case: the same list of cases, each
+  // leading to that leaf's page for the case. Anything but a leaf of a case-choosing group, or `then` beside a case, is a path nothing serves.
+  const thenAsked: unknown = req.query["then"];
+  const then = thenAsked === undefined ? null : typeof thenAsked === "string" ? (leafToChoose(thenAsked) ?? undefined) : undefined;
+  if (then === undefined || (then !== null && asked !== undefined && asked !== "")) {
+    notFound(res);
+    return;
+  }
   // A case id is a plain name (`plainName.ts`, the rule `packTrends.ts` holds too), or the page is refused as a path nothing serves and the
   // Conduit is not asked: a slash (the Conduit decodes `%2F` before it routes) or a dot segment would send the read to another route of the
   // Conduit, such as `explain_alert`, which writes an audit row, as the person.
@@ -111,21 +120,26 @@ async function alertQueueGet(req: Request, res: Response): Promise<void> {
   const form = (errors: string[] = []): FilterForm => ({ caseId: caseId ?? "", selects: filters.selects, olderThan: filters.olderThan, errors, applied: errors.length > 0 || req.query["from"] === "form" });
   // Batch 9: the tree's Alerts leaf follows the status filter (Open alerts by default, Closed alerts for closed; neither for all).
   // Group 4, gap row 12: the all-cases page, where the navigation lands, draws the tree too, Open alerts current.
-  if (caseId === null) showRulesAndAlerts(req, res, null, filters.status === "closed" ? "alerts-closed" : "alerts-open");
+  if (caseId === null) showRulesAndAlerts(req, res, null, then !== null ? null : filters.status === "closed" ? "alerts-closed" : "alerts-open");
   else showRulesAndAlerts(req, res, caseId, filters.status === "closed" ? "alerts-closed" : filters.status === "active" ? "alerts-open" : null);
   if (caseId !== null && filters.wrong) {
     // A day count typed out of range: said before any call (Q1 (a)), never the route's 422.
     draw(res, 400, { kind: "wrong", filters: form([ALERT_QUEUE_WORDS.filters.olderWrong]) });
     return;
   }
-  let conduit: Conduit;
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
   } catch (error) {
     // The provider would not renew the token and the session is ended: the app answers with the sign-in redirect (`app.ts`).
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: alert queue: the person's access could not be prepared (502)");
     res.status(502).render("error", ALERT_QUEUE_WORDS.unavailable);
+    return;
+  }
+  // Signed in and a Conduit set: checked above, with nothing awaited since.
+  if (conduit === undefined) {
+    res.status(503).render("error", ALERT_QUEUE_WORDS.unavailable);
     return;
   }
   if (caseId === null) {
@@ -135,6 +149,7 @@ async function alertQueueGet(req: Request, res: Response): Promise<void> {
     const cases = reply.status === 200 ? caseList(reply.json) : undefined;
     if (cases === undefined) draw(res, 502, { kind: "message", message: ALERT_QUEUE_WORDS.casesUnreadable });
     else if (cases.length === 0) draw(res, 200, { kind: "message", message: ALERT_QUEUE_WORDS.noCases });
+    else if (then !== null) draw(res, 200, { kind: "cases", lede: ALERT_QUEUE_WORDS.chooseFor(then.text), cases: caseLinks(cases, false, false, (id) => leafHref(then, id)) });
     else draw(res, 200, { kind: "cases", cases: caseLinks(cases, filters.status === "closed", req.query["show"] === "mine") });
     return;
   }

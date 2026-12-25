@@ -223,8 +223,8 @@ proof-of-concept shape the claims run is placed beside the shared folders' pods,
 so its Job is made without that placement (the claim is free once they are stopped):
 
 ```bash
-kubectl -n <namespace> scale deployment/api deployment/worker deployment/report-sync --replicas=0
-kubectl -n <namespace> wait --for=delete pod -l 'app.kubernetes.io/name in (api,worker,report-sync)' --timeout=10m
+kubectl -n <namespace> scale deployment/api deployment/worker --replicas=0
+kubectl -n <namespace> wait --for=delete pod -l 'app.kubernetes.io/name in (api,worker)' --timeout=10m
 S=$(( $(date +%s) / 60 ))
 kubectl -n <namespace> create job "ospreyflow-backup-$S" --from=cronjob/ospreyflow-backup
 if kubectl -n <namespace> get cronjob ospreyflow-backup-claims >/dev/null 2>&1; then
@@ -236,9 +236,9 @@ fi
 kubectl -n <namespace> wait --for=jsonpath='{.status.conditions[0].status}'=True "job/ospreyflow-backup-$S" --timeout=6h
 kubectl -n <namespace> get job "ospreyflow-backup-$S" -o jsonpath='{.status.succeeded}' | grep -qx 1 \
   || echo "the backup did not finish: read its log before upgrading"
-# The upgrade itself (the install's runbook), then the Conduit, the workers and the report sync start
+# The upgrade itself (the install's runbook), then the Conduit and the workers start
 # with it; if there is no upgrade after all, start them again:
-kubectl -n <namespace> scale deployment/api deployment/worker deployment/report-sync --replicas=1
+kubectl -n <namespace> scale deployment/api deployment/worker --replicas=1
 ```
 
 **A restore** of set `<set>` (it replaces what ArcadeDB, ClickHouse and the claims hold), **for one copy of
@@ -279,9 +279,10 @@ time (`sets` prints it), by the platform team's own RDS procedure. RDS keeps poi
 (`backup_retention_period`, AWS's maximum), and the sets expire a day sooner, at 34: RDS's earliest restorable
 point lags its retention by up to a day, and S3's expiry rounds up to midnight UTC, so every set kept in the bucket
 can be met by it. That brings
-back every database on the instance together: `ospreyflow` (with the report mart, the schema `osprey_reports`),
-the gateway's `litellm` and, with Superset on, Superset's `superset` (ADR-148 Amendment 11; Superset is not offered from 0.7.5 (ADR-156), removed in 0.7.6); Superset and the
-report sync are among the writers step 2 stops, so neither writes to the old instance meanwhile. The new instance may be started at once,
+back every database on the instance together: `ospreyflow` and the gateway's `litellm`. (Before 0.7.7 it also brought
+back the report sync's tables, the schema `osprey_reports`, and with Superset on, Superset's `superset` (ADR-148 Amendment 11; Superset
+was removed in 0.7.6, ADR-156, and the report sync in 0.7.7): a point restored from before 0.7.7 brings them back too, and the
+deployment's first start drops the reporting tables and their login again.) The new instance may be started at once,
 since restoring it takes a while; **the deployment is pointed at it only after step 2**, once nothing that
 writes runs:
 
@@ -429,7 +430,7 @@ platform's disks, network and S3 differ, and a real database is larger.
 | **End to end, destroyed → restored and compared** | **70.8 s** | stopping and starting, not data |
 
 **What the 70.8 s leaves out.** One pod stood for the Conduit and the workers; the real Conduit, workers
-and report sync are stopped and started around the restore too, and their start (the Conduit's above all)
+are stopped and started around the restore too, and their start (the Conduit's above all)
 adds to it, as does the managed database's point-in-time restore. At this size the data is negligible and
 the restore is the stores' stop and start; a real restore's time grows with the set. Measure it again on
 the client's development namespace (the rehearsal the deployment's plan asks for) before production holds real data.

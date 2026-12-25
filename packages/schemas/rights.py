@@ -56,7 +56,7 @@ class Right(StrEnum):
     RESOLVE_ENTITIES = "resolve_entities"  # I5, Editor
     RECORD_ASSESSMENT = "record_assessment"  # I6, Editor: judgements, gaps, assumptions
     # I7. What the routes enforce (the owner, 26 November 2026): Editor on the case to ask a
-    # question and for will read; Viewer to read a case's conversation, which needs INVESTIGATE,
+    # question and for will read; Viewer to read a case's conversation, which needs WORK_BRIEF (S1),
     # not this right (`services/api/questions.py`). The query builder's patterns/ask is at Viewer
     # (ADR-129).
     ASK_MODEL = "ask_model"
@@ -143,9 +143,10 @@ class Right(StrEnum):
     # a holder gives it on, as a single grant or through a custom role (ADR-145 Amendment 24).
     # Adding a unit stays Manage people's until the owner rules (the review's S1).
     MANAGE_ORGANISATION = "manage_organisation"
-    MANAGE_DASHBOARDS = "manage_dashboards"  # A3
     OPERATE_SCHEDULES = "operate_schedules"  # A4
-    MANAGE_ONTOLOGY = "manage_ontology"  # A5
+    # `manage_ontology` (A5) is retired to nothing (0.7.7; the owner's yes of 23 December 2026,
+    # adviser 030): it guarded nothing once API-3e removed `/v1/admin/link-types`
+    # (`RETIRED_TO_NOTHING`).
     MANAGE_GEOSPATIAL = "manage_geospatial"  # A6
     READ_AUDIT = "read_audit"  # A7
     READ_EXPORT_LEDGER = "read_export_ledger"  # A8
@@ -161,9 +162,71 @@ class Right(StrEnum):
     # case and pin it on the map. The Analyst and the Data engineer hold it; a site plan's grid,
     # whose cells become graph items, still asks `edit_graph`.
     ADD_SITE_PLANS = "add_site_plans"  # M1
+    # S1 (0.7.7; RR-1 step S1; the owner's answers of 22 December 2026, 015): `investigate`'s parts,
+    # one feature each. A route that asked `investigate` asks the part its feature is
+    # (`SPLIT_RIGHTS`).
+    WORK_GRAPH = "work_graph"  # the Graph, the map and the timeline: records and links
+    SEARCH_RECORDS = "search_records"  # both searches and their suggestions
+    WORK_BOARDS = "work_boards"  # boards and sketches
+    WORK_DOSSIERS = "work_dossiers"  # dossiers
+    WRITE_CASE_REPORTS = "write_case_reports"  # case reports and their export
+    READ_DOCUMENTS = "read_documents"  # documents and conversations
+    # the case's brief, purpose, questions, assumptions, gaps and judgements
+    WORK_BRIEF = "work_brief"
+    # monitoring inside a case: patterns, rules, queues, watches, trends
+    WATCH_IN_CASE = "watch_in_case"
+    # probable matches inside a case, its link types and strength influencers
+    WORK_MATCHES = "work_matches"
+    # S1: `administer_system`'s parts, one Admin section each; `administer_system` stays as their
+    # bundle.
+    MANAGE_MARKINGS = "manage_markings"  # Admin › Markings and the grading scheme
+    MANAGE_DATASETS = "manage_datasets"  # Admin › Datasets
+    MANAGE_CASES = "manage_cases"  # Admin › Cases
+    MANAGE_CONNECTIONS = "manage_connections"  # Admin › Connections
+    # Admin › Themes, Menu and Settings (run quotas with operate_schedules)
+    MANAGE_APPEARANCE = "manage_appearance"
+    MANAGE_PRIVATE_RULES = "manage_private_rules"  # Admin › Private rules
+    # Admin › System (and its dataset owners' setting), System map, API register, Demo packs
+    MANAGE_SYSTEM = "manage_system"
 
 
 R = Right
+
+#: S1: each split right and its parts. A holder of the whole holds every part with the capabilities
+#: it held the whole with, built-in roles, custom roles, a right given singly and the old roles
+#: alike (`rights_for`, `ROLE_TABLE`), so nobody gains or loses anything on upgrade
+#: (`tests/services/api/test_rights_split_line.py`).
+SPLIT_RIGHTS: dict[Right, frozenset[Right]] = {
+    R.INVESTIGATE: frozenset({
+        R.WORK_GRAPH, R.SEARCH_RECORDS, R.WORK_BOARDS, R.WORK_DOSSIERS, R.WRITE_CASE_REPORTS,
+        R.READ_DOCUMENTS, R.WORK_BRIEF, R.WATCH_IN_CASE, R.WORK_MATCHES,
+    }),
+    R.ADMINISTER_SYSTEM: frozenset({
+        R.MANAGE_MARKINGS, R.MANAGE_DATASETS, R.MANAGE_CASES, R.MANAGE_CONNECTIONS,
+        R.MANAGE_APPEARANCE, R.MANAGE_PRIVATE_RULES, R.MANAGE_SYSTEM,
+    }),
+}  # fmt: skip
+
+#: S1 (015, question 3): `investigate` is retired: read as its parts wherever it is named (a token,
+#: a stored custom role, an old role), held in no role's table and offered to no one.
+#: `administer_system` stays a right of its own, the bundle of all of Admin, held beside its parts.
+KEEP_SPLIT_WHOLE: frozenset[Right] = frozenset({R.ADMINISTER_SYSTEM})
+
+
+def with_parts(rights: Iterable[Right]) -> set[Right]:
+    """The rights, each split one read as its parts (kept itself only while `KEEP_SPLIT_WHOLE` names
+    it)."""
+    out: set[Right] = set()
+    for right in rights:
+        if right in SPLIT_RIGHTS:
+            out |= SPLIT_RIGHTS[right]
+            if right in KEEP_SPLIT_WHOLE:
+                out.add(right)
+        else:
+            out.add(right)
+    return out
+
+
 C = Capability
 
 
@@ -187,7 +250,7 @@ ROLE_TABLE: dict[str, dict[Right, frozenset[Capability]]] = {
         R.CREATE_CASE: caps("c"),
         R.WORK_CASES: caps("rcud"),
         R.REMOVE_CASE: caps("d"),
-        R.EXPORT: caps("rc"),
+        R.EXPORT: caps("c"),  # its read left with `GET /v1/me/exports` (API-3e, 0.7.7)
         R.EXPORT_OVERRIDE: caps("c"),
         R.INVESTIGATE: caps("rcud"),
         R.EDIT_GRAPH: caps("cud"),
@@ -227,7 +290,7 @@ ROLE_TABLE: dict[str, dict[Right, frozenset[Capability]]] = {
         R.READ_RULE_AUDIT: caps("r"),
         R.READ_HELD_ROWS: caps("r"),
         R.DECIDE_HELD_ROWS: caps("u"),
-        R.LOAD_SCREENING_LISTS: caps("rcu"),
+        R.LOAD_SCREENING_LISTS: caps("rcu"),  # read: GET /v1/screening-lists, in its body
         R.EDIT_PIPELINES: caps("rcu"),
         R.VERIFY_PIPELINES: caps("ru"),
         R.PUBLISH_PIPELINES: caps("rcu"),
@@ -249,15 +312,13 @@ ROLE_TABLE: dict[str, dict[Right, frozenset[Capability]]] = {
         R.REMOVE_CASE: caps("d"),
         R.ASK_MODEL: caps("rcu"),
         R.READ_RULE_AUDIT: caps("r"),
-        R.LOAD_SCREENING_LISTS: caps("rcu"),
+        R.LOAD_SCREENING_LISTS: caps("rcu"),  # read: GET /v1/screening-lists, in its body
         R.MANAGE_STRENGTH_INFLUENCERS: caps("rcu"),
         R.SCHEDULE_PIPELINES: caps("rud"),
         R.REVERT_LOADS: caps("u"),
         R.ADMINISTER_SYSTEM: caps("rcud"),
         R.MANAGE_PEOPLE: caps("rcud"),
-        R.MANAGE_DASHBOARDS: caps("rcud"),
         R.OPERATE_SCHEDULES: caps("ru"),
-        R.MANAGE_ONTOLOGY: caps("rud"),
         R.MANAGE_GEOSPATIAL: caps("rcud"),
         R.READ_AUDIT: caps("r"),
         R.READ_EXPORT_LEDGER: caps("r"),
@@ -277,7 +338,8 @@ ROLE_TABLE: dict[str, dict[Right, frozenset[Capability]]] = {
     "rule_author": {
         R.READ_ALERT_QUEUE: caps("r"),
         R.TRIAGE_ALERTS: caps("rcu"),
-        R.AUTHOR_RULES: caps("rcu"),
+        # Its create left with `POST …/rules/import` and `…/rules/sentence` (API-3e, 0.7.7).
+        R.AUTHOR_RULES: caps("ru"),
     },
 }
 
@@ -290,6 +352,34 @@ ROLE_LABELS: dict[str, str] = {
     "reports_viewer": "Reports Viewer",
     "rule_author": "Rule author",
 }
+
+#: S1: what each part's own routes carry (read, create, update, delete), as the registry says and
+#: `test_role_table.py` holds: a role holds a part with the whole's capabilities, narrowed to these
+#: (RR-1: a right is held with the capabilities its routes carry).
+PART_CAPABILITIES: dict[Right, frozenset[Capability]] = {
+    R.WORK_GRAPH: caps("rcud"), R.SEARCH_RECORDS: caps("r"), R.WORK_BOARDS: caps("rcud"),
+    R.WORK_DOSSIERS: caps("rcud"), R.WRITE_CASE_REPORTS: caps("rcud"),
+    R.READ_DOCUMENTS: caps("rcu"), R.WORK_BRIEF: caps("rcud"), R.WATCH_IN_CASE: caps("rc"),
+    R.WORK_MATCHES: caps("ru"), R.MANAGE_MARKINGS: caps("rcud"), R.MANAGE_DATASETS: caps("rud"),
+    R.MANAGE_CASES: caps("ru"), R.MANAGE_CONNECTIONS: caps("rc"), R.MANAGE_APPEARANCE: caps("ud"),
+    R.MANAGE_PRIVATE_RULES: caps("ru"), R.MANAGE_SYSTEM: caps("ru"),
+}  # fmt: skip
+
+
+def _parts_in(table: dict[str, dict[Right, frozenset[Capability]]]) -> None:
+    """S1: each role's split right becomes its parts, each with the capabilities the whole was held
+    with, as far as the part's own routes carry them (`PART_CAPABILITIES`)."""
+    for held in table.values():
+        for whole, parts in SPLIT_RIGHTS.items():
+            if whole in held:
+                kept = held[whole]
+                for part in parts:
+                    held[part] = held.get(part, frozenset()) | (kept & PART_CAPABILITIES[part])
+                if whole not in KEEP_SPLIT_WHOLE:
+                    del held[whole]
+
+
+_parts_in(ROLE_TABLE)
 
 #: Each built-in role's rights, as the Conduit has always read them: the table's, without the
 #: capabilities.
@@ -327,7 +417,18 @@ RETIRED_RIGHTS: dict[str, Right] = {
 }
 # `propose_link_type` (FC8 part 2) is retired to nothing (C-2332): it guarded no route, so a stored
 # role naming it reads as holding nothing in its place, its name dropped on read as any unknown one
-# is.
+# is. `manage_dashboards` (A3) is retired to nothing the same way (0.7.7 item 8.3, D-372, D-380):
+# dashboard accounts are removed, and nobody gains a right in its place. `manage_ontology` (A5) is
+# retired to nothing the same way (0.7.7; the owner's yes of 23 December 2026, adviser 030).
+
+#: Rights retired to nothing that a role being saved may not name, refused in words
+#: (`retired_right`, `services/api/custom_roles.py`) rather than as a name this deployment does not
+#: know: each with why. A stored role or a token naming one still reads without error, as holding
+#: nothing in its place.
+RETIRED_TO_NOTHING: dict[str, str] = {
+    # The link-type routes it guarded (`/v1/admin/link-types`) left in API-3e (0.7.7).
+    "manage_ontology": "the routes it guarded were removed",
+}
 
 #: The roles before ADR-112, each kept to the rights it already conferred, for the transition.
 LEGACY_ROLE_RIGHTS: dict[str, frozenset[Right]] = {
@@ -342,9 +443,12 @@ LEGACY_ROLE_RIGHTS: dict[str, frozenset[Right]] = {
 #: by someone who holds it, so that a holder of `manage_people` alone cannot give themselves
 #: `administer_system` (ADR-145 Amendment 5, pending the owner's answer to L2.5 Q3b).
 ADMINISTRATION_RIGHTS = frozenset({
-    R.ADMINISTER_SYSTEM, R.MANAGE_PEOPLE, R.MANAGE_ORGANISATION, R.MANAGE_DASHBOARDS,
-    R.OPERATE_SCHEDULES, R.MANAGE_ONTOLOGY, R.MANAGE_GEOSPATIAL, R.READ_AUDIT, R.READ_EXPORT_LEDGER,
+    R.ADMINISTER_SYSTEM, R.MANAGE_PEOPLE, R.MANAGE_ORGANISATION,
+    R.OPERATE_SCHEDULES, R.MANAGE_GEOSPATIAL, R.READ_AUDIT, R.READ_EXPORT_LEDGER,
     R.MANAGE_MODELS,
+    # S1: administer_system's parts are administration rights as it is: only a holder may give one.
+    R.MANAGE_MARKINGS, R.MANAGE_DATASETS, R.MANAGE_CASES, R.MANAGE_CONNECTIONS, R.MANAGE_APPEARANCE,
+    R.MANAGE_PRIVATE_RULES, R.MANAGE_SYSTEM,
 })  # fmt: skip
 
 #: A right whose name on screen is not its id with spaces (RIGHT_NAMES in the Glass's
@@ -353,6 +457,7 @@ RIGHT_NAMES: dict[str, str] = {
     "edit_target_model": "Edit domain model",
     "manage_organisation": "Manage the organisation",  # C3 (R101), as the prototype names it
     "manage_geospatial": "Manage maps",  # the 6 December prototype's name, as the Glass gives it
+    "watch_ask": "See who watches Ask AI's safeguards",  # 061, as the Glass gives it
     # R94's own names for them.
     "verify_submitted": "Verify submitted data",
     "merge_submitted": "Merge submitted data",
@@ -411,7 +516,11 @@ def rights_for(
             held.add(_BY_VALUE[role[len(SINGLE_RIGHT_PREFIX) :]])
         if custom is not None and role.startswith(CUSTOM_ROLE_PREFIX):
             held |= set(custom.get(role[len(CUSTOM_ROLE_PREFIX) :], ()))
-    return frozenset(held)
+    # S1: a split right, however it came (a single grant, a custom role stored before the split, an
+    # old role), is its parts. `investigate` is retired: nobody's rights name it, a holder of all
+    # nine parts included (adviser 029: since S1-P every page asks the parts, as every route does;
+    # `test_rights_split_line.py`'s `test_no_page_checks_the_word_investigate`).
+    return frozenset(with_parts(held))
 
 
 class MeResponse(BaseModel):
@@ -444,8 +553,8 @@ class RightsResponse(BaseModel):
 
 
 class WelcomeState(BaseModel):
-    """`GET /v1/me/welcome` and `POST /v1/me/welcome/seen` (0.7.5 group 4, task FC16; R100):
-    whether the signed-in person has
+    """`POST /v1/me/welcome/seen` (0.7.5 group 4, task FC16; R100; `GET /v1/me/welcome` left in
+    0.7.7, the flag is `welcome_seen` on `GET /v1/me`): whether the signed-in person has
     seen the Welcome page, and when they first did. Their own flag alone."""
 
     seen: bool

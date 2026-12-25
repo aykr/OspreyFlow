@@ -15,7 +15,7 @@
  */
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 
-import { isV1Path, rawPathOf } from "./v1.js";
+import { isV1Path, rawPathOf } from "../areas/shell/server/v1.js";
 
 /** Sixty seconds, as nginx's `client_body_timeout`. */
 export const DEFAULT_BODY_STALL_MS = 60_000;

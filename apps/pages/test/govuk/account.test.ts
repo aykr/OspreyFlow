@@ -33,13 +33,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { accountPage } from "../../server/account.js";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ACCOUNT_WORDS, roleSaid } from "../../server/views/accountWords.js";
 import { testClock } from "../support/clock.js";
 import { FRAME_READS } from "../support/frameRead.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const SUBJECT = "sub-0000-synthetic-subject";
 
@@ -65,7 +66,7 @@ const SCHEME = {
 let schemeAnswer: () => Said = () => ({ status: 200, body: SCHEME });
 const NAMES_PATH = "/v1/units/display-names";
 /** The person's rights, the frame's own read (`GET /v1/me/rights`, `server/places.ts`): Rules and alerts opens with read_alert_queue. */
-const RULES_RIGHTS = ["investigate", "read_alert_queue", "triage_alerts"];
+const RULES_RIGHTS = [...INVESTIGATE_PARTS, "read_alert_queue", "triage_alerts"];
 let rightsAnswer: () => Said = () => ({ status: 200, body: { rights: RULES_RIGHTS } });
 
 async function meConduit(token: string, answer: () => { status: number; body: unknown } | "hang"): Promise<MeConduit> {
@@ -173,7 +174,7 @@ describe("Your account as the frozen v9 prototype draws it (adviser 045 item 3)"
   });
 
   it("AV3: access control: Alerts you have claimed is offered only to a person whose rights open Rules and alerts; rights unread offer it to no one", async () => {
-    rightsAnswer = () => ({ status: 200, body: { rights: ["investigate"] } });
+    rightsAnswer = () => ({ status: 200, body: { rights: [...INVESTIGATE_PARTS] } });
     const analyst = await get(await world());
     expect(workOf(analyst.text).map((w) => w[1])).toEqual(["Your cases"]);
     expect(mainOf(analyst.text)).not.toContain("/alert-queue");

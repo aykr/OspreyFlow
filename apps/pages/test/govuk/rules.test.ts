@@ -30,7 +30,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { NOT_FOUND } from "../../server/views/notFoundWords.js";
 import { RULES_WORDS } from "../../server/views/rulesWords.js";
 import { testClock } from "../support/clock.js";
@@ -164,7 +164,9 @@ const LEFT_OUT = [
   "AlertSource.source", "AlertSource.maker_name", "AlertSource.dataset_id", "AlertSource.owner_name", "AlertSource.expires_on",
   "AlertSource.last_fired_at", "AlertSource.not_of_interest",
   "ScreeningListStatus.location", "ScreeningListStatus.attempted_at", "ScreeningListStatus.schedule", "ScreeningListStatus.schedule_owner",
-  "ScreeningListsOverview.can_manage",
+  // D1 (0.7.7): a Rules list's id on the kept routes and its kind, and the Load data lists, none of them drawn here.
+  "ScreeningListStatus.id", "ScreeningListStatus.kind",
+  "ScreeningListsOverview.can_manage", "ScreeningListsOverview.load_data_lists",
 ];
 /** How each drawn field is changed, on the first row (the structuring rule, with two suppressed alerts) or the first list. */
 const DRAWN: Record<string, (row: Body) => void> = {

@@ -29,7 +29,7 @@ import { buildReportArtefact, buildSubgraphArtefact, caseLabel, serialiseSubgrap
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { ASSESSMENT_WORDS } from "../../server/views/assessmentWords.js";
 import { RIGHT_NEEDED_WORDS } from "../../server/views/rightNeededWords.js";

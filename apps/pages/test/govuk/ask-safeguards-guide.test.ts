@@ -20,7 +20,7 @@ import { createApp } from "../../server/app.js";
 import { ASK_SAFEGUARDS, ASK_STAGES, askGuideHref } from "../../server/askSafeguards.js";
 import { askSafeguardsGuide } from "../../server/askSafeguardsGuide.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { GUIDE_PARTS, GUIDE_WORDS } from "../../server/views/askGuideWords.js";
 import { testClock } from "../support/clock.js";
 import { fakeConduit } from "../support/fakeConduit.js";

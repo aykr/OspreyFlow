@@ -24,6 +24,7 @@
  * route refusing (a 403 or a 404) is the same page; it failing or not answering is could not be read (a 502), never said as done.
  */
 import { v1 } from "./conduit.js";
+import { requestContext } from "./door.js";
 import type { Call } from "./conduit.js";
 import type { DrawContext } from "./boardsDraw.js";
 import { ARRANGE_LAYOUTS, arrangeBoard } from "./views/boardArrange.js";
@@ -54,10 +55,10 @@ const onBoard = (n: number): number => Math.min(1, Math.max(0, round6(n)));
 /** Keeps `step` as the one thing Undo takes back on the board; `undefined` forgets it (another write was the last). */
 export function keepUndo(ctx: DrawContext, step: BoardUndo | undefined): void {
   const key = `${ctx.caseId}\n${ctx.boardId}`;
-  const kept = { ...ctx.req.session.boardUndo };
+  const kept = { ...requestContext(ctx.req).pageState.get("boardUndo") };
   if (step === undefined) delete kept[key];
   else kept[key] = step;
-  ctx.req.session.boardUndo = kept;
+  requestContext(ctx.req).pageState.set("boardUndo", kept);
 }
 
 export async function arrangePost(ctx: DrawContext): Promise<void> {
@@ -83,8 +84,8 @@ export async function arrangePost(ctx: DrawContext): Promise<void> {
   if (reply.status === 401) return ctx.ended();
   if (reply.status === 403 || reply.status === 404) return ctx.notFound();
   if (reply.status !== 204) return ctx.unreadable();
-  ctx.req.session.boardSaid = { board: `${ctx.caseId}\n${ctx.boardId}`, words: BOARDS_WORDS.arranged(chosen.said) };
-  ctx.req.session.boardArranged = { ...ctx.req.session.boardArranged, [`${ctx.caseId}\n${ctx.boardId}`]: chosen.value };
+  requestContext(ctx.req).pageState.set("boardSaid", { board: `${ctx.caseId}\n${ctx.boardId}`, words: BOARDS_WORDS.arranged(chosen.said) });
+  requestContext(ctx.req).pageState.set("boardArranged", { ...requestContext(ctx.req).pageState.get("boardArranged"), [`${ctx.caseId}\n${ctx.boardId}`]: chosen.value });
   keepUndo(ctx, { kind: "arrange", said: chosen.said, positions: before });
   ctx.res.redirect(303, boardHref(ctx.caseId, ctx.boardId));
 }
@@ -94,10 +95,10 @@ export async function undoPost(ctx: DrawContext): Promise<void> {
   const view = await ctx.read();
   if (view === undefined) return;
   if (view.draw === undefined) return ctx.notFound();
-  const step = ctx.req.session.boardUndo?.[key];
+  const step = requestContext(ctx.req).pageState.get("boardUndo")?.[key];
   const nothing = (): void => {
     keepUndo(ctx, undefined);
-    ctx.req.session.boardSaid = { board: key, words: BOARDS_WORDS.nothingToUndo };
+    requestContext(ctx.req).pageState.set("boardSaid", { board: key, words: BOARDS_WORDS.nothingToUndo });
     ctx.res.redirect(303, boardHref(ctx.caseId, ctx.boardId));
   };
   if (step === undefined) return nothing();
@@ -128,6 +129,6 @@ export async function undoPost(ctx: DrawContext): Promise<void> {
   }
   if (reply.status !== wanted) return ctx.unreadable();
   keepUndo(ctx, undefined);
-  ctx.req.session.boardSaid = { board: key, words: said };
+  requestContext(ctx.req).pageState.set("boardSaid", { board: key, words: said });
   ctx.res.redirect(303, boardHref(ctx.caseId, ctx.boardId));
 }

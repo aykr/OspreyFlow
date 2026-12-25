@@ -13,8 +13,8 @@
  * form does not offer is said in words, and nothing is asked. Metrics counts each item's links on the case's graph from what the page
  * already read: no route, and nothing the reader is not sent. Query opens the query builder (`/cases/patterns`).
  *
- * Offered to a holder of `investigate`, the one right the paths route and the members route take (`app.py`: `require_right(Right.
- * INVESTIGATE)`, and `CASE_GRAPH_READS`, R103; the review of FC2, M2): anyone else is told which right, and a reader whose rights could
+ * Offered to a holder of `work_graph`, the one part the paths route and the members route take since S1 (`app.py`: `require_right(Right.
+ * WORK_GRAPH)`, and `CASE_GRAPH_READS` as `work_graph`, R103; the review of FC2, M2): anyone else is told which right, and a reader whose rights could
  * not be read is told so (S1). The graph's items past the working-set cap (the members route's typed 409) are said in the cap's own
  * words, and items that could not be read are said so: neither is an empty graph (M3; rules 2 and 3). A refusal of the paths route is
  * said for what it is (S2).
@@ -27,17 +27,20 @@
  * the most connected to light. Nothing new is read: what the page already read (the rights, the members) draws it.
  *
  * **Rights (D-225: by right, never role; hidden, not disabled).** Each tab is offered by the right its own page and route take
- * (`TAB_RIGHTS`): How are these connected? the paths route's (`investigate`), Query the query builder's (`investigates`), Metrics the
- * members route's (`CASE_GRAPH_READS`). A tab whose right the reader does not hold is not drawn, and with none the panel is not drawn
+ * (`TAB_RIGHTS`): How are these connected? the paths route's (`work_graph`), Query the query builder's (`watch_in_case`), Metrics the
+ * members route's (`work_graph`). A tab whose right the reader does not hold is not drawn, and with none the panel is not drawn
  * (`hidden`): never a disabled control. Ask in words is offered only with `ask_model` as well, the ask route's two rights. Rights that
  * could not be read are said so, with no tab. The routes refuse all the same (rule 4); the graph page answers a reader without
- * `investigate` with the case's 404 page before the panel is reached (R151), so this is the panel's own guard, not the only one.
+ * `work_graph` with the case's 404 page before the panel is reached (R151), so this is the panel's own guard, not the only one.
  */
 import { createHmac } from "node:crypto";
+import { withParts } from "@ospreyflow/glass-shared";
 
 import { v1 } from "./conduit.js";
 import type { Call, Reply } from "./conduit.js";
 import { ANALYSE_WORDS } from "./views/analyseWords.js";
+import { SUBMIT_RIGHTS, submitStep } from "./analyseSubmit.js";
+import type { SubmitForm } from "./analyseSubmit.js";
 import { CONNECT_MOST } from "./searchConnect.js";
 import { capOf } from "./views/batchWords.js";
 import { ASK_WORDS as PATTERN_ASK_WORDS, PATTERNS_WORDS, patternOf } from "./views/patternsWords.js";
@@ -59,17 +62,20 @@ export const OFFERED_ANALYSE_ACTIONS = [
   "connect-the-chosen-from-the-selection-menu-by-keyboard",
   // FC1 (R96, C-0154): Add them to the case, under a found route with items off the graph.
   "add-a-found-routes-items-to-the-case-by-keyboard",
+  // 0.7.7 W7 (FC5; C-0853): Submit a direct link, under a found route.
+  "submit-a-direct-link-from-a-found-route-by-keyboard",
 ] as const;
 
 export type AnalyseTab = "connected" | "query" | "metrics";
 const TABS: readonly AnalyseTab[] = ["connected", "query", "metrics"];
 
-/** 028 (D-225): the right each tab is offered by, the one its own page and route take: How are these connected? the paths route's
- * (`require_right(Right.INVESTIGATE)`), Query the query builder's (`investigates`, and every pattern route's), Metrics the members
- * route's (`CASE_GRAPH_READS`). A tab whose right is not held is not drawn. */
-export const TAB_RIGHTS: Readonly<Record<AnalyseTab, string>> = { connected: "investigate", query: "investigate", metrics: "investigate" };
-/** Ask in words takes the ask route's two rights: `ask_model` as well as the tab's own. */
-export const ASK_IN_WORDS_RIGHTS: readonly string[] = ["ask_model", "investigate"];
+/** 028 (D-225): the right each tab is offered by, the one its own page and route take (S1-P: the parts of `investigate` they ask): How
+ * are these connected? the paths route's (`require_right(Right.WORK_GRAPH)`), Query the query builder's (`watchesInCase`, and every
+ * pattern route's: `watch_in_case`), Metrics the members route's (`CASE_GRAPH_READS` as `work_graph`). A tab whose right is not held is
+ * not drawn. */
+export const TAB_RIGHTS: Readonly<Record<AnalyseTab, string>> = { connected: "work_graph", query: "watch_in_case", metrics: "work_graph" };
+/** Ask in words takes the ask route's two rights (`POST …/patterns/ask`): `ask_model` as well as the tab's own. */
+export const ASK_IN_WORDS_RIGHTS: readonly string[] = ["ask_model", "watch_in_case"];
 
 /** The tab asked for: `null` for none (the first, How are these connected?), `undefined` for a value the panel has none of (a 404). */
 export function analyseTabOf(query: Record<string, unknown>): AnalyseTab | null | undefined {
@@ -112,10 +118,15 @@ export interface AnalyseView {
   addPath?: { source: string; target: string; steps: number; route: string };
   /** FC1: what Add them to the case did, said once on the way back. */
   added?: string;
+  /** 0.7.7 W7 (FC5; C-0853): under a found route whose items are all on the graph, to a person the analysis-links route would answer
+   * (`submit_data` and `investigate`, at the Editor level): *Submit a direct link…*, the search and the shown route's check for its post,
+   * the step's address, and, once the step is asked for (`&submit=1`), its form or why there is none. Never an id. */
+  submit?: { href: string; cancelHref: string; source: string; target: string; steps: number; route: string; open: boolean; form?: SubmitForm; said?: string };
   /** 065 item 2 (p19, p21): what Save result or Cite in a dossier did, said once on the way back. */
   saved?: string;
-  /** 065 item 2 (v9): under a found route, to a holder of `SAVE_RIGHTS`: the search Save result posts and Cite in a dossier's step. */
-  save?: { source: string; target: string; steps: number; citeHref: string };
+  /** 065 item 2 (v9): under a found route, to a holder of `SAVE_RIGHTS`: the search Save result posts and, to a holder of `CITE_RIGHTS`,
+   * Cite in a dossier's step. */
+  save?: { source: string; target: string; steps: number; citeHref?: string };
   /** 065 item 2: Cite in a dossier's step (`&cite=1`): the case's dossiers to choose from, or why there are none to choose. */
   cite?: { dossiers: { id: string; title: string }[]; said?: string };
   /** 065 item 2 (v9): Clear, back to the empty question, under any answer. */
@@ -123,8 +134,9 @@ export interface AnalyseView {
   /** 065 item 2 (p20; v9's Query tab): the pattern the query builder ran, as v9's sentence (each part's type, each link's type, in
    * order), its words as one line for a saved result's title, and the pattern itself for Run the query and Save result. */
   queryRun?: { parts: { text: string; link: boolean }[]; title: string; pattern: string; action: string };
-  /** 065 item 2 (p20): under the matches, to a holder of `SAVE_RIGHTS`: the pattern Save result posts and Cite in a dossier's step. */
-  querySave?: { pattern: string; citeHref: string };
+  /** 065 item 2 (p20): under the matches, to a holder of `SAVE_RIGHTS`: the pattern Save result posts and, to a holder of
+   * `CITE_RIGHTS`, Cite in a dossier's step. */
+  querySave?: { pattern: string; citeHref?: string };
   problem?: string;
   /** FC3 (C-2108): over the tool's own answer to a question Ask AI's Try link put (`&via=ai`); never over a check or a refusal. */
   via?: { lead: string; rest: string };
@@ -201,8 +213,11 @@ function pathsRefused(status: number | undefined): string {
 }
 
 /** 065 item 2 (p19, p21; D-225): the rights the Conduit's `POST …/results` takes (`require_right(Right.RECORD_ASSESSMENT)` and
- * `require_right(Right.INVESTIGATE)`), so Save result and Cite in a dossier are offered only to a holder of both: hidden, not disabled. */
-export const SAVE_RIGHTS = ["record_assessment", "investigate"] as const;
+ * `require_right(Right.WORK_GRAPH)`), so Save result is offered only to a holder of both: hidden, not disabled. */
+export const SAVE_RIGHTS = ["record_assessment", "work_graph"] as const;
+/** S1-P (027, choice 5): Cite in a dossier saves the result and then cites it (`POST …/dossiers/{id}/results`, `_CHANGE_DOSSIERS` as
+ * `work_dossiers`), its step reading the case's dossiers (`GET …/dossiers`, `work_dossiers`): the save's rights and the dossiers' part. */
+export const CITE_RIGHTS = [...SAVE_RIGHTS, "work_dossiers"] as const;
 
 /** 065 item 2 (p20): the pattern the query builder ran, as v9 says it: "Find **Person** → *uses* → **Device**." Each part's type (and its
  * pinned item's name, where it has one), each link's type in words, in the links' order from the first part. */
@@ -255,6 +270,8 @@ export async function analysePanel(input: {
   mayAdd?: () => Promise<boolean | "ended">;
   /** FC1 part 3 (the review's M1): the shown route's check for this reader and case (`routeCheck`), carried in the add's form. */
   routeKey?: (nodeIds: readonly string[], linkIds: readonly string[]) => string;
+  /** 0.7.7 W7: what the person had chosen on Submit a direct link's step when the route refused it, to draw the step again with it. */
+  submitKept?: Record<string, string>;
 }): Promise<{ view: AnalyseView; lit?: Lit } | "ended"> {
   const { caseId, query } = input;
   const tab = input.tab ?? "connected";
@@ -264,7 +281,8 @@ export async function analysePanel(input: {
   const items: Item[] = nodes.map((n) => ({ id: n["id"] as string, label: labelOf(n) })).sort((a, b) => a.label.localeCompare(b.label, "en-GB"));
   const labels = new Map(items.map((i) => [i.id, i.label]));
   const q = `?case=${encodeURIComponent(caseId)}`;
-  const held = Array.isArray(input.held) ? (input.held as unknown[]) : undefined;
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it, so each tab asks its own part.
+  const held = Array.isArray(input.held) ? (withParts((input.held as unknown[]).filter((r): r is string => typeof r === "string")) as unknown[]) : undefined;
   // 028 (D-225): the tabs this reader's rights allow; the one asked for, or the first allowed when its right is not held.
   const allowed = held === undefined ? [] : TABS.filter((t) => held.includes(TAB_RIGHTS[t]));
   const shown = allowed.includes(tab) ? tab : (allowed[0] ?? tab);
@@ -313,9 +331,10 @@ export async function analysePanel(input: {
     const run = matched.view.matched ? patternSentence(query["pattern"], caseId) : undefined;
     if (run === undefined) return matched;
     const mayKeep = SAVE_RIGHTS.every((r) => held.includes(r));
+    const mayCite = mayKeep && CITE_RIGHTS.every((r) => held.includes(r));
     const here = `/cases/graph?case=${encodeURIComponent(caseId)}&analyse=query&pattern=${encodeURIComponent(run.pattern)}&${choiceList(query["match"])?.map((id) => `match=${encodeURIComponent(id)}`).join("&") ?? ""}`;
-    const kept: AnalyseView = { ...matched.view, queryRun: run, clearHref: href(caseId, "query"), ...(mayKeep ? { querySave: { pattern: run.pattern, citeHref: `${here}&cite=1#analyse` } } : {}) };
-    if (mayKeep && query["cite"] === "1") {
+    const kept: AnalyseView = { ...matched.view, queryRun: run, clearHref: href(caseId, "query"), ...(mayKeep ? { querySave: { pattern: run.pattern, ...(mayCite ? { citeHref: `${here}&cite=1#analyse` } : {}) } } : {}) };
+    if (mayCite && query["cite"] === "1") {
       const cite = await citeChoices(input.ask, caseId);
       if (cite === "ended") return "ended";
       kept.cite = cite;
@@ -349,22 +368,39 @@ export async function analysePanel(input: {
   const routeEdges = listOf(route, "edges");
   const stepsOf: Step[] = routeNodes.map((n, i) => ({ link: i === 0 ? null : typeof routeEdges[i - 1]?.["type"] === "string" ? (routeEdges[i - 1]?.["type"] as string) : null, label: labelOf(n) }));
   const off = routeNodes.filter((n) => !labels.has(n["id"] as string)).length;
-  const may = off > 0 && input.mayAdd ? await input.mayAdd() : false;
-  if (may === "ended") return "ended";
+  const holdsSubmit = held !== undefined && SUBMIT_RIGHTS.every((r) => held.includes(r));
+  const editor = (off > 0 || holdsSubmit) && input.mayAdd ? await input.mayAdd() : false;
+  if (editor === "ended") return "ended";
+  const may = off > 0 && editor;
   const nodeIds = routeNodes.map((n) => n["id"]).filter((id): id is string => typeof id === "string");
   const linkIds = routeEdges.map((e) => e["id"]).filter((id): id is string => typeof id === "string");
   const addPath = may && input.routeKey ? { addPath: { source, target, steps, route: input.routeKey(nodeIds, linkIds) } } : {};
   // 065 item 2 (v9): Save result and Cite in a dossier, to a holder of the results route's rights; Cite's step reads the case's dossiers.
   const mayKeep = held !== undefined && SAVE_RIGHTS.every((r) => held.includes(r));
-  const save = mayKeep ? { save: { source, target, steps, citeHref: searchHref(caseId, source, target, steps) + "&cite=1#analyse" } } : {};
+  const mayCite = mayKeep && held !== undefined && CITE_RIGHTS.every((r) => held.includes(r));
+  const save = mayKeep ? { save: { source, target, steps, ...(mayCite ? { citeHref: searchHref(caseId, source, target, steps) + "&cite=1#analyse" } : {}) } } : {};
   let cite: { cite?: AnalyseView["cite"] } = {};
-  if (mayKeep && query["cite"] === "1") {
+  if (mayCite && query["cite"] === "1") {
     const read = await citeChoices(input.ask, caseId);
     if (read === "ended") return "ended";
     cite = { cite: read };
   }
+  // 0.7.7 W7: *Submit a direct link…*, only for a person the route would answer, and only over a route wholly on the graph.
+  let submit: { submit?: NonNullable<AnalyseView["submit"]> } = {};
+  if (holdsSubmit && editor && off === 0 && input.routeKey && nodeIds.length >= 2 && linkIds.length >= 1) {
+    const open = query["submit"] === "1";
+    const here = searchHref(caseId, source, target, steps);
+    const offer: NonNullable<AnalyseView["submit"]> = { href: `${here}&submit=1#analyse`, cancelHref: `${here}#analyse`, source, target, steps, route: input.routeKey(nodeIds, linkIds), open };
+    if (open) {
+      const step = await submitStep(input.ask, caseId, input.submitKept);
+      if (step === "ended") return "ended";
+      if ("form" in step) offer.form = step.form;
+      else offer.said = step.said;
+    }
+    submit = { submit: offer };
+  }
   return {
-    view: { ...asked, ...via, said: words.found(routeEdges.length), steps: stepsOf, ...(off > 0 ? { offGraph: words.offGraph(off) } : {}), ...addPath, ...save, ...cite, clearHref: href(caseId, "connected") },
+    view: { ...asked, ...via, said: words.found(routeEdges.length), steps: stepsOf, ...(off > 0 ? { offGraph: words.offGraph(off) } : {}), ...addPath, ...save, ...submit, ...cite, clearHref: href(caseId, "connected") },
     lit: { nodes: routeNodes.map((n) => n["id"] as string), edges: routeEdges.map((e) => e["id"] as string) },
   };
 }

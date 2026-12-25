@@ -97,8 +97,9 @@ export const patternsWorld = (): World => JSON.parse(readFileSync(new URL("./pat
 /** The rights each role of the world holds, of those the page and the routes ask about (`rights_for` in `packages/schemas/rights.py`,
  * which `test_govuk_patterns_scenario.py` holds this to). */
 export const ROLE_RIGHTS: Record<string, string[]> = {
-  analyst: ["ask_model", "investigate"],
-  data_engineer: ["ask_model", "investigate"],
+  // S1 (0.7.7): `rights_for` gives the nine parts, never the retired whole; written out, as the Python check reads them.
+  analyst: ["ask_model", "work_graph", "search_records", "work_boards", "work_dossiers", "write_case_reports", "read_documents", "work_brief", "watch_in_case", "work_matches"],
+  data_engineer: ["ask_model", "work_graph", "search_records", "work_boards", "work_dossiers", "write_case_reports", "read_documents", "work_brief", "watch_in_case", "work_matches"],
   // R90: the reader with no right to read the case (a reports_viewer now reads every case of its unit).
   rule_author: [],
 };
@@ -304,8 +305,8 @@ export async function patternsConduit(options: PatternsConduitOptions): Promise<
     if (route === "ontology") return send(200, w.answers.ontology["analyst"]);
 
     const refusals = w.refusals[route as keyof World["refusals"]];
-    // The route's right, before the case's gate (the case's own read asks none; the ask asks `ask_model` alone).
-    if (route === "ask" ? !rights.includes("ask_model") : route !== "case" && !rights.includes("investigate")) return sendCanned(refusals["no_right"] as Canned);
+    // The route's right, before the case's gate (the case's own read asks none; the ask asks `ask_model` alone; every other route `watch_in_case`, S1's part).
+    if (route === "ask" ? !rights.includes("ask_model") : route !== "case" && !rights.includes("watch_in_case")) return sendCanned(refusals["no_right"] as Canned);
     // The case's gate: no such case, another unit, no level: one 404; then the level.
     if (caseId !== w.case_id || reader.unit !== w.unit || reader.level === null) return sendCanned(refusals["no_case"] as Canned);
     if ((route === "save" || route === "add") && RANK[reader.level] < RANK.editor) return sendCanned(refusals["viewer"] as Canned);

@@ -5,10 +5,8 @@ import type {
   AdminEngine,
   ConnectionTestResult,
   EngineCheckResult,
-  EngineLimits,
   ModelAdminHistory,
   ModelsAdminView,
-  ModelUsageView,
 } from "../../../../schemas/generated";
 
 type ModelProviderConfig = AdminEngine["provider"];
@@ -55,7 +53,7 @@ async function ask<T>(api: ModelsApi, path: string, init: RequestInit = {}): Pro
 
 const n = encodeURIComponent;
 
-export const readModels = (api: ModelsApi) => ask<ModelsAdminView>(api, "/v1/admin/models");
+
 export const readHistory = (api: ModelsApi) => ask<ModelAdminHistory>(api, "/v1/admin/models/history");
 /** The owner's ruling 19: a changed model name, address or key is checked before it is saved; a
  * changed address takes its key with it, in this request's body and nowhere else. */
@@ -66,8 +64,6 @@ export const editEngine = (api: ModelsApi, provider: ModelProviderConfig, key?: 
   });
 export const removeEngine = (api: ModelsApi, name: string) =>
   ask<ModelsAdminView>(api, `/v1/admin/models/engines/${n(name)}`, { method: "DELETE" });
-export const setDefaults = (api: ModelsApi, defaults: Record<string, string>) =>
-  ask<ModelsAdminView>(api, "/v1/admin/models/defaults", { method: "PUT", body: JSON.stringify({ defaults }) });
 /** Write-only: the key is in this request's body and nowhere else; the answer is the view. */
 export const setKey = (api: ModelsApi, name: string, key: string) =>
   ask<ModelsAdminView>(api, `/v1/admin/models/engines/${n(name)}/key`, { method: "PUT", body: JSON.stringify({ key }) });
@@ -75,12 +71,6 @@ export const removeKey = (api: ModelsApi, name: string) =>
   ask<ModelsAdminView>(api, `/v1/admin/models/engines/${n(name)}/key`, { method: "DELETE" });
 export const testConnection = (api: ModelsApi, name: string) =>
   ask<ConnectionTestResult>(api, `/v1/admin/models/engines/${n(name)}/test`, { method: "POST" });
-/** ADR-135 Amendment 3: an engine's limits, applied by the gateway to the engine's own key. */
-export const setLimits = (api: ModelsApi, name: string, limits: EngineLimits) =>
-  ask<ModelsAdminView>(api, `/v1/admin/models/engines/${n(name)}/limits`, { method: "PUT", body: JSON.stringify({ limits }) });
-/** ADR-135 Amendment 3: the gateway's own records over whole UTC days, as counts only. */
-export const readUsage = (api: ModelsApi, start: string, end: string) =>
-  ask<ModelUsageView>(api, `/v1/admin/models/usage?start=${n(start)}&end=${n(end)}`);
 /** ADR-135 Amendment 14: the key and each typed model proved by one call in the gateway before the
  * engine exists. The key is in this request's body alone, where the engine has one; the answer is
  * the outcome in fixed words, never the key. */
@@ -89,8 +79,3 @@ export const checkEngine = (api: ModelsApi, provider: ModelProviderConfig, key: 
     method: "POST",
     body: JSON.stringify(key === null ? { provider } : { provider, key }),
   });
-/** **Add** names the passed check, never the key. */
-export const addChecked = (api: ModelsApi, check: string) =>
-  ask<ModelsAdminView>(api, `/v1/admin/models/checks/${n(check)}/add`, { method: "POST" });
-export const cancelCheck = (api: ModelsApi, check: string) =>
-  ask<ModelsAdminView>(api, `/v1/admin/models/checks/${n(check)}`, { method: "DELETE" });

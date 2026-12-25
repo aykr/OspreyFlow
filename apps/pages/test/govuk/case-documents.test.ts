@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { withoutCaseBar } from "../support/caseBar.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
@@ -24,6 +24,7 @@ import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { documentConduit } from "./documentConduit.js";
 import type { Doc, DocumentConduit, DocumentConduitOptions, Reader } from "./documentConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const CASE = "c-docs";
 const UNIT = "u-docs";
@@ -52,7 +53,7 @@ interface World {
 
 async function world(over: Partial<Reader> = {}, extra: Partial<DocumentConduitOptions> = {}): Promise<World> {
   const token = bearer();
-  const reader: Reader = { token, id: "acct-reader", name: "Priya Shah", unit: UNIT, rights: ["investigate", "extract_files"], levels: { [CASE]: "viewer" }, clearance: 0, ...over };
+  const reader: Reader = { token, id: "acct-reader", name: "Priya Shah", unit: UNIT, rights: [...INVESTIGATE_PARTS, "extract_files"], levels: { [CASE]: "viewer" }, clearance: 0, ...over };
   const conduit = await documentConduit({ readers: [reader], cases: [{ id: CASE, owning_unit: UNIT }, { id: "c-else", owning_unit: UNIT }], documents: DOCS, ...extra });
   conduits.push(conduit);
   const app = createApp({
@@ -123,7 +124,7 @@ describe("a case's documents list (group 4)", () => {
 
   it("CD5: Add a file is offered to a holder of extract_files alone", async () => {
     expect(mainText((await open(await world())).text)).toContain("Add a file to the case");
-    expect(mainText((await open(await world({ rights: ["investigate"] }))).text)).not.toContain("Add a file to the case");
+    expect(mainText((await open(await world({ rights: [...INVESTIGATE_PARTS] }))).text)).not.toContain("Add a file to the case");
   });
 
   it("CD6: the page's three reads, once each, in order (the reader's cases, the documents, their rights), then the frame's two", async () => {

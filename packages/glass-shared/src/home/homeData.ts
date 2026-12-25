@@ -3,6 +3,7 @@
 // its own, so it adds no access-control surface. A case or a service that could not be read is said,
 // never counted as nothing. Where no source exists yet (the last sign-in, a changelog, who granted
 // what) Home says nothing rather than invent it; the build plan's E3 row lists each.
+import { withParts } from "../admin/splitRights";
 import { typologyLabel } from "../alerts/names";
 import type { CaseListing } from "../investigation/cases";
 import { alertRuleGroup } from "../reports/ruleGroup";
@@ -31,11 +32,6 @@ export interface HeldRowLite {
 export interface RecipeLite {
   status: string;
 }
-export interface DashboardLite {
-  client_id: string;
-  last_failure: string | null;
-  failed_at: string | null;
-}
 
 export interface CaseFigures {
   alerts?: QueuedAlertLite[] | Unreadable;
@@ -55,7 +51,6 @@ export interface HomeInputs {
   perCase: Record<string, CaseFigures>;
   /** Absent where the reader may not read it. */
   system?: { components: { name: string; ok: boolean; notice?: string | null }[] } | Unreadable;
-  dashboards?: DashboardLite[] | Unreadable;
 }
 
 export interface Fact {
@@ -222,21 +217,6 @@ export function summariseHome(input: HomeInputs): HomeSummary {
       admin.push({ tone: "error", text: "The services could not be asked" });
     }
   }
-  if (input.dashboards !== undefined) {
-    if (readable(input.dashboards)) {
-      const failing = input.dashboards.filter((d) => d.last_failure);
-      if (failing.length > 0) admin.push({ tone: "error", text: `report-sync: ${plural(failing.length, "dashboard pull", "dashboard pulls")} failing` });
-      for (const d of failing) {
-        attention.push({
-          place: "admin", tone: "error", at: d.failed_at ?? input.now.toISOString(),
-          title: `${d.client_id} is not updating`, detail: `report-sync could not pull: ${d.last_failure}.`,
-        }); // prettier-ignore
-      }
-    } else {
-      admin.push({ tone: "error", text: "The dashboards could not be read" });
-    }
-  }
-
   attention.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   const recent = [...cases]
     .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
@@ -287,7 +267,9 @@ export async function loadHome(args: {
       return "unreadable";
     }
   };
-  const may = (right: string) => args.rights.has(right);
+  // S1 (0.7.7): a split whole read as its parts, as the Conduit reads it, so a holder of `investigate` holds each part asked below.
+  const held = new Set(withParts(args.rights));
+  const may = (right: string) => held.has(right);
   const cases = (await get<CaseListing[]>("/v1/investigations")) ?? "unreadable";
   const perCase: Record<string, CaseFigures> = {};
   // A case's pipelines are the dataset's it loads into (its first), read through the dataset's own routes, never the case's
@@ -316,7 +298,8 @@ export async function loadHome(args: {
           may("read_alert_queue") ? get<QueuedAlertLite[]>(`${at}/alert-queue`) : undefined,
           heldOf(c),
           recipesOf(c),
-          may("investigate") ? get<{ nodes: Record<string, number> }>(`${at}/explore/counts`) : undefined,
+          // S1-P: the counts route asks the graph's part (`GET …/explore/counts`, `work_graph`).
+          may("work_graph") ? get<{ nodes: Record<string, number> }>(`${at}/explore/counts`) : undefined,
         ]);
         // Refused the rows (the place not offered), the queue is read as counts alone.
         const alertCounts =
@@ -331,9 +314,8 @@ export async function loadHome(args: {
       }),
     );
   }
-  const [system, dashboards] = await Promise.all([
-    may("administer_system") ? get<{ components: { name: string; ok: boolean; notice?: string | null }[] }>("/v1/admin/system") : undefined,
-    may("manage_dashboards") ? get<DashboardLite[]>("/v1/admin/dashboards") : undefined,
-  ]);
-  return { me: args.me, now: args.now ?? new Date(), cases, lastCaseId: args.lastCaseId, perCase, system, dashboards };
+  const system = may("administer_system")
+    ? await get<{ components: { name: string; ok: boolean; notice?: string | null }[] }>("/v1/admin/system")
+    : undefined;
+  return { me: args.me, now: args.now ?? new Date(), cases, lastCaseId: args.lastCaseId, perCase, system };
 }

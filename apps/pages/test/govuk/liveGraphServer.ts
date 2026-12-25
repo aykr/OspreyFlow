@@ -1,7 +1,7 @@
 /**
  * The pages server started for the GOV.UK tree in front of a fixture Conduit for the live graph page's browser cases (slice GG2e1;
  * scenario GW): the cases page's fixture (`casesConduit.ts`) answers the HTTP routes (the case's gate, its views), and a fixture stream
- * answers `/v1/investigations/{id}/stream`, which the page service's real proxy (`server/stream.ts`) opens with the person's bearer.
+ * answers `/v1/investigations/{id}/stream`, which the page service's real proxy (`areas/shell/server/stream.ts`) opens with the person's bearer.
  *
  * **The fixture stream models the Conduit's refusals, not only its grants** (rule 15's second example). As the real Conduit does, it
  * refuses before accept, which uvicorn answers as a bare HTTP 403 on the handshake: a bearer it does not know, a case the person may not
@@ -41,12 +41,14 @@ import { isPicturePath, picturesFixture } from "./picturesConduit.js";
 import { isManualPath, manualFixture } from "./manualResolutionConduit.js";
 import type { ManualWrite } from "./manualResolutionConduit.js";
 import type { PictureCall, PictureWorld } from "./picturesConduit.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer } from "../support/studioWorld.js";
 import { focusThenEnter } from "./focusThenEnter.js";
+import { matchPanelFixture } from "./matchPanelConduit.js";
+import type { MatchPanelWorld } from "./matchPanelConduit.js";
 
 const UNIT = "keyboard-unit";
 export const CASE = "k-harbour";
@@ -134,6 +136,8 @@ export interface LiveServer {
   metrics: { membership: Membership };
   /** The resolution routes' fixture (`resolutionConduit.ts`, slice GG4i3): its calls, and the case's threshold now. */
   resolutionCalls: ResolutionCall[];
+  /** W1 (0.7.7): the match panel's reads, where a case gave it a world. */
+  matchPanelCalls: { method: string; path: string }[];
   resolution: { stored: number | null };
   /** The ask fixture's calls (`askConduit.ts`, slice GA1e), when the case gave it a world: the conversation and an answer's add. */
   askCalls: AskConduit["calls"];
@@ -163,7 +167,7 @@ export interface TimelineHistograms {
 export async function withLive(
   assets: Assets,
   run: (server: LiveServer) => Promise<void>,
-  options: { readers?: number; caseName?: string; snapshots?: unknown[]; views?: View[]; snapshotOnOpen?: boolean; level?: Level; routeLevel?: Level; rights?: string[]; rightsByReader?: string[][]; levelsByReader?: Level[]; world?: ExpandWorld; batch?: BatchWorld; paths?: ExploreCase; pathsAnswer?: Canned; metrics?: MetricsOptions; resolution?: ResolutionOptions; pictures?: PictureWorld; clearance?: number; manual?: { hidden?: string[]; after?: unknown[] }; ask?: AskWorld; inspector?: InspectorWorld; chart?: Partial<ChartWorld>; chartClearance?: ChartMarking; histogram?: TimelineHistograms; analyse?: { members: { nodes: unknown[]; edges: unknown[] }; paths: Record<string, unknown[]> }; provenance?: Record<string, unknown>; answer?: (req: IncomingMessage, res: ServerResponse, tokens: readonly string[]) => boolean } = {},
+  options: { readers?: number; caseName?: string; snapshots?: unknown[]; views?: View[]; snapshotOnOpen?: boolean; level?: Level; routeLevel?: Level; rights?: string[]; rightsByReader?: string[][]; levelsByReader?: Level[]; world?: ExpandWorld; batch?: BatchWorld; paths?: ExploreCase; pathsAnswer?: Canned; metrics?: MetricsOptions; resolution?: ResolutionOptions; pictures?: PictureWorld; clearance?: number; manual?: { hidden?: string[]; after?: unknown[] }; matchPanel?: MatchPanelWorld; ask?: AskWorld; inspector?: InspectorWorld; chart?: Partial<ChartWorld>; chartClearance?: ChartMarking; histogram?: TimelineHistograms; analyse?: { members: { nodes: unknown[]; edges: unknown[] }; paths: Record<string, unknown[]> }; provenance?: Record<string, unknown>; answer?: (req: IncomingMessage, res: ServerResponse, tokens: readonly string[]) => boolean } = {},
 ): Promise<void> {
   const readers = options.readers ?? 1;
   const tokens = Array.from({ length: readers }, () => bearer());
@@ -252,6 +256,14 @@ export async function withLive(
       push(frame);
     },
   });
+  // W1 (0.7.7): the match panel's reads, only where a case gives them a world; each reader as the manual fixture's.
+  const matchPanel = options.matchPanel
+    ? matchPanelFixture({
+        caseId: CASE,
+        readers: tokens.map((token, i) => ({ token, id: `reader-${i}`, level: options.levelsByReader?.[i] ?? options.routeLevel ?? options.level ?? "viewer", rights: options.rightsByReader?.[i] ?? options.rights ?? ["investigate"], hidden: options.manual?.hidden ?? [] })),
+        world: options.matchPanel,
+      })
+    : undefined;
   // The Ask & Chat routes (GA1e), only where a case asks for them: the case's conversation and an answer's add are the ask fixture's,
   // over its world held at this case's id, each reader the world's senior (an Editor who may ask).
   const asking = options.ask ? await askConduit({ world: { ...options.ask, case_id: CASE }, readers: tokens.map((token) => ({ token, key: "senior" })) }) : undefined;
@@ -282,12 +294,15 @@ export async function withLive(
     metricsCalls: metrics?.calls ?? [],
     metrics: metrics?.state ?? { membership: "main" },
     resolutionCalls: resolution?.calls ?? [],
+    matchPanelCalls: matchPanel?.calls ?? [],
     resolution: resolution?.state ?? { stored: null },
     askCalls: asking?.calls ?? [],
   };
   const front = createServer((req, res) => {
     // Batch 7 (R68): a case's own answers for another page reached from the graph (the case map's "the graph now"), tried first.
     if (options.answer?.(req, res, tokens) === true) return;
+    // W1 (0.7.7): the match panel's reads, when the case gave them a world.
+    if (matchPanel?.handle(req, res) === true) return;
     // The picture routes and the handling scheme are the picture fixture's (GG2h1); it reads the body itself.
     if (isPicturePath(decodeURIComponent((req.url ?? "").split("?")[0] ?? ""))) return pictures.handle(req, res);
     // The manual link and split are the manual fixture's (GG2h3).

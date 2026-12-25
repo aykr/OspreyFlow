@@ -68,9 +68,11 @@
 {% if f.datasetsProblem %}
 {{ frameProblem({ happened: words.problemTitle, todo: f.datasetsProblem }) }}
 {% endif %}
-{% if f.pipelinesProblem %}{% if f.pipelinesProblem.refused %}<p role="note">{{ f.pipelinesProblem.words }}</p>{% else %}<p role="alert">{{ f.pipelinesProblem.words }}</p>{% endif %}{% endif %}
+{#- Adviser 042 (T.1's p48): a page refused its own read (`placeRefused`) says only its own sentence: the frame's pipelines note and
+    strip problems are left out above it, so a person is not told four times. The routes still refuse each read. -#}
+{% if not placeRefused %}{% if f.pipelinesProblem %}{% if f.pipelinesProblem.refused %}<p role="note">{{ f.pipelinesProblem.words }}</p>{% else %}<p role="alert">{{ f.pipelinesProblem.words }}</p>{% endif %}{% endif %}
 {% for problem in stripProblems %}<p role="alert">{{ problem }}</p>
-{% endfor %}{% if f.openingNote %}<div role="status">{{ frameInset({ text: f.openingNote }) }}</div>{% endif %}
+{% endfor %}{% endif %}{% if f.openingNote %}<div role="status">{{ frameInset({ text: f.openingNote }) }}</div>{% endif %}
 {% if f.stepNote %}{{ frameNotification({ kind: "success", title: words.stepDoneTitle, text: f.stepNote }) }}{% endif %}
 {%- set reminderHtml -%}{% if f.reminder %}<div class="studio-proposals-reminder">{{ frameInset({ html: '<p><a href="' + (f.reminder.href | escape) + '" aria-describedby="studio-proposals-tip">' + (f.reminder.text | escape) + '</a></p><p id="studio-proposals-tip" role="note">' + (f.reminder.tip | escape) + '</p>' }) }}</div>
 {% endif %}

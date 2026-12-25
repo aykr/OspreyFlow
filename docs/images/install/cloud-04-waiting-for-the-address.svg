@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: 04 waiting for the address</title>
+<desc id="d">Installing a cloud server, waiting for the address: the time so far, the limit, and the two records to make. The screen, line by line:
+OspreyFlow install
+
+  Your answers   &gt;   Plan   &gt;   [ Install ]   &gt;   Ready
+  ██████░░░░░░░░░░░░░░░░░░░░  Step 2 of 4: Point the address at it
+  ────────────────────────────────────────────────────────────
+
+  done     1  Make the server and services   9 min 40 s
+  now      2  Point the address at it        waiting 4 min, up to 1 hour
+  to come  3  The server installs itself
+  to come  4  Collect the one-time code
+
+  Ask whoever runs example.org to add these records:
+
+    osprey.example.org      192.0.2.10
+    id.osprey.example.org   192.0.2.10
+
+  This carries on by itself as soon as they work.
+
+  ────────────────────────────────────────────────────────────
+  D  show the details      The full log is saved to install.log</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install                                                              </text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  Your answers   &gt;   Plan   &gt;   [ Install ]   &gt;   Ready                         </text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  ██████░░░░░░░░░░░░░░░░░░░░  Step 2 of 4: Point the address at it              </text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────                  </text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  done     1  Make the server and services   9 min 40 s                         </text>
+<text x="18" y="157" xml:space="preserve" style="white-space:pre">  now      2  Point the address at it        waiting 4 min, up to 1 hour        </text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">  to come  3  The server installs itself                                        </text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">  to come  4  Collect the one-time code                                         </text>
+<text x="18" y="229" xml:space="preserve" style="white-space:pre">  Ask whoever runs example.org to add these records:                            </text>
+<text x="18" y="265" xml:space="preserve" style="white-space:pre">    osprey.example.org      192.0.2.10                                          </text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">    id.osprey.example.org   192.0.2.10                                          </text>
+<text x="18" y="319" xml:space="preserve" style="white-space:pre">  This carries on by itself as soon as they work.                               </text>
+<text x="18" y="355" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────                  </text>
+<text x="18" y="373" xml:space="preserve" style="white-space:pre">  D  show the details      The full log is saved to install.log                 </text>
+</g>
+</svg>

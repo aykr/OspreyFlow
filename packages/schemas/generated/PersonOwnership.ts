@@ -8,6 +8,11 @@ export type Label = string;
 export type Items = OwnershipItem[];
 export type Withheld = boolean;
 export type NotYetListed = string[];
+export type OnlyAuthorCases = number;
+export type OnlyAuthorHomeCases = number;
+export type PipelineSchedules = number;
+export type ListSchedules = number;
+export type OtherUnit = boolean;
 
 /**
  * `GET /v1/admin/people/{user_id}/ownership`: what the person owns in the administrator's own
@@ -20,6 +25,11 @@ export interface PersonOwnership {
   counts?: Counts;
   withheld?: Withheld;
   not_yet_listed?: NotYetListed;
+  only_author_cases?: OnlyAuthorCases;
+  only_author_home_cases?: OnlyAuthorHomeCases;
+  pipeline_schedules?: PipelineSchedules;
+  list_schedules?: ListSchedules;
+  other_unit?: OtherUnit;
   [k: string]: unknown;
 }
 /**

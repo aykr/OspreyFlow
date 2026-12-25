@@ -6,6 +6,9 @@
 # - nothing reaches the VM from the internet but 80 and 443; no SSH port is opened (Azure insists on
 #   a sign-in for a Linux VM, so a public key is taken, for the serial console or a Bastion);
 # - the database is reachable only inside the virtual network (a delegated subnet and private DNS);
+# - the media account and the key vault take the server's subnet (by service endpoint) and the
+#   operator's own ranges (`operator_cidrs`, from which OpenTofu writes the vault's first secrets and
+#   the media container) alone, and refuse every other network;
 # - **Azure has no automatic repair for a single VM** — that is a scale-set feature. Azure's own
 #   service healing moves a VM off failed hardware, and Docker restarts the stack; that is the
 #   recovery here, and the decision's "VM auto-repair" is put to the owner rather than met by
@@ -46,6 +49,14 @@ locals {
   }[var.size]
   compact = substr(replace(var.name, "-", ""), 0, 16)
   tags    = { "ospreyflow-deployment" = var.name }
+  # The operator's ranges with their host bits cleared. A storage account takes a single address
+  # bare and refuses a /31 or /32 range, so there each is written as its addresses.
+  operator_cidrs = [for c in var.operator_cidrs : cidrsubnet(c, 0, 0)]
+  operator_storage_rules = flatten([
+    for c in local.operator_cidrs : (
+      endswith(c, "/32") ? [cidrhost(c, 0)] : endswith(c, "/31") ? [cidrhost(c, 0), cidrhost(c, 1)] : [c]
+    )
+  ])
 }
 
 data "azurerm_client_config" "current" {}
@@ -76,6 +87,8 @@ resource "azurerm_subnet" "server" {
   resource_group_name  = azurerm_resource_group.main.name
   virtual_network_name = azurerm_virtual_network.main.name
   address_prefixes     = ["10.41.1.0/24"]
+  # The server reaches the media account and the key vault as this subnet, which their rules name.
+  service_endpoints = ["Microsoft.KeyVault", "Microsoft.Storage"]
 }
 
 resource "azurerm_subnet" "database" {
@@ -194,6 +207,13 @@ resource "azurerm_storage_account" "media" {
   allow_nested_items_to_be_public = false
   # The Blob media adapter signs with the account's Shared Key (`adapters/media_blob`).
   shared_access_key_enabled = true
+  # Reached from the server's subnet and the operator's own ranges alone (`var.operator_cidrs`).
+  network_rules {
+    default_action             = "Deny"
+    bypass                     = ["None"]
+    ip_rules                   = local.operator_storage_rules
+    virtual_network_subnet_ids = [azurerm_subnet.server.id]
+  }
   blob_properties {
     versioning_enabled = true
     delete_retention_policy {
@@ -217,9 +237,17 @@ resource "azurerm_key_vault" "main" {
   rbac_authorization_enabled = true
   purge_protection_enabled   = true
   soft_delete_retention_days = 30
+  # Reached from the server's subnet and the operator's own ranges alone (`var.operator_cidrs`).
+  network_acls {
+    default_action             = "Deny"
+    bypass                     = "AzureServices"
+    ip_rules                   = local.operator_cidrs
+    virtual_network_subnet_ids = [azurerm_subnet.server.id]
+  }
 }
 
-# Whoever runs this writes the first secrets; the server reads them.
+# Whoever runs this writes the first secrets, from an address in `var.operator_cidrs`; the server
+# reads them.
 resource "azurerm_role_assignment" "deployer_writes_secrets" {
   scope                = azurerm_key_vault.main.id
   role_definition_name = "Key Vault Secrets Officer"
@@ -362,7 +390,8 @@ locals {
   }
   # Each name the front proxy answers, relative to the zone ("@" for the zone's own apex).
   names = {
-    for name in [var.domain, "id.${var.domain}", "bi.${var.domain}"] :
+    # The name and the sign-in's `id.` name: the dashboards' `bi.` went with Superset in 0.7.6 (ADR-156).
+    for name in [var.domain, "id.${var.domain}"] :
     name => (name == var.dns_zone ? "@" : trimsuffix(name, ".${var.dns_zone}"))
   }
 }

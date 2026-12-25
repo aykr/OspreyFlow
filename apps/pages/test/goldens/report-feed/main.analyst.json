@@ -8,7 +8,7 @@
         }
       },
       "method": "GET",
-      "path": "/v1/investigations/case-wing/reports/feed",
+      "path": "/v1/investigations/case-wing/reports",
       "query": {
         "format": "csv",
         "weeks": "12"

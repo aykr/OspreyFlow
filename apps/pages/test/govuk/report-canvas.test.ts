@@ -29,7 +29,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { ALL_PAGES } from "../../server/allPages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type { OpenedPage, RecordedConduit } from "../kit/page.js";
 import { checkPage } from "../kit/pageRules.js";
 import { follow, submit } from "../kit/scriptsOff.js";
@@ -97,7 +97,7 @@ describe("Reports › Reports, the report canvas (FS6, FC12)", () => {
     expect(page.text).toContain("Charts and tables built from this case's data to help test a hypothesis. Open one to read it, or change it with Edit.");
     expect(Array.from(main.querySelectorAll("#reports-table thead th")).map((th) => textIn(th))).toEqual(["Report", "Blocks", "Version", "Last changed", "Action"]);
     expect(rows(main, "reports-table")).toEqual([
-      ["Calls around the throw-overs Published", "2", "2", "Priya Shah 5 December 2026", "View Calls around the throw-overs Edit Calls around the throw-overs"],
+      ["Calls around the throw-overs Published", "2", "2", "Priya Shah 5 December 2026", "View Calls around the throw-overs Edit Calls around the throw-overs Download its design of Calls around the throw-overs"],
     ]);
     expect(page.text).toContain("Create a new report");
     await checkPage(page);
@@ -109,7 +109,7 @@ describe("Reports › Reports, the report canvas (FS6, FC12)", () => {
     expect(viewer.text).not.toContain("Create a new report");
     const reports = await open(await signedIn("reports"), LIST);
     expect(reports.status).toBe(403);
-    expect(reports.text).toContain("You need the right “Investigate”");
+    expect(reports.text).toContain("You need the right “Write case reports”");
     await checkPage(reports);
   });
 

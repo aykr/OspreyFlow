@@ -21,6 +21,7 @@ import { submit } from "../kit/scriptsOff.js";
 import { watched } from "../../server/admin/page.js";
 import type { Recording } from "../kit/page.js";
 import { announced, checkPage } from "../kit/pageRules.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
@@ -51,7 +52,7 @@ describe("Admin's refusals say which right", () => {
   });
 
   it("RF3: the index, for a person no section is offered to, says Admin needs an administration right", async () => {
-    const rec: Recording = { answers: [{ request: "GET /v1/me/rights", status: 200, body: { rights: ["investigate", "create_case"] } }, SCHEME] };
+    const rec: Recording = { answers: [{ request: "GET /v1/me/rights", status: 200, body: { rights: [...INVESTIGATE_PARTS, "create_case"] } }, SCHEME] };
     const page = await openPage("/admin", { recording: rec });
     expect(page.status).toBe(403);
     expect(page.text).not.toContain("Page not found");
@@ -62,7 +63,7 @@ describe("Admin's refusals say which right", () => {
   it("RF6: a 403 that names no right, or refuses for another reason, is still the page of a path nothing serves", async () => {
     // The two shapes the Conduit sends besides right_required: FastAPI's bare refusal, and a typed refusal that is not a right's.
     // `not_an_author` carries a right of its own beside its error (`adminDatasetsConduit.ts`, as `datasets.py` sends it): not the right's refusal.
-    for (const body of [{ detail: { error: "not_an_author", detail: "Only one of the dataset's Authors may merge it.", right: "investigate" } }, { detail: "Forbidden" }, { detail: { error: "handling_code_you_do_not_hold", codes: ["RESTRICTED"] } }, { detail: { error: "right_required" } }]) {
+    for (const body of [{ detail: { error: "not_an_author", detail: "Only one of the dataset's Authors may merge it.", right: "work_graph" } }, { detail: "Forbidden" }, { detail: { error: "handling_code_you_do_not_hold", codes: ["RESTRICTED"] } }, { detail: { error: "right_required" } }]) {
       const page = await openPage("/admin?section=datasets", { recording: { answers: [{ request: "GET /v1/admin/datasets", status: 403, body }, SCHEME] } });
       expect(page.status, JSON.stringify(body)).toBe(404);
       expect(page.text, JSON.stringify(body)).toContain("Page not found");

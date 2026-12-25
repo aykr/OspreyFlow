@@ -157,6 +157,11 @@ class EntityTypeDef(BaseModel):
     identifiers: list[str] = Field(default_factory=list)
     properties: list[PropertyDef] = Field(default_factory=list)
     resolution: ResolutionConfig | None = None
+    #: ET-P (0.7.7; ADR-090's overlay, extended to entity types): an entity type proposed in a case,
+    #: declared under its own storage label (`<name>__<proposal id>`) so its nodes can be written,
+    #: never offered or shown; its nodes read as the name it is an alias of
+    #: (`OntologySchema.storage_aliases`).
+    hidden: bool = False
 
 
 class EdgeTypeDef(BaseModel):
@@ -1469,6 +1474,19 @@ class TypologyRule(TypologyRuleInput):
     #: ADR-106: `pending_by`'s display name, resolved when the rules list is served and never
     #: stored (step 9d finding 1: the waiting change named its proposer by an identity-provider id).
     pending_by_name: str | None = None
+    #: ADR-146 Amendment 14 (W14): on the case's rules list alone (`GET …/rules`), whether this
+    #: reader's call would be taken now, decided by each route's own checks (its right, the rules'
+    #: place, the case's level, a drawn case, the administrator's right, and the store's own) but
+    #: read without the write's locks: the route still decides. `may_stop`: `…/retire` (a case
+    #: rule stopped at once; a whole-deployment rule asked to stop). `may_approve`: `…/approve`.
+    #: `may_turn_down` and `may_withdraw`: `…/reject`, by someone other than the person who asked,
+    #: and by that person. `may_start_again`: `…/resume`. A yes or no for this reader alone, never
+    #: who else may; `None` on every other read.
+    may_stop: bool | None = None
+    may_approve: bool | None = None
+    may_turn_down: bool | None = None
+    may_withdraw: bool | None = None
+    may_start_again: bool | None = None
 
 
 HeldRowStatus = Literal["held", "released", "rejected"]

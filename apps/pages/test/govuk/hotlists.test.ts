@@ -26,13 +26,14 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { goldenConduit, goldenReaders } from "../support/goldenConduit.js";
 import type { Beside, GoldenConduit } from "../support/goldenConduit.js";
 import { request, signIn } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (...parts: string[]): string => readFileSync(join(...parts), "utf8");
@@ -75,7 +76,7 @@ const SHELL: Beside = (method, path) =>
   method !== "GET"
     ? undefined
     : path === "/v1/me/rights"
-      ? { status: 200, body: { rights: ["investigate", "keep_watches", "read_alert_queue", "triage_alerts"] } }
+      ? { status: 200, body: { rights: [...INVESTIGATE_PARTS, "keep_watches", "read_alert_queue", "triage_alerts"] } }
       : path === "/v1/investigations"
         ? { status: 200, body: [{ id: CASE, name: "Watching", level: "editor" }] }
         : undefined;

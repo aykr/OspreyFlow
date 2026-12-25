@@ -27,7 +27,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { goldenConduit, goldenOf, goldenReaders } from "../support/goldenConduit.js";
 import type { GoldenConduit } from "../support/goldenConduit.js";
@@ -174,7 +174,7 @@ describe("connection strength on the GOV.UK tree", () => {
     const nr = await visit("strength-no-right");
     const refused = await nr.get(PAGE);
     expect(refused.status).toBe(403);
-    expect(words(refused.text)).toContain("Connection strength needs the right to investigate, which your account does not hold. Ask an administrator to give it to you.");
+    expect(words(refused.text)).toContain("Connection strength needs the right to work matches, which your account does not hold. Ask an administrator to give it to you.");
     expect(refused.text).not.toContain("right_required");
     expect(refused.text).not.toMatch(/<title>\s*Page not found/);
     // Nothing of the case: no influencer, no form; the way on is the case's graph.

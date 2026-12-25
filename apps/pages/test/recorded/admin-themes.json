@@ -25,15 +25,19 @@
       "body": {
         "rights": [
           "administer_system",
-          "manage_people",
-          "manage_dashboards",
-          "operate_schedules",
-          "manage_ontology",
+          "manage_appearance",
+          "manage_cases",
+          "manage_connections",
+          "manage_datasets",
           "manage_geospatial",
-          "read_audit",
-          "read_export_ledger",
+          "manage_markings",
           "manage_models",
-          "manage_people"
+          "manage_people",
+          "manage_private_rules",
+          "manage_system",
+          "operate_schedules",
+          "read_audit",
+          "read_export_ledger"
         ]
       }
     }

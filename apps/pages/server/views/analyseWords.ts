@@ -2,6 +2,7 @@
  * The Analyse panel's words (FC2; R96, R97; the governing prototype's `graph` screen, its Analyse panel), as the prototype says them
  * where the build does the same; where it does not, the build's own words, said plainly.
  */
+import { rightName } from "@ospreyflow/glass-shared";
 export const ANALYSE_WORDS = {
   title: "Analyse",
   tabsLabel: "Analyse",
@@ -25,13 +26,14 @@ export const ANALYSE_WORDS = {
   offGraph: (count: number): string => `${count} of these ${count === 1 ? "isn't" : "aren't"} on the case's graph yet.`,
   note: "A found path is shown, not stored.",
   // 065 item 2 (p19, p21; v9's `graph.html`): v9's note, actions and what they say, to a person who may save a result (record_assessment
-  // and investigate, the Conduit's `POST …/results`); Clear for everyone.
+  // and work_graph, the Conduit's `POST …/results`; Cite in a dossier work_dossiers too); Clear for everyone.
   noteKeep: "A found path is shown, not stored. Save it or cite it to keep it.",
   saveResult: "Save result",
   citeInDossier: "Cite in a dossier",
   clear: "Clear",
   saved: "Saved. It is in this case's saved results, on Dossiers, to cite in a dossier.",
-  saveNeedsRight: "You need the rights to record an assessment and to investigate cases to save a result. Nothing was saved.",
+  // S1-P: the parts the routes ask, named as Admin names them (`rightName`).
+  saveNeedsRight: `You need the rights to record an assessment and “${rightName("work_graph")}” to save a result. Nothing was saved.`,
   saveFailed: "The result could not be saved just now. Nothing was saved. Try again.",
   citeFailed: "The result was saved, but could not be cited just now. Cite it from the dossier: Cite a saved result.",
   citeDossier: "Dossier",
@@ -50,7 +52,7 @@ export const ANALYSE_WORDS = {
   added: (n: number): string => (n === 0 ? "Nothing was added: these items are on the case's graph already." : `${n} item${n === 1 ? "" : "s"} added to the case. Case history records it.`),
   notShown: (n: number): string => ` ${n} of them could not be added.`,
   addNeedsEditor: "You need the Editor level on this case to add to it. Nothing was added.",
-  addNeedsRight: "You need the right to investigate cases to add to this case. Nothing was added.",
+  addNeedsRight: `You need the right “${rightName("work_graph")}” to add to this case. Nothing was added.`,
   addFailed: "The items could not be added just now. Nothing was added. Try again.",
   addNoRoute: "That connection is no longer found, so nothing was added.",
   // The review of FC1 part 3, M1: the route found again is not the one shown.
@@ -76,7 +78,7 @@ export const ANALYSE_WORDS = {
   // S4: Metrics with items on the graph but no link between them.
   noLinks: "No item on this case's graph is linked to another yet.",
   noItems: "Nothing is on this case's graph yet, so there is nothing to analyse.",
-  needsRight: "You need the right to investigate cases to analyse this graph.",
+  needsRight: `You need the right “${rightName("work_graph")}” to analyse this graph.`,
   queryLede: "Find a pattern of items and links in this case, such as a person held at a place who used a device.",
   queryLink: "Build a query",
   mostTitle: "Most connected",
@@ -102,4 +104,33 @@ export const ANALYSE_WORDS = {
   betweenNone: "No item joins two groups that are otherwise apart.",
   betweenNote: "Each of these is the only way between two groups of items on this case's graph.",
   betweenMore: (n: number): string => `And ${n} more.`,
+  // 0.7.7 W7 (the drawing approved in 0.7.6): *Submit a direct link…* under a found route, `POST …/boards/{b}/analysis-links`. Every
+  // refusal the route can give is said here in its own words.
+  submitLink: "Submit a direct link…",
+  submitTitle: "Submit a direct link",
+  submitLede: (from: string, to: string): string => `From ${from} to ${to}. It starts as Added in Submitted data. Another analyst verifies it before a data engineer can merge it.`,
+  submitSource: "Its source is this analysis, How are these connected?, run by you today. The path is attached as its evidence.",
+  submitBoard: "Which of your sketches should it go on?",
+  submitType: "Kind of link",
+  submitSameAs: "Same as",
+  submitMarking: "Handling marking",
+  submitMarkingHint: "At least the path's own: its strictest item or link. You can raise it, not lower it.",
+  submitGrade: (scheme: string): string => (scheme === "" ? "Grade" : `Grade, in ${scheme}`),
+  submitButton: "Submit the link",
+  submitCancel: "Cancel",
+  submitNoSketch: "You have no sketch of your own in this case to put it on. Make one in Field intelligence, then come back.",
+  submitNoMarking: "None of the handling markings you may use is one this sketch offers, so you can't submit a link from here. Nothing was submitted.",
+  submitUnread: "The sketches, kinds of link and markings could not be read just now. Nothing was submitted. Try again.",
+  submitted: "Submitted. It is in Submitted data as Added, with this analysis as its source, and the two ends are on your sketch. Case history records it.",
+  submitNeeds: "Choose a sketch, a kind of link, a marking and a grade. Nothing was submitted.",
+  submitNeedsEditor: "You need the Editor level on this case to submit a link. Ask the case's Author to give it to you. Nothing was submitted.",
+  submitNotYours: "Only the person who made a sketch can put things on it. Choose one of your own. Nothing was submitted.",
+  submitSketchGone: "That sketch is no longer there, or it is not yours. Nothing was submitted.",
+  submitPathGone: "An item or link on this path is no longer there, or you may not see it. Find the connection again. Nothing was submitted.",
+  submitNotAPath: "The links found no longer join these items in order. Find the connection again. Nothing was submitted.",
+  submitChanged: "The connection found now is not the one that was shown. Find it again. Nothing was submitted.",
+  submitNotInModel: "That kind of link is not one this case's model has. Choose another. Nothing was submitted.",
+  submitWrongEnds: "That kind of link cannot join these two kinds of item. Choose another. Nothing was submitted.",
+  submitBelowPath: "The link must be marked as high as the path it comes from, or higher. Choose a higher marking. Nothing was submitted.",
+  submitFailed: "The link could not be submitted just now. Nothing was submitted. Try again.",
 } as const;

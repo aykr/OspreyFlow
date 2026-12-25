@@ -48,7 +48,7 @@ export const DEPLOY_WORDS = {
       ? `Runs the pipeline outside its schedule. It is tested first; if the test finds more than ${limit.toLocaleString("en-GB")} changes, it stops and asks you.`
       : "Runs the pipeline outside its schedule. It is tested first.",
   committed:
-    "Deploying commits a version; it does not run it or schedule it. This pipeline is run, and its schedule and folder watch are set, in Runs.",
+    "Deploying commits a version; it does not run it or schedule it. Run the pipeline, and set its schedule, on this page; a folder watch is set on its source.",
   runReads:
     "Runs on the file Test checked. If that file has changed since, or the source is another file, Run says so and loads nothing: run Test again first.",
   flagged:

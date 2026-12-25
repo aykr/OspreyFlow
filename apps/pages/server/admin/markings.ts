@@ -252,7 +252,7 @@ export const markings: AdminSection = {
   label: W.title,
   group: "People and access",
   order: 4,
-  right: "administer_system",
+  right: "manage_markings",  // S1 (0.7.7): administer_system's part for this section
   // D-219 question 1 (b), hand-off 062 (D-214): one marking in this release and grading set at install, so the section is served at
   // its address, its routes behind their rights, but offered nowhere: no line in the side navigation, no card on the index.
   offered: false,

@@ -52,7 +52,7 @@ from typing import Any, Protocol
 import asyncpg
 
 from schemas.dataset_model import ExtensionKind, ModelExtension, TargetModel, TargetModelDraftInput
-from schemas.domain import Principal
+from schemas.domain import PoleClass, Principal
 
 #: The POLE core's entity and link types as the default ontology loads them, for the tests; the
 #: Conduit passes its own loaded core (`core_types_of`).
@@ -428,20 +428,67 @@ class TargetModelStore(Protocol):
         self, dataset_id: str, to_version: int, principal: Principal
     ) -> TargetModel: ...
     async def add_extension(
-        self, dataset_id: str, name: str, kind: ExtensionKind, principal: Principal
-    ) -> TargetModel: ...
+        self, dataset_id: str, name: str, kind: ExtensionKind, principal: Principal,
+        *, pole_class: PoleClass | None = None,
+    ) -> TargetModel: ...  # fmt: skip
 
 
-def _added(draft: TargetModel, name: str, kind: ExtensionKind) -> TargetModelDraftInput:
+def _added(
+    draft: TargetModel, name: str, kind: ExtensionKind, pole_class: PoleClass | None = None
+) -> TargetModelDraftInput:
     """ADR-143 decision 9 (L3.5): the draft with one more extension, added in its own version; a
-    name already in the draft is refused, so two acceptances never both write it."""
-    if any(e.name == name for e in draft.extensions):
+    name already in the draft is refused, so two acceptances never both write it. One the draft
+    holds only as retired, of the same kind (a failed merge's type, kept retired when the version
+    before it was made live again), is in force again, as it was then (this module's rule: an
+    extension is retired, never deleted), so the same merge goes through once nothing fails
+    (INT 033 point 4, seat 4)."""
+    held = [e for e in draft.extensions if e.name.lower() == name.lower()]
+    # INT 036 B2 (c): one spelling of a name in a model, as `_accept_entity` compares names.
+    for other in held:
+        if other.name != name:
+            raise TargetModelRefused(
+                f"{other.name} is in this model already, spelt that way: use it, or give the new "
+                "type another name."
+            )
+    if [e for e in held if e.retired_in is None or e.kind != kind]:
         raise TargetModelRefused(f"{name} is already in the draft, version {draft.version}")
+    if held:
+        old = held[-1]
+        # INT 036 B2 (b): a retirement made in this draft is its maker's own act, not undone here.
+        if old.retired_in is not None and old.retired_in >= draft.version:
+            raise TargetModelRefused(
+                f"{name} was retired in this draft, version {draft.version}: whoever opened it "
+                "retired it, so it is not added back here."
+            )
+        # INT 036 B2 (a): back only as it was; another class, or settings of its own, refused.
+        if kind == "entity_type" and old.pole_class != pole_class:
+            was = (old.pole_class or "no class").capitalize()
+            raise TargetModelRefused(
+                f"{name} was in this model before, under {was}, and is retired there: accept it "
+                f"under {was}, or give the new type another name."
+            )
+        if (
+            old.identifiers or old.matching is not None or old.on_type or old.from_type
+            or old.to_type or old.value_type is not None or old.indexed
+        ):  # fmt: skip
+            raise TargetModelRefused(
+                f"{name} was in this model before, with settings of its own, and is retired there: "
+                "bring it back on the Model tab, or give the new type another name."
+            )
+        return TargetModelDraftInput(
+            packs=dict(draft.packs),
+            extensions=[
+                e.model_copy(update={"retired_in": None}) if e.name == name else e
+                for e in draft.extensions
+            ],
+            reference_lists=list(draft.reference_lists),
+        )
     return TargetModelDraftInput(
         packs=dict(draft.packs),
         extensions=[
             *draft.extensions,
-            ModelExtension(name=name, kind=kind, added_in=draft.version),
+            # ET-P (0.7.7): an entity type keeps its POLE class (ADR-140 Amendment 22 item 3).
+            ModelExtension(name=name, kind=kind, added_in=draft.version, pole_class=pole_class),
         ],
         reference_lists=list(draft.reference_lists),
     )
@@ -581,14 +628,20 @@ class InMemoryTargetModelStore:
         return live, before
 
     async def add_extension(
-        self, dataset_id: str, name: str, kind: ExtensionKind, principal: Principal
-    ) -> TargetModel:
+        self, dataset_id: str, name: str, kind: ExtensionKind, principal: Principal,
+        *, pole_class: PoleClass | None = None,
+    ) -> TargetModel:  # fmt: skip
         """One extension appended to the draft (opened if there is none), read and written in one
-        step, so a concurrent acceptance is never lost (ADR-143 decision 9)."""
-        draft = await self.draft(dataset_id) or await self.open_draft(dataset_id, principal)
+        step, so a concurrent acceptance is never lost (ADR-143 decision 9). One the draft would
+        refuse opens none (INT 036: as the Postgres store's transaction leaves none)."""
+        existing = await self.draft(dataset_id)
+        if existing is None:
+            _added(_first_or_copy(dataset_id, await self.live(dataset_id), principal), name, kind,
+                   pole_class)  # fmt: skip
+        draft = existing or await self.open_draft(dataset_id, principal)
         # The shared, append-only write ADR-143 decision 9 designed (any data engineer's
         # acceptance lands in the draft): not a save over its creator's work, so not `save_draft`.
-        return await self._written(dataset_id, draft, _added(draft, name, kind))
+        return await self._written(dataset_id, draft, _added(draft, name, kind, pole_class))
 
     async def revert(self, dataset_id: str, to_version: int, principal: Principal) -> TargetModel:
         _refuse_a_second_draft(await self.draft(dataset_id))
@@ -791,8 +844,9 @@ class PostgresTargetModelStore:
         return draft.model_copy(update={**_fields_of(given), "revision": revision})
 
     async def add_extension(
-        self, dataset_id: str, name: str, kind: ExtensionKind, principal: Principal
-    ) -> TargetModel:
+        self, dataset_id: str, name: str, kind: ExtensionKind, principal: Principal,
+        *, pole_class: PoleClass | None = None,
+    ) -> TargetModel:  # fmt: skip
         """One extension appended to the draft, opened if there is none, under the dataset's lock:
         the draft is read and written in one transaction, so two acceptances at once both land
         (ADR-143 decision 9)."""
@@ -803,7 +857,7 @@ class PostgresTargetModelStore:
             if draft is None:
                 draft = _first_or_copy(dataset_id, live, principal)
                 await self._insert(conn, draft)
-            given = _added(draft, name, kind)
+            given = _added(draft, name, kind, pole_class)
             _checked(live, draft, given, self._core, self._entity_types)
             revision = _new_revision()
             await conn.execute(

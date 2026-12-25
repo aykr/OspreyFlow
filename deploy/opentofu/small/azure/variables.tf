@@ -40,6 +40,43 @@ variable "repository" {
   type        = string
 }
 
+variable "operator_cidrs" {
+  description = <<-EOT
+    The public IPv4 ranges the operator runs OpenTofu from, such as ["203.0.113.0/24"] or, for one
+    address, ["203.0.113.7/32"]. The media account and the key vault take these and the server's own
+    subnet, and refuse every other network: whoever runs this writes the vault's first secrets and
+    the media container from here, so the address it is run from must be in these ranges.
+  EOT
+  type        = list(string)
+  validation {
+    condition     = length(var.operator_cidrs) > 0
+    error_message = "operator_cidrs names at least one address range you run OpenTofu from (such as [\"203.0.113.7/32\"]): the media account and the key vault take no other network but the server's."
+  }
+  # Azure's network rules on a storage account and a key vault take IPv4 ranges only.
+  validation {
+    condition = alltrue([
+      for c in var.operator_cidrs : length(split("/", c)) == 2 && !strcontains(c, ":") && can(cidrhost(c, 0))
+    ])
+    error_message = "operator_cidrs names IPv4 ranges with a prefix, such as 203.0.113.0/24, or 203.0.113.7/32 for one address; an address with no prefix, an IPv6 range or a name is refused."
+  }
+  # The same rule as the Cluster templates' api_cidrs, and `cli/ospreyflow/answers.py`'s.
+  validation {
+    condition     = alltrue([for c in var.operator_cidrs : try(tonumber(split("/", c)[1]), 0) >= 8])
+    error_message = "operator_cidrs names the operator's own addresses: each is a range of /8 or longer; 0.0.0.0/0 and any range shorter than /8 are refused."
+  }
+  # Azure refuses private ranges in a storage account's rules: the operator reaches the stores from
+  # a public address.
+  validation {
+    condition = alltrue([
+      for c in var.operator_cidrs : !anytrue([
+        for p in ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"] :
+        try(cidrcontains(p, cidrhost(c, 0)) || cidrcontains(c, cidrhost(p, 0)), false)
+      ])
+    ])
+    error_message = "operator_cidrs names public addresses: a private range (10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16) is refused; give the address your network reaches the internet from."
+  }
+}
+
 variable "backup_days" {
   description = "How many days of backups the cloud keeps, for the server and the database."
   type        = number

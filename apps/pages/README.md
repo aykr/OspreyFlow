@@ -54,10 +54,10 @@ partial every Studio page extends (`tree-govuk/studio/frame.njk`: the dataset sw
 Needs-you reminder, the five places as links); a page fills its `place` block. Their words and plain helpers are
 `server/views/studioWords.ts`, their routes `server/studio.ts`.
 
-- **Renewal and sign-out** (slice PL9b, `server/accessToken.ts`, `server/providerSessions.ts`, `server/oidc.ts`):
+- **Renewal and sign-out** (slice PL9b, `areas/shell/server/accessToken.ts`, `areas/shell/server/providerSessions.ts`, `areas/shell/server/oidc.ts`):
   `accessTokenFor` renews the access token with the refresh token held on the server when it has 60 seconds or fewer left, makes one
   exchange at a time for a session (the other calls wait for it, and a copy of the session read before it is brought up to date), and
-  updates the session. The live-update WebSocket's upgrade (`server/stream.ts`, handled outside Express) asks the same renewal through the app's
+  updates the session. The live-update WebSocket's upgrade (`areas/shell/server/stream.ts`, handled outside Express) asks the same renewal through the app's
   `streamTokenFor` before it opens the Conduit's socket, so a reconnect after the token's end carries a renewed token; a provider
   that will not renew ends the session and the browser's socket is closed 1008 in the sign-in's words. The provider's refusal ends the session: a page is sent to sign in again, a `/v1` call is answered 401. A
   provider that cannot be reached is not an ended session while the token still held is good; a request that may have been received
@@ -69,7 +69,7 @@ Needs-you reminder, the five places as links); a page fills its `place` block. T
   process's memory, so a second pages process would not share them.
 - **Calls to the Conduit** are the person's own: `server/conduit.ts` sends the bearer from `accessTokenFor` to the forwarder's
   address and builds every header itself. The Conduit authorises each route; the page's checks of a right are words only.
-- **A release folder** read from a form is held by `server/staging.ts` in the pages process's own memory, under a random token
+- **A release folder** read from a form is held by `areas/shell/server/staging.ts` in the pages process's own memory, under a random token
   the page's forms carry in a hidden field: half an hour at most, never past the session, 2 MB, three at once, removed after the
   import and on sign-out. It is not in the session store: the deployment's Valkey saves its keys to disk, so `ValkeySessionStore`
   refuses the folder's key prefix and the folder is never written to disk. The cost is that a pages restart loses a held folder

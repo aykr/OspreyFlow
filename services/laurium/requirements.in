@@ -9,6 +9,11 @@ laurium==0.6.0
 # Laurium's one dependency not on PyPI: spaCy's small English model, from Explosion's pinned GitHub
 # release (the owner's ruling 3, 11 November 2026: the one source beyond the public package index).
 en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+# 0.7.7 item 0.15 (the owner's word of 22 December 2026): orjson has published faults its author has not fixed
+# (CVE-2026-120506, critical; CVE-2026-111182; CVE-2026-111186), in every version that could be pinned. langsmith (which
+# langchain-core, -classic and -community need) uses meteorjson, Trail of Bits' patched copy, in its place from 0.16.11:
+# held at that smallest such version, so nothing else moves for it. LangSmith tracing stays refused by our settings.
+langsmith==0.16.11
 fastapi==0.146.0
 starlette==1.9.0
 uvicorn==0.54.0

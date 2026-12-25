@@ -1,0 +1,337 @@
+[
+ {
+  "id": "home",
+  "prototype": "home",
+  "path": "/"
+ },
+ {
+  "id": "cases-list",
+  "prototype": "yourcases",
+  "path": "/cases"
+ },
+ {
+  "id": "new-case",
+  "prototype": "newcase",
+  "path": "/cases?new=1"
+ },
+ {
+  "id": "account",
+  "prototype": "account",
+  "path": "/account"
+ },
+ {
+  "id": "error-not-found",
+  "prototype": "errors",
+  "path": "/no-such-page"
+ },
+ {
+  "id": "needs-you",
+  "prototype": "home",
+  "path": "/needs-you"
+ },
+ {
+  "id": "search",
+  "prototype": "search",
+  "path": "/cases/search?case={case}&q=Vance"
+ },
+ {
+  "id": "help",
+  "prototype": "help",
+  "path": "/help"
+ },
+ {
+  "id": "how-it-works",
+  "prototype": "howitworks",
+  "path": "/help/walkthrough"
+ },
+ {
+  "id": "welcome",
+  "prototype": "welcome",
+  "path": "/welcome"
+ },
+ {
+  "id": "sign-in-help",
+  "prototype": "welcome",
+  "path": "/sign-in-help"
+ },
+ {
+  "id": "ask",
+  "prototype": "ask",
+  "path": "/cases/ask?case={case}"
+ },
+ {
+  "id": "studio-model",
+  "prototype": "model",
+  "path": "/studio/model?dataset={ds}"
+ },
+ {
+  "id": "studio-model-proposals",
+  "prototype": "model",
+  "path": "/studio/model/proposals?dataset={ds}"
+ },
+ {
+  "id": "studio-sources",
+  "prototype": "studio",
+  "path": "/studio/sources?dataset={ds}"
+ },
+ {
+  "id": "studio-connect",
+  "prototype": "studio",
+  "path": "/studio/connect?dataset={ds}"
+ },
+ {
+  "id": "studio-cloud-storage",
+  "prototype": "studio",
+  "path": "/studio/cloud-storage?dataset={ds}"
+ },
+ {
+  "id": "studio-pipelines",
+  "prototype": "mappings",
+  "path": "/studio/pipelines?dataset={ds}"
+ },
+ {
+  "id": "studio-screening-lists",
+  "prototype": "lists",
+  "path": "/studio/screening-lists?dataset={ds}"
+ },
+ {
+  "id": "studio-load-rules",
+  "prototype": "mappings",
+  "path": "/studio/load-rules?dataset={ds}"
+ },
+ {
+  "id": "studio-runs",
+  "prototype": "loaddata",
+  "path": "/studio/runs?dataset={ds}"
+ },
+ {
+  "id": "studio-held-rows",
+  "prototype": "loaddata",
+  "path": "/studio/runs/held?dataset={ds}"
+ },
+ {
+  "id": "studio-publish",
+  "prototype": "loaddata",
+  "path": "/studio/publish?dataset={ds}"
+ },
+ {
+  "id": "studio-publish-export",
+  "prototype": "loaddata",
+  "path": "/studio/publish-export?dataset={ds}"
+ },
+ {
+  "id": "studio-releases",
+  "prototype": "loaddata",
+  "path": "/studio/releases?dataset={ds}"
+ },
+ {
+  "id": "studio-review-submitted",
+  "prototype": "review",
+  "path": "/studio/review-submitted?dataset={ds}"
+ },
+ {
+  "id": "studio-provenance",
+  "prototype": "provrep",
+  "path": "/studio/provenance?dataset={ds}"
+ },
+ {
+  "id": "case-settings",
+  "prototype": "casesettings",
+  "path": "/cases?case={case}&settings=1"
+ },
+ {
+  "id": "case-history",
+  "prototype": "casesettings",
+  "path": "/cases/history?case={case}"
+ },
+ {
+  "id": "boards",
+  "prototype": "board",
+  "path": "/cases/boards?case={case}"
+ },
+ {
+  "id": "documents",
+  "prototype": "document",
+  "path": "/cases/documents?case={case}"
+ },
+ {
+  "id": "submitted",
+  "prototype": "submitted",
+  "path": "/cases/submitted?case={case}"
+ },
+ {
+  "id": "dossiers",
+  "prototype": "dossier",
+  "path": "/cases/dossiers?case={case}"
+ },
+ {
+  "id": "rules",
+  "prototype": "rules",
+  "path": "/rules?case={case}"
+ },
+ {
+  "id": "alert-queue",
+  "prototype": "rules",
+  "path": "/alert-queue?case={case}"
+ },
+ {
+  "id": "admin-home",
+  "prototype": "admin",
+  "path": "/admin"
+ },
+ {
+  "id": "admin-people",
+  "prototype": "admin",
+  "path": "/admin?section=people"
+ },
+ {
+  "id": "admin-roles",
+  "prototype": "admin",
+  "path": "/admin?section=roles"
+ },
+ {
+  "id": "admin-maps",
+  "prototype": "admin",
+  "path": "/admin?section=maps"
+ },
+ {
+  "id": "admin-models",
+  "prototype": "admin",
+  "path": "/admin?section=models"
+ },
+ {
+  "id": "admin-markings",
+  "prototype": "admin",
+  "path": "/admin?section=markings"
+ },
+ {
+  "id": "admin-system-map",
+  "prototype": "admin",
+  "path": "/admin?section=system-map"
+ },
+ {
+  "id": "admin-api-reference",
+  "prototype": "admin",
+  "path": "/admin?section=api-reference"
+ },
+ {
+  "id": "admin-audit-ask",
+  "prototype": "admin",
+  "path": "/admin?section=audit&kind=ask_safeguards"
+ },
+ {
+  "id": "reports",
+  "prototype": "reports",
+  "path": "/reports?case={case}"
+ },
+ {
+  "id": "reports-published",
+  "prototype": "reports",
+  "path": "/reports/published?case={case}"
+ },
+ {
+  "id": "reports-trends",
+  "prototype": "reports",
+  "path": "/reports/trends?case={case}"
+ },
+ {
+  "id": "reports-data-feeds",
+  "prototype": "reports",
+  "path": "/reports/data-feeds?case={case}"
+ },
+ {
+  "id": "graph",
+  "prototype": "graph",
+  "path": "/cases/graph?case={case}"
+ },
+ {
+  "id": "graph-empty",
+  "prototype": "graph",
+  "path": "/cases/graph?case={empty}"
+ },
+ {
+  "id": "graph-paths",
+  "prototype": "graph",
+  "path": "/cases/paths?case={case}"
+ },
+ {
+  "id": "graph-patterns",
+  "prototype": "graph",
+  "path": "/cases/patterns?case={case}"
+ },
+ {
+  "id": "graph-connections",
+  "prototype": "graph",
+  "path": "/cases/connections?case={case}"
+ },
+ {
+  "id": "person",
+  "prototype": "person",
+  "path": "/cases/explore?case={case}"
+ },
+ {
+  "id": "map",
+  "prototype": "map",
+  "path": "/cases/map?case={case}"
+ },
+ {
+  "id": "map-near",
+  "prototype": "mapx",
+  "path": "/cases/map/near?case={case}&graph=now"
+ },
+ {
+  "id": "map-provenance",
+  "prototype": "mapx",
+  "path": "/cases/map?case={case}&graph=now&place=0"
+ },
+ {
+  "id": "timeline",
+  "prototype": "timeline",
+  "path": "/cases/timeline?case={case}&view=lanes"
+ },
+ {
+  "id": "canvas-report",
+  "prototype": "reportcanvas",
+  "path": "/reports/canvas?case={case}"
+ },
+ {
+  "id": "canvas-board",
+  "prototype": "board",
+  "path": "/cases/boards?case={case}"
+ },
+ {
+  "id": "canvas-board-noscript",
+  "prototype": "board",
+  "path": "/cases/boards?case={case}"
+ },
+ {
+  "id": "canvas-pipeline",
+  "prototype": "mappings",
+  "path": "/studio/pipelines/canvas?dataset={ds}"
+ },
+ {
+  "id": "canvas-dataset-map",
+  "prototype": "studio",
+  "path": "/studio/dataset-map?dataset={ds}"
+ },
+ {
+  "id": "canvas-saved-view",
+  "prototype": "graph",
+  "path": "/cases/views?case={case}&view={view}"
+ },
+ {
+  "id": "canvas-studio-verify",
+  "prototype": "studio",
+  "path": "/studio/verify?dataset={ds}"
+ },
+ {
+  "id": "canvas-site-plans",
+  "prototype": "mapx",
+  "path": "/cases/sites?case={case}"
+ },
+ {
+  "id": "canvas-rule-area",
+  "prototype": "rules",
+  "path": "/rules?case={case}"
+ }
+]

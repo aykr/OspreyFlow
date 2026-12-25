@@ -17,7 +17,8 @@
 {% if view.kind == "list" %}
 {% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}
 {% endif %}<p>{{ words.lede }} <a href="/how-this-works#access">{{ words.howItWorks }}</a></p>
-{% if view.rows.length %}
+{% if mayDo(privateRulesNeeds) %}<p>{{ button({ text: words.privateRules, kind: "secondary", href: words.privateRulesHref }) }}</p>
+{% endif %}{% if view.rows.length %}
 {% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for r in view.rows %}{% set rows = (rows.push([{ html: '<a href="' + (r.href | escape) + '">' + (r.name | escape) + '</a>' }, { text: r.dataset }, { text: r.unit }, { html: tag({ text: r.author, kind: "warning" }) if r.noAuthor else (r.author | escape) }]), rows) %}{% endfor %}
 {% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}

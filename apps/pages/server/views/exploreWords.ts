@@ -19,7 +19,7 @@
  *
  * **Times are UTC**, written by hand so they are the same on every engine. Plain words, British English.
  */
-import { eventsNoun, linkCaption, linkTypeName, namedLabel } from "@ospreyflow/glass-shared";
+import { eventsNoun, linkCaption, linkTypeName, namedLabel, rightName } from "@ospreyflow/glass-shared";
 
 /** Each model the pages read: the fields they draw and the fields they leave out (Scenario EX names the same). */
 export const CENSUS = {
@@ -194,7 +194,8 @@ export const CONNECTIONS_WORDS = {
   lookFurther: (degree: number): string => `Look for routes at ${plural(degree, "degree", "degrees")}`,
   toPaths: "Find paths",
   unreadable: `The connections could not be read just now. ${UNREADABLE_TAIL}`,
-  noRight: "Finding connections needs the right to investigate, which your account does not hold. Ask an administrator to give it to you.",
+  // S1-P: the find suggests (`search_records`) and the answer reads the graph (`work_graph`): both, named as Admin names them.
+  noRight: `Finding connections needs the rights “${rightName("search_records")}” and “${rightName("work_graph")}”, which your account does not hold together. Ask an administrator to give them to you.`,
   toCase: "Back to the case",
   back: "Back to Home",
 } as const;

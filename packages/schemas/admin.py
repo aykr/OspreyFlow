@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 
 from .ingest import RunMetering
 from .rights import Right
@@ -154,6 +154,15 @@ class PersonMovePreview(BaseModel):
     units_left: list[str]
     units_joined: list[str]
     grants_ending: int
+    #: 0.7.7 W12: the live cases and the datasets of the units joined, counted as Admin ›
+    #: Organisation and units counts them for this reader (every unit for a holder of Manage the
+    #: organisation, R101); `None` where a unit joined is one this reader may not count. Counts,
+    #: never which.
+    joined_cases: int | None
+    joined_datasets: int | None
+    #: 0.7.7 W12: how many cases of the units left the move leaves with no Author: they are its
+    #: only Author, and the save ends that grant with the others (as R208): a new Author first.
+    cases_needing_new_author: int
 
 
 class DatasetMoveInput(BaseModel):
@@ -243,41 +252,6 @@ class SignInDelivery(BaseModel):
     one_time_code: str | None = None
 
 
-class DashboardIdentity(BaseModel):
-    client_id: str
-    #: The identity's account id — what Admin › Dashboards chooses cases for (ADR-052 Amendment
-    #: 14).
-    account_id: str
-    #: Its name, a slug: on Keycloak what follows `osprey-dashboard-` in its client id; on Entra ID
-    #: the name it was registered by, one a tenant (ADR-148 Amendment 10).
-    name: str | None = None
-    clearance: str | None = None
-    org_unit: str | None = None
-    #: The handling codes the identity may receive — a viewer of its embedded board must hold
-    #: every one (ADR-111 Amendment 3).
-    receivable_handling_codes: list[str] = Field(default_factory=list)
-    #: From the reporting mart (ADR-111 Amendment 2): when `report-sync` last truly pulled for this
-    #: dashboard, its standing failure in words and when, and how many cases it pulls. Absent —
-    #: never pulled — when reporting is off or the dashboard has no case yet.
-    last_pulled: datetime | None = None
-    last_failure: str | None = None
-    failed_at: datetime | None = None
-    cases_pulled: int = 0
-    #: The identity's removal is under way: it was stamped in the Admin and the identity provider
-    #: has not yet finished deleting it, so the four figures above are left out (they would be
-    #: worked out from rows the stamp hides). Removing it again finishes it.
-    removal_pending: bool = False
-    #: The live cases chosen for it to read (ADR-052 Amendment 14), by name only, newest first, for
-    #: an administrator of its own unit; None for another unit's dashboard, which says neither which
-    #: cases it reads nor how many (FE10; rules 3 and 7). Never a case id.
-    cases_read: list[str] | None = None
-
-
-class RegisteredDashboard(BaseModel):
-    dashboard: DashboardIdentity
-    #: Shown once, at registration; OspreyFlow keeps no copy. None on Entra ID (ADR-148 Amendment
-    #: 10), where the identity's own app registration holds its secret.
-    secret: str | None = None
 
 
 class RolesInput(BaseModel):
@@ -422,21 +396,6 @@ class AddPersonInput(BaseModel):
     )
 
 
-class DashboardInput(BaseModel):
-    """A dashboard identity to register: a name, and the clearance and unit it reads with — no
-    higher than the registering administrator's own clearance."""
-
-    name: str = Field(min_length=1, max_length=60)
-    clearance: str = Field(min_length=1)
-    org_unit: str = Field(min_length=1)
-    #: ADR-148 Amendment 10: on Entra ID, the identity's own app registration's application id
-    #: (required there; refused on Keycloak, where OspreyFlow creates the client).
-    application_id: str | None = Field(
-        default=None,
-        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-        description="On Entra ID: the dashboard's app registration's application id, lower case",
-    )
-
 
 class ComponentHealth(BaseModel):
     """One part of the running deployment, asked just now: whether it answered, and how fast."""
@@ -492,6 +451,15 @@ AdminDatasetKind = Literal["source", "composite", "drawn"]
 
 #: ADR-145 decision 8: *Author promotes*, or *Second person reviews*.
 PromotionPolicy = Literal["author_promotes", "second_person_reviews"]
+
+
+class DatasetToBind(BaseModel):
+    """S1 (0.7.7; the owner's answer 023, 1 (a)): a dataset Admin › Connections may bind a
+    connection to, as a holder of `manage_connections` alone is told it (`GET
+    /v1/admin/datasets?view=bind`): its id and its name, and nothing else of the dataset."""
+
+    id: str
+    name: str
 
 
 class AdminDataset(BaseModel):
@@ -756,6 +724,9 @@ class AdminSchedule(BaseModel):
     recipe_id: str
     label: str
     case_id: str | None = None
+    #: D2 (0.7.7, the owner's answer of 22 December 2026): the id of the schedule's dataset, so
+    #: Admin › Operations asks the pipeline's own routes; never the dataset's name.
+    dataset_id: str | None = None
     #: `None` for a recipe run only by its folder watch.
     cron: str | None = None
     #: ADR-110 Amendment 4: the filename pattern its dataset's folder is watched for.
@@ -810,6 +781,9 @@ class BuiltInRole(BaseModel):
     rights: list[Right]
     #: The roles the preset gives together (`SUPER_USER_PRESET`); empty for a role.
     gives: list[str] = Field(default_factory=list)
+    #: How many people hold it now, counted as a custom role's `holders` are (p78, adviser 047);
+    #: the preset's, the people holding every role it gives.
+    holders: int = 0
 
 
 class TeamInput(BaseModel):
@@ -1124,6 +1098,18 @@ class PrivateRuleToPause(BaseModel):
     owner_id: str
     status: Literal["active", "paused"]
     paused_at: datetime | None = None
+    #: 0.7.7 (seat 5 004): the owner's display name from the people directory, and nothing else of
+    #: the account; `None` where the directory has none (the page then keeps `owner_id`).
+    owner_name: str | None = None
+    #: 0.7.7 (seat 5 004): who paused it, by display name alone, from the `paused_by` the store
+    #: already keeps; `None` while it is not paused or the directory has no name. Never their id.
+    paused_by_name: str | None = None
+    #: The pauser's id, as the store keeps it: for the route to ask the directory its name, never
+    #: sent (a private attribute is neither serialised nor in the schema).
+    _paused_by: str | None = PrivateAttr(default=None)
+
+    def paused_by_id(self) -> str | None:
+        return self._paused_by
 
 
 class PrivateRulesToPause(BaseModel):
@@ -1317,8 +1303,8 @@ class SystemMapLinks(BaseModel):
     links: list[SystemMapLink] = Field(default_factory=list)
 
 ALL_MODELS: list[type[BaseModel]] = [
-    PersonAccount, DashboardIdentity, RegisteredDashboard, RolesInput, AddPersonInput,
-    SignInKind, GuestSignIn, GuestSignInInput, DashboardInput,
+    PersonAccount, RolesInput, AddPersonInput,
+    SignInKind, GuestSignIn, GuestSignInInput,
     AccessUnit, AccessSources, AccessSourcesInput, AccessSourcesPreview,
     ComponentHealth, UpdateNotice, ConvertedViews, SystemStatus,
     AccessInput, PersonAccessInput, PersonMovePreview, DatasetMoveInput, DatasetMoveUnits,

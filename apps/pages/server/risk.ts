@@ -21,11 +21,12 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
+import { heldOf } from "./mayDo.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { SUGGEST_LIMIT, SUGGEST_MIN_CHARS, matchesOf } from "./views/exploreWords.js";
 import { RISK_WORDS, riskLink, riskReadOf } from "./views/riskWords.js";
@@ -64,15 +65,17 @@ async function findGet(req: Request, res: Response, caseId: string): Promise<voi
   const page = (status: number, view: Record<string, unknown>): void =>
     void res.status(status).render("risk", { title: `${view["error"] ? "Error: " : ""}${RISK_WORDS.title}`, page: "risk", caseHere: true, words: RISK_WORDS, view: { back: graph, caseId, ...view } });
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return page(503, { kind: "unreadable" });
-  let conduit: Conduit;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return page(503, { kind: "unreadable" });
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     return page(502, { kind: "unreadable" });
   }
+  // Signed in and a Conduit set: checked above, with nothing awaited since.
+  if (conduit === undefined) return page(503, { kind: "unreadable" });
   const gate = await readAs(conduit, { path: v1("investigations", caseId) });
   if (gate === "unreachable") return page(502, { kind: "unreadable" });
   if (gate.status === 401) return page(401, { kind: "ended", ended: refusalWords(401, undefined, "") });
@@ -81,19 +84,20 @@ async function findGet(req: Request, res: Response, caseId: string): Promise<voi
   const rights = await readAs(conduit, { path: v1("me", "rights") });
   if (rights === "unreachable") return page(502, { kind: "unreadable" });
   if (rights.status === 401) return page(401, { kind: "ended", ended: refusalWords(401, undefined, "") });
-  const held = rights.status === 200 ? (rights.json as { rights?: unknown } | null)?.rights : undefined;
-  if (!Array.isArray(held)) return page(502, { kind: "unreadable" });
-  if (!held.includes("trace_ownership")) return page(403, { kind: "needs-right" });
-  // The find is the case's suggest, which needs the right to investigate: without it the page says so and offers no search, never the
-  // 404 page (REQ-044; the sweep, B8S1). An item's risk itself needs only the right to trace ownership.
-  if (!held.includes("investigate")) return page(403, { kind: "needs-investigate" });
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it.
+  const held = rights.status === 200 ? heldOf(rights.json) : null;
+  if (held === null) return page(502, { kind: "unreadable" });
+  if (!held.has("trace_ownership")) return page(403, { kind: "needs-right" });
+  // The find is the case's suggest, which asks the search's part (`search_records`; S1-P): without it the page says so and offers no
+  // search, never the 404 page (REQ-044; the sweep, B8S1).
+  if (!held.has("search_records")) return page(403, { kind: "needs-search" });
   const text = typeof typed === "string" ? typed.trim() : "";
   if (typed === undefined) return page(200, { kind: "find", typed: "" });
   if (text.length < SUGGEST_MIN_CHARS) return page(400, { kind: "find", typed: text, error: RISK_WORDS.tooShort });
   const found = await readAs(conduit, { method: "POST", path: v1("investigations", caseId, "suggest"), json: { query: text, limit: SUGGEST_LIMIT, mode: "contains", ignore_case: true } });
   if (found === "unreachable") return page(502, { kind: "unreadable" });
   if (found.status === 401) return page(401, { kind: "ended", ended: refusalWords(401, undefined, "") });
-  if (found.status === 403 && (found.json as { detail?: { error?: unknown } } | undefined)?.detail?.error === "right_required") return page(403, { kind: "needs-investigate" });
+  if (found.status === 403 && (found.json as { detail?: { error?: unknown } } | undefined)?.detail?.error === "right_required") return page(403, { kind: "needs-search" });
   if (found.status === 403 || found.status === 404) return notFound(res);
   const matches = found.status === 200 ? matchesOf(found.json) : undefined;
   if (matches === undefined) return page(502, { kind: "unreadable" });
@@ -111,15 +115,17 @@ async function riskGet(req: Request, res: Response): Promise<void> {
   const back = `/cases/graph?case=${encodeURIComponent(caseId)}&node=${encodeURIComponent(nodeId)}`;
   const page = (status: number, view: Record<string, unknown>): void => void res.status(status).render("risk", { title: RISK_WORDS.title, page: "risk", words: RISK_WORDS, view: { back, again: req.originalUrl, ...view } });
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return page(503, { kind: "unreadable" });
-  let conduit: Conduit;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return page(503, { kind: "unreadable" });
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     return page(502, { kind: "unreadable" });
   }
+  // Signed in and a Conduit set: checked above, with nothing awaited since.
+  if (conduit === undefined) return page(503, { kind: "unreadable" });
   let reply: Reply;
   try {
     reply = await conduit({ path: v1("investigations", caseId, "risk", nodeId) });

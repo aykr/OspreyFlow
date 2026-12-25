@@ -15,7 +15,7 @@ export const SELECTION_WORDS = {
   // GG2h3: offered with exactly two selected, to a reader who may resolve entities (`liveResolution.ts`); it asks why first. Its
   // *Link as the same* went to the board as *Same as…* (C-2309).
   manualSplit: "Mark as not the same",
-  // FC2 (R97): offered with 2 to 25 chosen, to a holder of the right to investigate: the Analyse panel on those chosen.
+  // FC2 (R97): offered with 2 to 25 chosen, to a holder of the graph's part (`work_graph`): the Analyse panel on those chosen.
   connectChosen: "How are these connected?",
 } as const;
 

@@ -1,6 +1,7 @@
 // A person's own same-as decisions on the live graph, wired to the DOM (slice GG2h3; scenario GW160 to GW152): the reason box both ways
 // in share, and the same-as link's menu (the backslash, the ContextMenu key or Shift+F10 on a link reached by L). The calls and the words
 // are `liveResolution.ts`'s. No markup is written as a string: text by `textContent`, elements by `createElement`.
+import { MATCH_WORDS } from "./liveMatch.js";
 import { RESOLVE_WORDS, isSameAs, reasonProblem, resolutionCalls } from "./liveResolution.js";
 import type { ResolveKind } from "./liveResolution.js";
 
@@ -14,6 +15,9 @@ export interface ResolutionContext {
   linkOf(id: string): { type: string; source: string; target: string } | undefined;
   /** Whether the reader may resolve here: `resolve_entities`, at the Editor level or above. */
   may(): boolean;
+  /** W1 (0.7.7): whether the reader may read why a link was made (S1-P: the matches' part, `work_matches`, which the panel's strictness and decisions ask), and opens the match panel on it. */
+  mayRead(): boolean;
+  why(linkId: string, a: string, b: string): void;
   /** Says a sentence in the page's notice region. */
   say(words: string): void;
 }
@@ -134,11 +138,13 @@ export function attachResolution(ctx: ResolutionContext): Resolution {
     },
     openLinkMenu(linkId) {
       const link = ctx.linkOf(linkId);
-      if (!link || !isSameAs(link.type) || !ctx.may() || !menu || !menuList) return false;
+      if (!link || !isSameAs(link.type) || !(ctx.may() || ctx.mayRead()) || !menu || !menuList) return false;
       if (menuHeading) menuHeading.textContent = RESOLVE_WORDS.linkMenu(ctx.nameOf(link.source), ctx.nameOf(link.target));
+      // W1 (0.7.7; M1, D-376): *Why we think so* opens the match panel, which holds *Confirm* (one press, for a second analyst), *Not the
+      // same* and *Explain the cluster*. *Mark as not the same* stays here too, with its reason box, to a reader who may resolve.
       menuList.replaceChildren(
-        entry(RESOLVE_WORDS.confirm, () => openBox("link", link.source, link.target, linkId)),
-        entry(RESOLVE_WORDS.split, () => openBox("split", link.source, link.target, linkId)),
+        ...(ctx.mayRead() ? [entry(MATCH_WORDS.menuEntry, () => ctx.why(linkId, link.source, link.target))] : []),
+        ...(ctx.may() ? [entry(RESOLVE_WORDS.split, () => openBox("split", link.source, link.target, linkId))] : []),
       );
       menuOver = linkId;
       menu.hidden = false;

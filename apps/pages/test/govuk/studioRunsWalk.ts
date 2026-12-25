@@ -136,3 +136,47 @@ export async function undoARun(page: Page, base: string, conduit: FakeConduit): 
   expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({ reason: "Loaded the wrong week's file." });
   await expect(page.locator("main")).toContainText(": Loaded the wrong week's file.");
 }
+
+/** The walk's person with the run stopped for its size, which no one has allowed: what Let a stopped run carry on needs (0.7.7 W9). */
+export function sizePerson(): Partial<Person> {
+  const base = runsPerson();
+  const runs = base.runs as Record<string, Record<string, unknown>[]>;
+  const waiting = (runs["r2"] ?? []).map((r) => ({
+    ...r,
+    outcome: "waiting",
+    load_id: null,
+    rows_held: null,
+    failure: "This run would change more rows than the dataset's load rules allow one run (500), so it stopped before anything was saved.",
+  }));
+  return { ...base, id: "engineer-1", runs: { r2: waiting } };
+}
+
+/** The focused element's text, after each Tab, until it is the one wanted. The focus is read without waiting: Tab past the
+ * page's last control leaves the page (nothing matches `:focus`), and the next Tab comes back to its first, as a person's would.
+ * A walk that waited for `:focus` there timed out instead of going round (INT 044, scripts off, 2 runs in 5 on 686e5f765). */
+async function tabToText(page: Page, wanted: string): Promise<void> {
+  let seen = "";
+  for (let i = 0; i < 80 && seen !== wanted; i += 1) {
+    await page.keyboard.press("Tab");
+    seen = await page.evaluate(() => {
+      const focused = document.activeElement;
+      return focused === null || focused === document.body ? "" : (focused.textContent ?? "").trim();
+    });
+  }
+  expect(seen).toBe(wanted);
+}
+
+/** A stopped run let carry on by keyboard alone (0.7.7 W9; scenario RL26): the button by Tab, Enter for the question, Tab to Allow it and run. */
+export async function allowASize(page: Page, base: string, conduit: FakeConduit): Promise<void> {
+  await openStudio(page, base, `${PATH}&pipeline=r2&run=w1`);
+  await expect(page.locator("main")).toContainText("Waiting for someone to allow its size");
+  await tabToText(page, "Allow its size and run it again");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main")).toContainText("Run it again, allowing its size this once?");
+  expect(conduit.calls.filter((c) => c.method === "POST")).toEqual([]);
+  await tabToText(page, "Allow it and run");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main .govuk-notification-banner__content")).toContainText("Its size was allowed, and the run was started again.");
+  await expect(page.locator("main")).toContainText("Its size was allowed by you");
+  expect(conduit.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([`/v1/datasets/${DATASET}/runs/w1/allow-size`]);
+}

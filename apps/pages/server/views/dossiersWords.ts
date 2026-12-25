@@ -9,6 +9,7 @@
  *
  * Every parser answers `undefined` for a body that is not the route's, and the page then says it could not be read.
  */
+import { rightName } from "@ospreyflow/glass-shared";
 
 export const DOSSIERS_PATH = "/cases/dossiers";
 
@@ -71,6 +72,35 @@ export const DOSSIERS_WORDS = {
   runAgain: "Run it again",
   savedHead: "Saved",
   noResults: "None yet. Save a result from the Analyse panel on the graph.",
+  // 0.7.7 W4 (the owner's drawing of 22 December 2026, "2. Open a saved result"): one saved result on a page of its own.
+  resultCaption: "Saved result",
+  askedHead: "Asked",
+  foundHead: "Found",
+  savedByHead: "Saved by",
+  savedByLine: (who: string, day: string, time: string): string => `${who}, ${day}${time === "" ? "" : `, ${time}`}`,
+  resultOnTheDay: "This is what was found on that day. The case may have changed since.",
+  askedConnections: (from: string, to: string, steps: string): string => `From ${from} to ${to}, ${steps}`,
+  askedConnectionsUnnamed: (steps: string): string => `Whether two items are connected, ${steps}`,
+  stepsUpTo: (n: number): string => `up to ${n} steps`,
+  stepsExactly: (n: number): string => `routes of exactly ${n} steps`,
+  askedPattern: (nodes: number, edges: number): string => `A pattern of ${nodes} ${nodes === 1 ? "item" : "items"} and ${edges} ${edges === 1 ? "link" : "links"}`,
+  askedTrend: "A saved trend",
+  askedUnknown: "A saved question",
+  foundSteps: (n: number): string => `${n} ${n === 1 ? "step" : "steps"}`,
+  foundRoutes: (n: number): string => `${n} routes`,
+  foundNone: (n: number): string => `Not connected within ${n} steps`,
+  citeInDossier: "Cite it in a dossier",
+  citeInDossierLegend: "Which dossier",
+  citeInDossierHint: "Only a dossier that is open can take it.",
+  chooseCiteDossier: "Choose the dossier to cite it in.",
+  resultGoneTitle: "That saved result is not in this case",
+  resultGone: "That saved result is not in this case.",
+  // 0.7.7 W4 (the owner's drawing of 22 December 2026, "1. Change your comment on a dossier entry").
+  changeComment: "Change comment",
+  commentOn: (name: string): string => `Your comment on ${name}`,
+  commentEnter: "Enter a comment",
+  commentSaveHint: "Saved as a new version of the dossier. The old comment stays in Versions.",
+  commentSave: "Save the comment",
   // one dossier
   backToList: "Dossiers",
   versionLine: (n: number, who: string, day: string): string => `Dossier · version ${n}, ${who}, ${day}`,
@@ -192,6 +222,7 @@ export const DOSSIERS_WORDS = {
     cited: "The dossier is cited.",
     resultCited: "The saved result is cited.",
     takenOut: "Taken out of the dossier.",
+    commented: "The comment is saved.",
     pinned: "The citation now uses the newer version.",
     gap: "The gap is added.",
     gapRemoved: "The gap is taken out.",
@@ -200,6 +231,8 @@ export const DOSSIERS_WORDS = {
     closedNotSupported: "The dossier is closed as Not supported.",
     question: "The question it addresses is saved.",
     restored: "The earlier version is restored as a new version.",
+    // Item 0.28 (adviser 036 point 2): the route's notice, said in full after the page's own sentence.
+    restoredLeftOut: "The earlier version is restored as a new version. One or more entries were left out. Their items have been withdrawn.",
     published: "This version is published and frozen. Reports viewers can read it in Reports, Published.",
     dossierReopened: "The dossier is open again.",
     answered: "The question is marked answered.",
@@ -209,7 +242,7 @@ export const DOSSIERS_WORDS = {
   errorPrefix: "Error:",
   // refusals
   rightTitle: "You cannot see this case's dossiers",
-  rightNeeded: (right: string): string => `You need the right ${RIGHT_WORDS[right] ?? right} to see a case's dossiers.`,
+  rightNeeded: (right: string): string => `You need the right ${RIGHT_WORDS[right] ?? `“${rightName(right)}”`} to see a case's dossiers.`,
   rightNext: "Ask your administrator for it if your work needs it.",
   cannotChange: "You cannot change this case's dossiers. You need to be an editor of the case with the right to record assessments.",
   cannotAnswer: "Only the case's Authors can mark its questions answered.",
@@ -225,7 +258,9 @@ export const DOSSIERS_WORDS = {
 
 export type Done = keyof typeof DOSSIERS_WORDS.done;
 
-const RIGHT_WORDS: Readonly<Record<string, string>> = { investigate: "to investigate", record_assessment: "to record assessments" };
+/** S1-P: the page's reads ask the brief's, the dossiers' and the graph's parts (`work_brief`, `work_dossiers`, `work_graph`), each named
+ * as Admin names it (`rightName`); `record_assessment` in its own words. */
+const RIGHT_WORDS: Readonly<Record<string, string>> = { record_assessment: "to record assessments" };
 
 // ------------------------------------------------------------------------------------------------ parsing
 
@@ -303,6 +338,8 @@ export interface Entry {
   latest_version: number | null;
   /** D-206: a cited Ask answer's sources, by name; empty for every other kind. */
   sources: string[];
+  /** Item 0.28 (adviser 036): an item an undone load took back, for a reader who could have read it: its words alone. */
+  withdrawn: boolean;
 }
 
 export interface Dossier {
@@ -337,6 +374,7 @@ export function dossierOf(body: unknown): Dossier | undefined {
       detail: str(e["detail"]) ? e["detail"] : "", marking: e["marking"], version: num(e["version"]) ? e["version"] : null,
       latest_version: num(e["latest_version"]) ? e["latest_version"] : null,
       sources: Array.isArray(e["sources"]) ? (e["sources"] as unknown[]).filter(str) : [],
+      withdrawn: e["withdrawn"] === true,
     });
   }
   const gaps = (body["gaps"] as unknown[]).filter((g): g is Obj => isObj(g) && str(g["id"]) && str(g["text"])).map((g) => ({ id: g["id"] as string, text: g["text"] as string }));
@@ -370,6 +408,99 @@ export function resultsOf(body: unknown): SavedResultRow[] | undefined {
       savedBy: str(r["saved_by_name"]) ? r["saved_by_name"] : "an analyst", savedDay: dayOf(r["saved_at"]) });
   }
   return out;
+}
+
+/** One saved result as `GET …/results/{id}` sends it: how it was asked and what was found, drawn from the result's own words. */
+export interface SavedResult {
+  id: string;
+  title: string;
+  summary: string;
+  marking: string;
+  kind: "connections" | "query" | "trend";
+  asked: string;
+  /** The routes of a connections result when there is more than one, each a line of names and link words; otherwise empty. */
+  routes: string[];
+  found: string;
+  savedBy: string;
+  savedWhen: { day: string; time: string };
+}
+
+const nameOfNode = (n: unknown): string => {
+  const props = isObj(n) && isObj(n["properties"]) ? n["properties"] : {};
+  const found = ["name", "account_number", "value_normalised"].map((k) => props[k]).find((v): v is string => str(v) && v.trim() !== "");
+  if (found !== undefined) return found.trim().split(/\s+/).join(" ");
+  const given = str(props["given_names"]) ? props["given_names"].trim() : "";
+  if (str(props["family_name"]) && props["family_name"].trim() !== "") return `${given} ${props["family_name"].trim()}`.trim();
+  const title = ["title", "rule_id"].map((k) => props[k]).find((v): v is string => str(v) && v.trim() !== "");
+  if (title !== undefined) return title.trim();
+  return `An unnamed ${isObj(n) && str(n["type"]) ? n["type"].toLowerCase() : "item"}`;
+};
+
+const timeOf = (iso: string): string => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+};
+
+/** A route as the drawing says it: "Vance, Ryan → used → Seized handset → …"; undefined for one that is not a path of the Conduit's shape. */
+function routeOf(path: unknown): string | undefined {
+  if (!isObj(path) || !Array.isArray(path["nodes"]) || !Array.isArray(path["edges"])) return undefined;
+  const nodes = path["nodes"] as unknown[];
+  const edges = path["edges"] as unknown[];
+  if (nodes.length < 2 || edges.length !== nodes.length - 1) return undefined;
+  const parts: string[] = [nameOfNode(nodes[0])];
+  for (let i = 0; i < edges.length; i++) {
+    const edge = edges[i];
+    if (!isObj(edge) || !str(edge["type"])) return undefined;
+    parts.push(edge["type"].replace(/[_-]+/g, " ").toLowerCase(), nameOfNode(nodes[i + 1]));
+  }
+  return parts.join(" → ");
+}
+
+/** The saved result, from `GET …/results/{id}`; `undefined` for a body that is not the route's. */
+export function resultOf(body: unknown): SavedResult | undefined {
+  if (!isObj(body) || !str(body["id"]) || !str(body["title"]) || !str(body["summary"]) || !str(body["marking"]) || !str(body["saved_at"])) return undefined;
+  const kind = body["kind"];
+  if (kind !== "connections" && kind !== "query" && kind !== "trend") return undefined;
+  const inputs = isObj(body["inputs"]) ? body["inputs"] : {};
+  const found = isObj(body["found"]) ? body["found"] : {};
+  const W = DOSSIERS_WORDS;
+  let asked: string = W.askedUnknown;
+  let foundWords: string = body["summary"];
+  let routes: string[] = [];
+  if (kind === "connections") {
+    const searched = num(found["searched_to"]) ? found["searched_to"] : undefined;
+    const steps = num(inputs["degree"]) ? W.stepsExactly(inputs["degree"]) : searched !== undefined ? W.stepsUpTo(searched) : undefined;
+    const paths = Array.isArray(found["paths"]) ? (found["paths"] as unknown[]) : [];
+    const ends = (): [string, string] | undefined => {
+      for (const p of paths) {
+        if (!isObj(p) || !Array.isArray(p["nodes"])) continue;
+        const ns = p["nodes"] as unknown[];
+        const named = (id: unknown): string | undefined => {
+          const hit = ns.find((n) => isObj(n) && n["id"] === id);
+          return hit === undefined ? undefined : nameOfNode(hit);
+        };
+        const from = named(inputs["source"]);
+        const to = named(inputs["target"]);
+        if (from !== undefined && to !== undefined) return [from, to];
+      }
+      return undefined;
+    };
+    const named = ends();
+    asked = steps === undefined ? W.askedUnknown : named === undefined ? W.askedConnectionsUnnamed(steps) : W.askedConnections(named[0], named[1], steps);
+    const drawn = paths.map(routeOf).filter((r): r is string => r !== undefined);
+    if (num(found["degree"]) && drawn.length > 0) {
+      foundWords = drawn.length === 1 ? `${W.foundSteps(found["degree"])}: ${drawn[0]!}` : `${W.foundSteps(found["degree"])}, ${W.foundRoutes(drawn.length)}`;
+      routes = drawn.length > 1 ? drawn : [];
+    } else if (found["degree"] === null && searched !== undefined && paths.length === 0) foundWords = W.foundNone(searched);
+  } else if (kind === "query") {
+    asked = Array.isArray(inputs["nodes"]) && Array.isArray(inputs["edges"]) ? W.askedPattern((inputs["nodes"] as unknown[]).length, (inputs["edges"] as unknown[]).length) : W.askedUnknown;
+  } else {
+    asked = W.askedTrend;
+  }
+  return {
+    id: body["id"], title: body["title"], summary: body["summary"], marking: body["marking"], kind, asked, routes, found: foundWords,
+    savedBy: str(body["saved_by_name"]) ? body["saved_by_name"] : "an analyst", savedWhen: { day: dayOf(body["saved_at"]), time: timeOf(body["saved_at"]) },
+  };
 }
 
 export interface VersionRow {

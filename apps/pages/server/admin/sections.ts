@@ -20,7 +20,6 @@ import { maps } from "./maps.js";
 import { gradingScheme } from "./gradingScheme.js";
 import { audit } from "./audit.js";
 import { demoPacks } from "./demoPacks.js";
-import { dashboards } from "./dashboards.js";
 import { themes } from "./themes.js";
 import { menu } from "./menu.js";
 import { units } from "./units.js";
@@ -45,7 +44,6 @@ export const SECTIONS: readonly AdminSection[] = [
   gradingScheme,
   audit,
   demoPacks,
-  dashboards,
   themes,
   menu,
   units,

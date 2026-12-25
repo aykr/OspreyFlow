@@ -20,8 +20,8 @@
       "body": {
         "rights": [
           "author_rules",
-          "triage_alerts",
-          "read_alert_queue"
+          "read_alert_queue",
+          "triage_alerts"
         ]
       }
     },

@@ -9,7 +9,8 @@
  *
  * It reads as the person, through the same door a script's call takes (`conduit.ts`). The Conduit authorises every read and write behind
  * the right to administer the system: this section checks no right itself and adds no rule. Its own read decides first, the connections
- * (`GET /v1/admin/connections`): a refusal is the page of a path nothing serves and nothing more is asked. Only then the datasets
+ * (`GET /v1/ingest/connections?view=administer`, P3 of 0.7.7: the one connections read, asked for in the administrator's view, a shared
+ * route of ADR-145 Amendment 30): a refusal is the page of a path nothing serves and nothing more is asked. Only then the datasets
  * (`GET /v1/admin/datasets`), for each connection's datasets by name; a refusal or a failure of that read is said in that column alone,
  * and nothing else is lost. A dataset the list does not hold is said as such, never by its id.
  *
@@ -46,8 +47,7 @@ import {
   testOf,
 } from "../views/adminConnectionsWords.js";
 import type { FieldKey, ReadConnection } from "../views/adminConnectionsWords.js";
-import { datasetsOf, sentence } from "../views/adminDatasetsWords.js";
-import type { AdminDataset } from "../views/adminDatasetsWords.js";
+import { sentence } from "../views/adminDatasetsWords.js";
 import { ticked } from "../views/adminInviteWords.js";
 import { refusalWords } from "../views/studioWords.js";
 import { ask, refused } from "./section.js";
@@ -76,9 +76,13 @@ const notDone = (status = 502): SectionOutcome => message(status, W.notDone);
 const ended = (): SectionOutcome => message(401, refusalWords(401, undefined, ""));
 const stops = (r: unknown): r is SectionOutcome => typeof r === "object" && r !== null && "kind" in r && typeof (r as { kind: unknown }).kind === "string";
 
-/** `GET /v1/admin/connections`, as the person: the list, or the outcome that stops the page. */
+/** The one connections read in the administrator's view (P3, 0.7.7; ADR-145 Amendment 30): every connection, every field, behind
+ * `administer_system`. The view is asked for, never guessed from the person's rights. */
+export const ADMINISTER_VIEW = { view: "administer" } as const;
+
+/** `GET /v1/ingest/connections?view=administer`, as the person: the list, or the outcome that stops the page. */
 export async function connectionsFor(conduit: Conduit): Promise<SectionOutcome | { connections: ReadConnection[] }> {
-  const reply = await ask(conduit, v1("admin", "connections"));
+  const reply = await ask(conduit, v1("ingest", "connections"), ADMINISTER_VIEW);
   if (reply === undefined) return unreadable();
   if (reply.status === 401) return ended();
   if (refused(reply)) return { kind: "not-found" };
@@ -86,11 +90,26 @@ export async function connectionsFor(conduit: Conduit): Promise<SectionOutcome |
   return connections === undefined ? unreadable() : { connections };
 }
 
-/** `GET /v1/admin/datasets`, as the person: the names by id, or `undefined` when they cannot be read (said in the column). */
+/** S1 (0.7.7; the owner's answer 023, 1 (a); ADR-145 Amendment 30): Admin › Connections asks the datasets read as
+ * itself, `view=bind`, under `manage_connections`: each dataset it may bind (never a composite) by id and name, and nothing
+ * else of it. */
+export const BIND = { view: "bind" } as const;
+interface Bindable {
+  id: string;
+  name: string;
+}
+/** `GET /v1/admin/datasets?view=bind`'s body: `{id, name}` each, or `undefined` for any other shape. */
+function bindableOf(raw: unknown): Bindable[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const rows = raw.map((r) => (typeof r === "object" && r !== null && typeof (r as Bindable).id === "string" && typeof (r as Bindable).name === "string" ? { id: (r as Bindable).id, name: (r as Bindable).name } : undefined));
+  return rows.every((r): r is Bindable => r !== undefined) ? rows : undefined;
+}
+
+/** `GET /v1/admin/datasets?view=bind`, as the person: the names by id, or `undefined` when they cannot be read (said in the column). */
 export async function datasetNamesFor(conduit: Conduit): Promise<SectionOutcome | { names: Map<string, string> | undefined }> {
-  const reply = await ask(conduit, v1("admin", "datasets"));
+  const reply = await ask(conduit, v1("admin", "datasets"), BIND);
   if (reply?.status === 401) return ended();
-  const datasets = reply?.status === 200 ? datasetsOf(reply.json) : undefined;
+  const datasets = reply?.status === 200 ? bindableOf(reply.json) : undefined;
   return { names: datasets === undefined ? undefined : new Map(datasets.map((d) => [d.id, d.name])) };
 }
 
@@ -137,14 +156,14 @@ const KIND_IDS = new Set<string>(CONNECTION_KINDS.map((k) => k.id));
 /** A name the Conduit's redaction leaves (`model_admin._NAMEABLE`): anything else typed is never answered back. */
 const NAMEABLE = /^[a-z][a-z0-9_]{0,23}$/;
 
-/** `GET /v1/admin/datasets`, as the person: the datasets a connection may bind (every one but a composite, as React offers them). */
-async function bindableFor(conduit: Conduit): Promise<SectionOutcome | { datasets: AdminDataset[] }> {
-  const reply = await ask(conduit, v1("admin", "datasets"));
+/** `GET /v1/admin/datasets?view=bind`, as the person: the datasets a connection may bind (the Conduit leaves composites out). */
+async function bindableFor(conduit: Conduit): Promise<SectionOutcome | { datasets: Bindable[] }> {
+  const reply = await ask(conduit, v1("admin", "datasets"), BIND);
   if (reply === undefined) return unreadable();
   if (reply.status === 401) return ended();
   if (refused(reply)) return { kind: "not-found" };
-  const datasets = reply.status === 200 ? datasetsOf(reply.json) : undefined;
-  return datasets === undefined ? unreadable() : { datasets: datasets.filter((d) => d.kind !== "composite") };
+  const datasets = reply.status === 200 ? bindableOf(reply.json) : undefined;
+  return datasets === undefined ? unreadable() : { datasets };
 }
 
 type FieldErrors = { field: string; words: string }[];
@@ -164,7 +183,7 @@ function kindPage(): SectionOutcome {
   return page(200, N.title, view, true);
 }
 
-function formPage(status: number, kind: ConnectionKind, datasets: AdminDataset[], typed: Typed, errors: FieldErrors, onField: Partial<Record<string, string>>): SectionOutcome {
+function formPage(status: number, kind: ConnectionKind, datasets: Bindable[], typed: Typed, errors: FieldErrors, onField: Partial<Record<string, string>>): SectionOutcome {
   const fields = KIND_FIELDS[kind].map((f) => {
     const value = typed.emptied.has(f.key) ? "" : typed.fields[f.key];
     return {
@@ -326,7 +345,7 @@ export const connections: AdminSection = {
   label: "Connections",
   group: "Data",
   order: 2,
-  right: "administer_system",
+  right: "manage_connections",  // S1 (0.7.7): administer_system's part for this section
   get: connectionsGet,
   post: connectionsPost,
 };

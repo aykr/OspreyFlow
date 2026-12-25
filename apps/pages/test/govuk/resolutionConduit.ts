@@ -1,6 +1,7 @@
 /**
  * The fixture Conduit's three resolution routes for the live graph page's match strictness and its explanation (slice GG4i3; scenario RS):
- * `GET` and `PUT /v1/investigations/{id}/resolution/threshold` and `GET .../resolution/explain/{cluster_id}`. In the browser cases it is
+ * `GET` and `PUT /v1/investigations/{id}/resolution/threshold` and `GET .../clusters/{cluster_id}/explained` (since 017, 0.7.7: the old
+ * `resolution/explain/{cluster_id}` left, and is no path of this fixture's). In the browser cases it is
  * answered in front of the cases fixture by `liveGraphServer.ts`'s front server; in the pages' Vitest file by `resolutionFront`, below.
  * Either way the page's real server half (the threshold's read and its change) and its real `/v1` forwarder (the explanation) carry every
  * call, with the person's bearer added on the server.
@@ -20,8 +21,7 @@
  *  - the explanation's group: one not among the reader's own groups at the case's threshold (gone since, another reader's, never made) is
  *    404 `cluster_not_found`.
  * A call the world holds no answer for is a 500 "not modelled", never an answer made up here. A change that is answered moves the case's
- * threshold and sends every open stream the marker the real live push sends (no figure, no group id). One answer is not the route's,
- * said where it is asked for: `extraPair` adds a pair to an item no store holds (an item of the group not yet on this page). The case's
+ * threshold and sends every open stream the marker the real live push sends (no figure, no group id). The case's
  * threshold is never set, or set to Balanced, alike: both are 0.95 (`DEFAULT_THRESHOLD`), and the world keys both so. Synthetic
  * throughout (rule 9).
  */
@@ -29,6 +29,7 @@ import { readFileSync } from "node:fs";
 import { createServer, request as forward } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { withParts } from "@ospreyflow/glass-shared";
 
 type Json = Record<string, unknown>;
 export interface Refusal {
@@ -48,7 +49,8 @@ export interface ResolutionWorld {
     put: Record<string, { delta: Json; merged: number; split: number; affected: number }>;
     pushed: Record<string, Json>;
     sync: Record<string, { seq: number; op: string; nodes: { id: string; resolution: { cluster_id?: string | null } }[]; edges: unknown[]; withheld: boolean | null }>;
-    explain: Record<string, { cluster_id: string; member_node_ids: string[]; pairs: Json[] }>;
+    /** W1 (0.7.7): the kept route's answers, `GET .../clusters/{cluster}/explained`, for each reader and group asked. */
+    explained: Record<string, { cluster_id: string; records: Json[]; matches: Json[]; plain_words: string }>;
   };
   refusals: Record<string, Record<string, Refusal>>;
 }
@@ -60,7 +62,6 @@ export interface ResolutionOptions {
   readers: string[];
   /** The case's threshold at the start: `null`, never set (Balanced). */
   stored?: number | null;
-  extraPair?: boolean;
   /** Every call of that route answered so (a Conduit failing), or cut with no answer (`"cut"`). */
   readFails?: { status: number; body: unknown } | "cut";
   changeFails?: { status: number; body: unknown } | "cut";
@@ -75,8 +76,9 @@ export interface ResolutionCall {
 }
 
 const THRESHOLD = /^\/v1\/investigations\/([^/]+)\/resolution\/threshold$/;
-const EXPLAIN = /^\/v1\/investigations\/([^/]+)\/resolution\/explain\/([^/]+)$/;
-export const isResolutionPath = (path: string): boolean => THRESHOLD.test(path) || EXPLAIN.test(path);
+/** W1 (0.7.7; M1 Q3 (a)): the kept route the match panel asks, answered from the world's `explained`, as the real route answered it. */
+const EXPLAINED = /^\/v1\/investigations\/([^/]+)\/clusters\/([^/]+)\/explained$/;
+export const isResolutionPath = (path: string): boolean => THRESHOLD.test(path) || EXPLAINED.test(path);
 /** The world's key for a threshold: the one in force, so never set and Balanced are one (0.95, `DEFAULT_THRESHOLD`). */
 export const tauKey = (stored: number | null): string => String(stored ?? 0.95);
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -100,7 +102,7 @@ export function resolutionFixture(options: { caseId: string; tokens: string[]; r
     handle(req: IncomingMessage, res: ServerResponse, sent: string): boolean {
       const path = decodeURIComponent((req.url ?? "/").split("?")[0] ?? "");
       const threshold = THRESHOLD.exec(path);
-      const explain = EXPLAIN.exec(path);
+      const explain = EXPLAINED.exec(path);
       if (!threshold && !explain) return false;
       const caseId = (threshold ?? explain)?.[1] ?? "";
       const method = req.method ?? "";
@@ -125,7 +127,8 @@ export function resolutionFixture(options: { caseId: string; tokens: string[]; r
       if (!allowed.includes(method)) return send(405, { detail: "Method Not Allowed" });
       if (token === "") return send(401, { detail: "Not authenticated" });
       if (reader === undefined) return send(401, { detail: "token is missing required claim: subject ('sub')" });
-      if (!(world.answers.rights[reader]?.rights ?? []).includes("investigate")) return send(403, { detail: { error: "right_required", right: "investigate" } });
+      // S1 (0.7.7): the resolution routes ask `investigate`'s part for matches (`work_matches`), refused in its name (rule 15).
+      if (!withParts(world.answers.rights[reader]?.rights ?? []).includes("work_matches")) return send(403, { detail: { error: "right_required", right: "work_matches" } });
       const who = world.readers[reader];
       if (caseId !== world.case_id || !who || who.unit !== world.unit || who.level === null) return send(404, { error: "investigation_not_found" });
       const failed = (fails: { status: number; body: unknown } | "cut" | undefined): boolean => {
@@ -161,15 +164,11 @@ export function resolutionFixture(options: { caseId: string; tokens: string[]; r
       }
       if (failed(options.resolution.explainFails)) return true;
       const cluster = explain?.[2] ?? "";
-      const answer = world.answers.explain[`${reader}|${tauKey(state.stored)}|${cluster}`];
-      if (answer) {
-        if (!options.resolution.extraPair) return send(200, answer);
-        const extra = { ...(answer.pairs[0] as Json), node_b: "p-not-held" };
-        return send(200, { ...answer, member_node_ids: [...answer.member_node_ids, "p-not-held"], pairs: [...answer.pairs, extra] });
-      }
+      const found = world.answers.explained[`${reader}|${tauKey(state.stored)}|${cluster}`];
+      if (found) return send(200, found);
       // A group that is not among the reader's own at the case's threshold now: the route's 404, whatever the reason.
-      const snapshot = world.answers.sync[`${reader}|${tauKey(state.stored)}`];
-      if (snapshot && !snapshot.nodes.some((n) => n.resolution.cluster_id === cluster)) return send(404, { error: "cluster_not_found" });
+      const seenNow = world.answers.sync[`${reader}|${tauKey(state.stored)}`];
+      if (seenNow && !seenNow.nodes.some((n) => n.resolution.cluster_id === cluster)) return send(404, { error: "cluster_not_found" });
       return notModelled(`the explanation of ${cluster}`);
     },
   };

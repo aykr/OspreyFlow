@@ -25,7 +25,7 @@ import express from "express";
 import type { Express } from "express";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { SessionStore } from "../../server/sessionStore.js";
+import type { SessionStore } from "../../areas/shell/server/sessionStore.js";
 import { build } from "../support/build.js";
 import { fixturePage } from "../fixtures/pages.js";
 import { csrfFromPage, request, signIn } from "../support/http.js";

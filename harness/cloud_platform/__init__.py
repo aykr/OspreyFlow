@@ -53,7 +53,6 @@ from schemas.deployment import (
     ENGINES_AS,
     AnalyticsEngine,
     CloudPlatformConfig,
-    EntraSignInConfig,
     GraphStore,
     OspreyConfig,
     Profile,
@@ -84,6 +83,8 @@ REALM_SECRETS = frozenset(
 )  # fmt: skip
 #: The page service's client secret in our Secret (ADR-148 Amendment 25): given by a person.
 PAGES_CLIENT_SECRET = "OSPREY_PAGES_CLIENT_SECRET"
+#: What the page service asks Entra for (PL7e; adviser 025): read under its ordinary sign-in.
+PAGES_SCOPE_VARIABLE = "OSPREY_PAGES_OIDC_SCOPE"
 #: Why the namespace's Terraform refuses it, when it is not given or too short to be Entra's.
 PAGES_SECRET_REFUSED = (
     "the page service's client secret (osprey_pages_client_secret) is missing or under 32 "
@@ -96,11 +97,11 @@ REALM_FILES = ("realm.json", "theme--")
 
 #: What reads the managed stores' details: only these are given them (a pod that reads the whole
 #: env, as the workspace's nginx does, is not handed the database's password for that).
-READERS = frozenset({"api", "worker", "report-sync"})
+READERS = frozenset({"api", "worker"})
 
 #: Decision 5: one of each in development.
 DEVELOPMENT_REPLICAS = {
-    "pages": 1, "api": 1, "report-sync": 1, "worker": 1,
+    "pages": 1, "api": 1, "worker": 1,
     "arcadedb": 1, "clickhouse": 1, "clickhouse-keeper": 1,
 }  # fmt: skip
 
@@ -150,16 +151,11 @@ def _cp(config: OspreyConfig) -> CloudPlatformConfig:
     return config.cloud_platform
 
 
-def _page_service_cannot_sign_in(config: OspreyConfig) -> None:
-    """The page service, every deployment's front end, has no sign-in on this shape yet (PL7a2b
-    case C; the owner's ruling F1 of 1 December 2026 leaves the shape out of 0.7.5, since it needs
-    organisation sign-in): so every render of the shape is refused here, in
-    `page_addresses`' words, and nothing is rendered without it."""
-    page_addresses.require(config)
-
-
 def _refuse(config: OspreyConfig) -> None:
-    _page_service_cannot_sign_in(config)
+    # PL7e (ADR-163 step 7): the page service signs people in with Entra ID on this shape
+    # (`_pages_signs_in_with_entra`), so the render no longer refuses the shape.
+    # `page_addresses` still works out no address for it: its addresses are Keycloak's,
+    # which this shape does not run.
     if config.map is None:
         raise CloudPlatformNotRenderable(
             "the Conduit reads its basemaps from osprey.yaml's map: section at start and cannot "
@@ -257,24 +253,42 @@ def entra_settings(config: OspreyConfig) -> dict[str, str]:
             if claims.first_administrator_access
             else {}
         ),
-        **_reporting_on_entra(config, claims),
         # D-216: the install's initial people, by object id, added once by the Conduit.
         **initial_people_environment(config),
     }
 
 
-def _reporting_on_entra(config: OspreyConfig, claims: EntraSignInConfig) -> dict[str, str]:
-    """The report sync's dashboard identities ask the tenant's token endpoint for the API's
-    application permissions (`.default`; ADR-148 Amendment 10, admin's step). Superset's own sign-in
-    (Amendment 9) left with Superset in 0.7.6 (ADR-156)."""
-    tenant = f"https://login.microsoftonline.com/{claims.tenant_id}"
-    settings: dict[str, str] = {}
-    if config.reporting.sync:
-        settings |= {
-            "REPORT_SYNC_TOKEN_URL": f"{tenant}/oauth2/v2.0/token",
-            "REPORT_SYNC_SCOPE": f"{claims.id_uri}/.default",
-        }
-    return settings
+def _pages_signs_in_with_entra(pod: dict[str, Any], config: OspreyConfig) -> None:
+    """PL7e, the chart's part (ADR-163 step 7; ADR-148 Amendment 25): the page service signs people
+    in with Entra ID through the Glass's one Web registration. Its issuer is the tenant's v2.0
+    authority, the address the Glass is told (`harness.site.entra_authority`); its client is
+    `claims.client_id` (an older separate `pages_client_id` is not used); its secret is our
+    Secret's `OSPREY_PAGES_CLIENT_SECRET`, by name, which the namespace's Terraform takes from a
+    person (`PAGES_SECRET_REFUSED`). It signs in the ordinary way (adviser 025: `oidc`, renewed, the
+    ID token checked), asking for `PAGES_SCOPE`: the API's delegated scope, so the access token it
+    forwards to the Conduit is the API's, and `offline_access`, so Entra gives it a refresh token.
+    Every other shape asks for `openid` alone, the page service's own default. Any sign-in variable
+    the cluster's translation left is replaced, so no realm address survives."""
+    from harness.site import entra_authority
+
+    claims = _cp(config).claims
+    assert claims is not None  # `_refuse`
+    names = (
+        page_addresses.ISSUER_VARIABLE,
+        page_addresses.CLIENT_ID_VARIABLE,
+        page_addresses.CLIENT_SECRET_VARIABLE,
+        PAGES_SCOPE_VARIABLE,
+    )
+    pod["env"] = [
+        *(row for row in pod.get("env", []) if row["name"] not in names),
+        {"name": page_addresses.ISSUER_VARIABLE, "value": entra_authority(claims)},
+        {"name": page_addresses.CLIENT_ID_VARIABLE, "value": claims.client_id},
+        {"name": page_addresses.CLIENT_SECRET_VARIABLE, "secret": PAGES_CLIENT_SECRET},
+        {
+            "name": PAGES_SCOPE_VARIABLE,
+            "value": f"openid profile offline_access {claims.id_uri}/{claims.scope}",
+        },
+    ]
 
 
 #: Each variable a workload reads that a managed store's secret gives: (store, the secret's key).
@@ -399,14 +413,9 @@ def person_given(config: OspreyConfig) -> set[str]:
     given = set(model_key_variables(config).values()) | set(connection_secret_variables(config))
     if config.mail is not None and config.mail.username:
         given.add("OSPREY_SMTP_PASSWORD")
-    # ADR-148 Amendment 11: the report sync's dashboard identities (each an Entra registration's
-    # application id and secret, Amendment 10) are given as they are registered, so a later apply
-    # writes the list given, never a fixed `[]` over it.
     # D-117 (ADR-148 Amendment 25): the page service's client secret is the Glass's one Web
     # registration's, made by the client's Entra administrator, never minted here.
     given.add(PAGES_CLIENT_SECRET)
-    if config.reporting.sync:
-        given.add("REPORT_SYNC_DASHBOARDS")
     return given
 
 
@@ -441,8 +450,8 @@ def _what_the_install_writes(
         k: v for k, v in {**minted, **derived}.items() if k not in managed and k not in settings
     }
     keys = sorted(secret)
-    # A value the same on two mintings is a fixed first value (`REPORT_SYNC_DASHBOARDS=[]`), or a
-    # person's; any other is a fresh password, and two keys holding one are one password.
+    # A value the same on two mintings is a fixed first value, or a person's; any other is a fresh
+    # password, and two keys holding one are one password.
     defaults = {k: minted[k] for k in keys if k in minted and again[k] == minted[k]}
     defaults = {k: v for k, v in defaults.items() if k not in given}
     copies: dict[str, str] = {}
@@ -1211,6 +1220,8 @@ def render_cloud_platform(
             container["resources"] = _resources(
                 profile, pod["name"] if container is pod else container["name"]
             )
+        if pod["name"] == pages_service.SERVICE:
+            _pages_signs_in_with_entra(pod, config)
         if pod["name"] == "arcadedb":
             _heap_from_the_limit(pod, profile)
         if pod["name"] in SCRATCH:
@@ -1223,7 +1234,7 @@ def render_cloud_platform(
             pod["terminationGracePeriodSeconds"] = GRACE_SECONDS[pod["name"]]
         if pod.get("shared") or any(c.get("shared") for c in pod.get("initContainers", [])):
             pod["sharedAffinity"] = True
-        if pod["name"] in ("api", "worker", "report-sync"):
+        if pod["name"] in ("api", "worker"):
             pod["serviceAccountName"] = platform.secrets.irsa.service_account
         if pod["name"] == "litellm" and bedrock_enabled(config):
             # Bedrock's calls signed by the gateway's own role, Bedrock's invoke in London alone

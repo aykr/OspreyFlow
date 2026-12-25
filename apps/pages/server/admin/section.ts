@@ -48,6 +48,12 @@ export interface AdminSection {
   /** The right the side navigation offers it to (an offer: the section's own reads decide). */
   right: string;
   /**
+   * S1 (adviser 030 row 2): a page of the section offered as well, by its own name and address, to a holder of another right who does
+   * not hold `right`: Cases' Private rules (`manage_private_rules`), so a role holding that part alone reaches its own page. A holder of
+   * `right` is offered the section, and reaches the page from it, as before.
+   */
+  also?: { right: string; label: string; href: string };
+  /**
    * `false`: served at its address but not offered in the side navigation (0.7.5 batch 5, slice A13): a section built before its Conduit
    * route exists, whose entry in `coming.ts` says so until the route lands.
    */

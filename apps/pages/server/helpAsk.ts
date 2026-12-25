@@ -17,7 +17,7 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
+import { SessionEnded } from "../areas/shell/server/accessToken.js";
 import { ask } from "./cases.js";
 import { ConduitDeadline, ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
 import type { Conduit, Reply } from "./conduit.js";

@@ -1,6 +1,6 @@
-"""`GET`/`PUT .../resolution/threshold`, `POST .../resolution/link`, `POST .../resolution/split`,
-`GET .../resolution/explain/{cluster_id}` — `spec/03_CONDUIT_MIDDLEWARE.md` §3.5,
-`spec/01_DOMAIN_MODEL.md` §4.
+"""`GET`/`PUT .../resolution/threshold`, `POST .../resolution/link`, `POST .../resolution/split`
+— `spec/03_CONDUIT_MIDDLEWARE.md` §3.5, `spec/01_DOMAIN_MODEL.md` §4. (`GET .../resolution/explain/
+{cluster_id}` left with 017, 0.7.7: the cluster is explained by `clusters/{id}/explained`.)
 
 Nested under `/v1/investigations/{investigation_id}/...`, not the bare `/v1/resolution/...` §3.5's
 own illustrative listing shows — the same departure `services/api/working_set/models.py`'s own
@@ -20,10 +20,10 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 from services.api.change_stream import ChangeStreamEntry
-from services.api.working_set.models import ClusterExplanation, ResolutionOutcome
+from services.api.working_set.models import ResolutionOutcome
 from services.api.working_set.service import WorkingSetService
 
-from schemas.domain import ClusterId, NodeId, Principal
+from schemas.domain import NodeId, Principal
 
 
 class ThresholdResponse(BaseModel):
@@ -76,12 +76,3 @@ async def split(
     principal: Principal,
 ) -> tuple[ResolutionOutcome, ChangeStreamEntry | None]:
     return await working_set.manual_split(investigation_id, body.node_a, body.node_b, principal)
-
-
-async def explain(
-    working_set: WorkingSetService,
-    investigation_id: str,
-    cluster_id: ClusterId,
-    principal: Principal,
-) -> ClusterExplanation:
-    return await working_set.explain_cluster(investigation_id, cluster_id, principal)

@@ -31,7 +31,7 @@ import { MATRIX_ACTIONS, defaultLabel, entityRowsOf, linkRowsOf, namedLabel } fr
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { MATRIX_WORDS, NOT_OFFERED_MATRIX_ACTIONS, OFFERED_MATRIX_ACTIONS } from "../../server/views/matrixWords.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { buildAssets } from "../../scripts/assets.mjs";

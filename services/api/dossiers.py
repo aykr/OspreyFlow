@@ -532,6 +532,14 @@ def entry_viewable(entry: StoredEntry, reader: Principal, scheme: HandlingScheme
         return False
 
 
+def entry_names(entry: StoredEntry, ids: set[str]) -> bool:
+    """Item 0.28 (adviser 033): the entry names one of `ids` as an item it holds: an item's `ref`,
+    or an answer's `node_ids` or `link_ids`. A cited dossier, a saved result and a gap hold none."""
+    if entry.kind == "item" and entry.ref in ids:
+        return True
+    return entry.kind == "answer" and not ids.isdisjoint([*entry.node_ids, *entry.link_ids])
+
+
 # --- storage --------------------------------------------------------------------------------
 
 Change = Callable[[DossierContent, Lookup], Awaitable[DossierContent]]
@@ -558,7 +566,13 @@ class DossierStorage(Protocol):
         ...
 
     async def restore(
-        self, case_id: str, dossier_id: str, version: int, by: str, at: datetime
+        self,
+        case_id: str,
+        dossier_id: str,
+        version: int,
+        by: str,
+        at: datetime,
+        leave_out: frozenset[str] = frozenset(),
     ) -> StoredVersion: ...
 
     async def latest(
@@ -619,6 +633,13 @@ class DossierStorage(Protocol):
         handlings `reader` may view."""
         ...
 
+    async def holds_any(self, ids: Sequence[str]) -> bool:
+        """Item 0.28 (adviser 033): whether any dossier, of any case, holds any of `ids` in its
+        latest version or in a published one (withdrawn or not: a publication holds its items for
+        good). A version only of the past does not: an entry taken out of a draft lets the item go.
+        A bare yes or no, read without any reader's access."""
+        ...
+
     async def readable_through(
         self, case_id: str, reader: Principal, scheme: HandlingScheme
     ) -> dict[str, int]:
@@ -627,6 +648,16 @@ class DossierStorage(Protocol):
         `reader` may view. A version citing what they may not view ends the run; nothing after it
         lengthens it. A dossier whose first version they may not read is left out."""
         ...
+
+
+def _without_items(content: DossierContent, leave_out: frozenset[str]) -> DossierContent:
+    """Item 0.28 (adviser 035 (ii); INT 124): a restored version without the entries, by id, whose
+    items have been withdrawn since: an item's, or an answer resting on one (`leave_out`, the
+    service's read through the graph)."""
+    if not leave_out:
+        return content
+    kept = [e for e in content.entries if e.id not in leave_out]
+    return content.model_copy(update={"entries": kept})
 
 
 async def _restoring(
@@ -712,10 +743,17 @@ class InMemoryDossiers:
         return await self._append(case_id, dossier_id, by, at, make)
 
     async def restore(
-        self, case_id: str, dossier_id: str, version: int, by: str, at: datetime
+        self,
+        case_id: str,
+        dossier_id: str,
+        version: int,
+        by: str,
+        at: datetime,
+        leave_out: frozenset[str] = frozenset(),
     ) -> StoredVersion:
         async def make(held: StoredVersion, lookup: Lookup) -> tuple[DossierContent, int | None]:
-            return await _restoring(held, await lookup(dossier_id, version), lookup), version
+            restored = await _restoring(held, await lookup(dossier_id, version), lookup)
+            return _without_items(restored, leave_out), version
 
         return await self._append(case_id, dossier_id, by, at, make)
 
@@ -802,6 +840,19 @@ class InMemoryDossiers:
             and p.version <= self._run(self._held(case_id, p.dossier_id), reader, scheme)
         ]
         return sorted(mine, key=lambda p: (p.published_at, p.dossier_id, p.version), reverse=True)
+
+    async def holds_any(self, ids: Sequence[str]) -> bool:
+        wanted = set(ids)
+        if not wanted:
+            return False
+        for held in self.versions.values():
+            if any(entry_names(e, wanted) for e in held[-1].content.entries):
+                return True
+        for dossier_id, version in self.published:
+            published = self.versions[dossier_id][version - 1]
+            if any(entry_names(e, wanted) for e in published.content.entries):
+                return True
+        return False
 
     async def readable_ids(
         self, case_id: str, reader: Principal, scheme: HandlingScheme
@@ -1055,10 +1106,17 @@ class DossierStore:
         return await self._append(case_id, dossier_id, by, at, make)
 
     async def restore(
-        self, case_id: str, dossier_id: str, version: int, by: str, at: datetime
+        self,
+        case_id: str,
+        dossier_id: str,
+        version: int,
+        by: str,
+        at: datetime,
+        leave_out: frozenset[str] = frozenset(),
     ) -> StoredVersion:
         async def make(held: StoredVersion, lookup: Lookup) -> tuple[DossierContent, int | None]:
-            return await _restoring(held, await lookup(dossier_id, version), lookup), version
+            restored = await _restoring(held, await lookup(dossier_id, version), lookup)
+            return _without_items(restored, leave_out), version
 
         return await self._append(case_id, dossier_id, by, at, make)
 
@@ -1187,6 +1245,31 @@ class DossierStore:
                 *params,
             )
         return [_publication(r, case_id) for r in rows]
+
+    async def holds_any(self, ids: Sequence[str]) -> bool:
+        """The latest version of every dossier and every published version, read by their entries'
+        JSON: an item's `ref`, an answer's `node_ids` and `link_ids` (`entry_names`)."""
+        if not ids:
+            return False
+        async with self._pool.acquire() as conn:
+            return bool(
+                await conn.fetchval(
+                    "WITH held AS ("
+                    " SELECT v.content FROM dossier_versions v"
+                    " WHERE v.version = (SELECT max(l.version) FROM dossier_versions l"
+                    "                    WHERE l.dossier_id = v.dossier_id)"
+                    " UNION ALL"
+                    " SELECT v.content FROM dossier_versions v"
+                    " JOIN dossier_publications p USING (dossier_id, version)"
+                    ") SELECT EXISTS ("
+                    " SELECT 1 FROM held, jsonb_array_elements(held.content->'entries') AS e"
+                    " WHERE (e->>'kind' = 'item' AND e->>'ref' = ANY($1::text[]))"
+                    " OR (e->>'kind' = 'answer' AND ((e->'node_ids') ?| $1::text[]"
+                    "                                OR (e->'link_ids') ?| $1::text[]))"
+                    ")",
+                    list(ids),
+                )
+            )
 
     async def readable_ids(
         self, case_id: str, reader: Principal, scheme: HandlingScheme

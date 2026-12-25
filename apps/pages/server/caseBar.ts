@@ -23,25 +23,27 @@
  *
  * - **About this case** (the owner's ruling R54): opening a case opens its graph, so the case's own page (`/cases?case=<id>`) is linked
  *   from the bar; on that page itself (the case named and nothing else asked) it is marked as the current page.
- * - **Only to a holder of the right to investigate** (the R54 review's M1): About this case reads the case's brief, which needs the
- *   right, and its page answers a reader without it with the 404 page (CS7, the owner's no-oracle rule). So the link is drawn only where
- *   the bar knows the reader holds the right:
- *   - a page that read the person's rights passes `caseBar.investigates` (the graph, whose gate is the case's level alone; the case's
- *     settings): `true` draws the link; `false` draws, in its place, which right is needed (REQ-044); rights that could not be read
- *     (`undefined`), that it is not offered;
- *   - else a page the Conduit answers only for a holder of the right (`HOLDER_ONLY`, from the Conduit's own gates: the review's audit of
- *     3 December 2026) draws the link, since its own render shows the reader holds it;
- *   - else nothing is drawn for About this case: the page cannot say, and the bar reads nothing of its own, so every page's reads stay
- *     its own.
+ * - **Only to a holder of every part it asks** (the R54 review's M1; S1-P): About this case reads the case's brief (`work_brief`) and its
+ *   history (`work_graph`), and its page answers a reader refused either with the 404 page (CS7, the owner's no-oracle rule). So the link
+ *   is drawn only where the bar knows the reader holds both (`ABOUT_PARTS`):
+ *   - a page that read the person's rights passes `caseBar.about` (the graph, whose gate is the case's level and the graph's part; the
+ *     case's settings; the case list): `true` draws the link; `false` draws, in its place, which right is needed (REQ-044); rights that
+ *     could not be read (`undefined`), that it is not offered;
+ *   - else About's own page (`showsAbout`: its render shows the reader holds both) draws the link;
+ *   - else the frame decides from the rights it read for its places (`aboutFromFrame`, marked `aboutPending` here); rights it could not
+ *     read draw nothing for About this case. A page answered to a holder of one part alone (Documents, Sketches) vouches for nothing.
  *   `holderOnly` and its tests (`open-case.test.ts`, B8O11) are where a page moves between these.
  *
  * Nothing is drawn for a session that is not signed in.
  */
 import { caseTabsFor, withCaseHere, datesOf } from "./caseTabs.js";
+import { requestContext } from "./door.js";
 import type { RequestHandler } from "express";
+import { withParts } from "@ospreyflow/glass-shared";
 
 import { CASE_BAR_WORDS } from "./views/caseBarWords.js";
 import { CASES_WORDS } from "./views/casesWords.js";
+import { ABOUT_PARTS, holdsAll } from "./views/caseParts.js";
 
 export interface CaseBar {
   caseId: string;
@@ -54,7 +56,7 @@ export interface CaseBar {
   aboutHere: boolean;
   /** 0.7.6 P1 (item 7.7): the person is on the case's Ask page, so the bar's Ask AI is the current page (v9: `aria-current`). */
   askHere: boolean;
-  /** Whether About this case is linked: only where the reader is known to hold the right to investigate (M1). */
+  /** Whether About this case is linked: only where the reader is known to hold every part it asks (M1; S1-P: `ABOUT_PARTS`). */
   aboutOffered: boolean;
   /** In the link's place, why About this case is not offered: the right needed, or rights that could not be read (M1). */
   aboutSays?: string;
@@ -88,54 +90,76 @@ export function caseBarFor(path: string, query: Record<string, unknown>): CaseBa
   const searchHere = path === SEARCH_PATH;
   const q = searchHere && typeof query["q"] === "string" ? query["q"] : "";
   const aboutHere = path === "/cases" && Object.keys(query).length === 1;
-  const aboutOffered = holderOnly(path, query);
+  const aboutOffered = showsAbout(path, query);
   return { caseId, words: CASE_BAR_WORDS, searchHref: `${SEARCH_PATH}?case=${id}`, askHref: `/cases/ask?case=${id}`, aboutHref: `/cases?case=${id}`, aboutHere, askHere: path === "/cases/ask", aboutOffered, q, searchHere };
 }
 
 /** Why About this case is not offered, when a page read the rights (M1): the right needed, or that they could not be read. */
-const aboutSaid = (investigates: unknown): string => (investigates === false ? CASES_WORDS.aboutNeedsRight : CASES_WORDS.aboutUnread);
+const aboutSaid = (about: unknown): string => (about === false ? CASES_WORDS.aboutNeedsRight : CASES_WORDS.aboutUnread);
 
 /**
- * The case pages the Conduit answers only for a holder of the right to investigate, by path and the query that picks the page (the review's
- * audit, from `services/api/app.py`'s gates): their own render shows the reader holds it. Left out: the graph and its add and batch pages,
- * the views and a saved view, the map, the settings, the sites' list and add form, Search, Risk, Ownership, the pathfinder and Find
- * connections (kept off whole, so a page's bar is the same at every step of it), Define a link type, and Add a file: each answered on the
- * case's level or another right alone, at least at its first step; and the dossier, answered to no one.
+ * The case pages the Conduit answers only for a holder of some part of the case's work, by path and the query that picks the page (the
+ * review's audit, from `services/api/app.py`'s gates), each with the part(s) its own reads ask (S1-P: the parts of `investigate`, 015):
+ * their own render shows the reader holds those. Left out: the graph and its add and batch pages, the views and a saved view, the map, the
+ * settings, the sites' list and add form, Search, Risk, Ownership, the pathfinder and Find connections (kept off whole, so a page's bar is
+ * the same at every step of it), Define a link type, and Add a file: each answered on the case's level or another right alone, at least
+ * at its first step; and the dossier, answered to no one.
  */
-const HOLDER_ONLY: Readonly<Record<string, (query: Record<string, unknown>) => boolean>> = {
-  // The case's own page, its brief, and the page that asks before a view is deleted (they read the brief); not its settings.
-  "/cases": (query) => query["settings"] === undefined,
-  "/cases/ask": () => true,
-  "/cases/timeline": () => true,
-  "/cases/history": () => true,
-  "/cases/explore": () => true,
-  "/cases/patterns": () => true,
-  "/cases/assessment": () => true,
-  "/cases/boards": () => true,
-  // Its one read, `GET …/submissions`, asks investigate (`_READS_BOARDS`), and its refusal is the 404 page (the land-r sweep's B8S1).
-  "/cases/submitted": () => true,
-  // Its own read, `GET …/documents`, asks investigate: a holder's alone (0.7.5 group 4).
-  "/cases/documents": () => true,
-  "/cases/document": (query) => query["add"] === undefined,
-  "/cases/sites": (query) => query["site"] !== undefined && query["add"] === undefined,
+const HOLDER_ONLY: Readonly<Record<string, (query: Record<string, unknown>) => readonly string[] | undefined>> = {
+  // The case's own page, its brief, and the page that asks before a view is deleted (they read the brief and the history); not its settings.
+  "/cases": (query) => (query["settings"] === undefined ? ABOUT_PARTS : undefined),
+  // Its one read, `GET …/questions`, asks the brief's part.
+  "/cases/ask": () => ["work_brief"],
+  "/cases/timeline": () => ["work_graph"],
+  "/cases/history": () => ["work_graph"],
+  "/cases/explore": () => ["work_graph"],
+  "/cases/patterns": () => ["watch_in_case"],
+  "/cases/assessment": () => ["work_brief"],
+  "/cases/boards": () => ["work_boards"],
+  // Its one read, `GET …/submissions`, asks `work_graph` (`_as_part(_READS_BOARDS, Right.WORK_GRAPH)`), and its refusal is the 404 page
+  // (the land-r sweep's B8S1).
+  "/cases/submitted": () => ["work_graph"],
+  // Its own read, `GET …/documents`, asks `read_documents`: a holder's alone (0.7.5 group 4).
+  "/cases/documents": () => ["read_documents"],
+  "/cases/document": (query) => (query["add"] === undefined ? ["read_documents"] : undefined),
+  // W2 (0.7.7): its one read, `GET …/people/{node}`, asks `work_graph` before the case (`CASE_GRAPH_READS`): a holder's alone.
+  "/cases/person": () => ["work_graph"],
+  "/cases/sites": (query) => (query["site"] !== undefined && query["add"] === undefined ? ["work_graph"] : undefined),
 };
 
-/** Whether a page at `path` with `query` is drawn only for a holder of the right to investigate. */
+/** The parts a page at `path` with `query` shows the reader holds, being drawn only for a holder of them; `undefined` for none. */
+export function partsShown(path: string, query: Record<string, unknown>): readonly string[] | undefined {
+  return HOLDER_ONLY[path]?.(query);
+}
+
+/** Whether a page at `path` with `query` is drawn only for a holder of some part of the case's work. */
 export function holderOnly(path: string, query: Record<string, unknown>): boolean {
-  return HOLDER_ONLY[path]?.(query) === true;
+  return partsShown(path, query) !== undefined;
+}
+
+/** Whether the page's own render already shows the reader holds every part About this case asks (S1-P: only About's own page does). */
+export function showsAbout(path: string, query: Record<string, unknown>): boolean {
+  const shown = partsShown(path, query);
+  return shown !== undefined && holdsAll(shown, ABOUT_PARTS) === true;
 }
 
 /**
- * About this case where the page itself said nothing and no path rule can vouch for it (izi 030: Risk, and the case's full History, are
- * answered on the case's level, so `HOLDER_ONLY` leaves them out). The frame reads the person's rights once a request for its places menu
- * (`res.locals.rightsRead`): the bar uses that reading, so no page and no route asks for more. A page's own reading (`investigates`) and a
- * path the Conduit answers to holders alone keep their rules; rights that could not be read (null) say nothing either way (M1).
+ * About this case where the page itself said nothing and its path cannot vouch for it (izi 030: Risk, and the case's full History, are
+ * answered on the case's level; S1-P: a page answered to a holder of one part, Documents or Sketches, shows nothing of the two About needs).
+ * The frame reads the person's rights once a request for its places menu (`res.locals.rightsRead`): the bar uses that reading, so no page
+ * and no route asks for more. About is offered for a holder of every part it asks (`ABOUT_PARTS`: the brief's and the history's). A page's
+ * own reading (`about`) and About's own page keep their rules; rights that could not be read (null) say nothing either way (M1).
  */
-export function aboutFromFrame(own: { investigates?: unknown }, path: string, query: Record<string, unknown>, rightsRead: unknown): { aboutOffered?: boolean; aboutSays?: string } {
-  if ("investigates" in own || holderOnly(path, query) || !(rightsRead instanceof Set)) return {};
-  const holds = rightsRead.has("investigate");
+export function aboutFromFrame(own: { about?: unknown }, path: string, query: Record<string, unknown>, rightsRead: unknown): { aboutOffered?: boolean; aboutSays?: string } {
+  if ("about" in own || showsAbout(path, query) || !(rightsRead instanceof Set)) return {};
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it (the frame's own read already is).
+  const holds = holdsAll(withParts(rightsRead as ReadonlySet<string>), ABOUT_PARTS) === true;
   return holds ? { aboutOffered: true } : { aboutOffered: false, aboutSays: aboutSaid(false) };
 }
+
+/** 020: the pages whose own refusal of a form (`keepCaseBar` in the render) keeps the whole frame, the bar and the places: the person
+ * page's Bring form, drawn only after its person read. The search page keeps its bar alone (above). */
+export const keepsFrameOnRefusal = (path: string): boolean => path === "/cases/person";
 
 /** Wraps `res.render`: a page's own render of a case page, below 400 and not the error view, is handed `caseBar`. */
 export function caseBarInFrame(): RequestHandler {
@@ -145,26 +169,27 @@ export function caseBarInFrame(): RequestHandler {
       const opts = (typeof options === "function" ? {} : (options ?? {})) as Record<string, unknown>;
       const cb = (typeof options === "function" ? options : callback) as ((err: Error, html: string) => void) | undefined;
       // A page's own refusal of what was asked on it (the search page's, `keepCaseBar`) keeps the bar: the words are searched from the
-      // frame there. Every other answer of 400 or more, a refusal of the reader included, has none.
-      const kept = opts["keepCaseBar"] === true && req.path === SEARCH_PATH;
+      // frame there. The person page's Bring form keeps its whole frame on a refusal (020: a failed form keeps the page it was on; its
+      // render comes only after the person read, so the reader can see the case). Every other answer of 400 or more has none.
+      const kept = opts["keepCaseBar"] === true && (req.path === SEARCH_PATH || keepsFrameOnRefusal(req.path));
       // An alert's page names the alert in its address and the case in the render's `frameCase` (`chosenCaseOf`, R109). The page's own
       // case wins over the address's (the P2 review): an alert of case A opened with `&case=B` names A, and Ask AI is A's.
       const asked = req.query as Record<string, unknown>;
       const frameCase = (res.locals as Record<string, unknown> | undefined)?.["frameCase"];
       const named = carriesTheCase(req.path) && typeof frameCase === "string" ? { ...asked, case: frameCase } : asked;
-      const bar = view === "error" || (res.statusCode >= 400 && !kept) || !req.session?.auth ? undefined : caseBarFor(req.path, named);
+      const bar = view === "error" || (res.statusCode >= 400 && !kept) || !requestContext(req).signedIn ? undefined : caseBarFor(req.path, named);
       if (bar === undefined) {
         render(view, opts, cb);
         return;
       }
-      const own = (opts["caseBar"] ?? {}) as { askHref?: unknown; investigates?: unknown };
+      const own = (opts["caseBar"] ?? {}) as { askHref?: unknown; about?: unknown };
       const askHref = typeof own.askHref === "string" && own.askHref !== "" ? own.askHref : bar.askHref;
       // A page that read the person's rights says whether About this case is theirs to open; else the bar's own reading stands.
       // Where it says nothing and no path rule vouches for it (Risk, the full History), the frame decides once it has read the rights
       // (`aboutFromFrame`, in `places.ts`'s render, which reads them after this wrapper hands over): marked pending here.
-      const about = "investigates" in own
-        ? { aboutOffered: own.investigates === true, ...(own.investigates === true ? {} : { aboutSays: aboutSaid(own.investigates) }) }
-        : holderOnly(req.path, named) ? {} : { aboutPending: true };
+      const about = "about" in own
+        ? { aboutOffered: own.about === true, ...(own.about === true ? {} : { aboutSays: aboutSaid(own.about) }) }
+        : showsAbout(req.path, named) ? {} : { aboutPending: true };
       // The Ask panel is open on this page where the live graph's view carries its read (`liveGraph.ts`, `&ask=open`): the panel then says
       // the sentence the Ask link is described by, and the frame does not say it again (the owner's answer of 12:21, point 2).
       const shown = opts["view"] as { kind?: unknown; ask?: unknown } | undefined;

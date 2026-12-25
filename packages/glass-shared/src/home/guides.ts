@@ -43,9 +43,6 @@ export const WORDS = {
   closed: "The guide's tab was closed before the guide had loaded.",
 } as const;
 
-export function guideUrl(apiBaseUrl: string, guide: GuideId): string {
-  return `${apiBaseUrl}/v1/guides/${guide}`;
-}
 
 export interface OpenGuideDeps {
   apiBaseUrl: string;
@@ -63,78 +60,4 @@ export interface OpenGuideDeps {
   every?: (run: () => void, ms: number) => () => void;
 }
 
-async function refusalWords(response: Response): Promise<string> {
-  if (response.status === 401) return WORDS.signedOut;
-  try {
-    const body = (await response.json()) as { detail?: { message?: unknown } };
-    if (typeof body.detail?.message === "string") return body.detail.message;
-  } catch {
-    // Not the Conduit's words: said below.
-  }
-  return `The guide could not be read (the server answered ${response.status}).`;
-}
 
-/** Opens a guide. Resolves to `null` when it was shown or saved, or to words saying why it was not;
- * never rejects. */
-export async function openGuide(guide: GuideId, deps: OpenGuideDeps): Promise<string | null> {
-  const fetcher = deps.fetcher ?? ((input, init) => fetch(input, init));
-  const showsPdf = deps.showsPdf ?? navigator.pdfViewerEnabled !== false;
-  const createUrl = deps.createUrl ?? ((blob) => URL.createObjectURL(blob));
-  const revokeUrl = deps.revokeUrl ?? ((url) => URL.revokeObjectURL(url));
-  const later = deps.later ?? ((run, ms) => void setTimeout(run, ms));
-  const every =
-    deps.every ??
-    ((run, ms) => {
-      const id = setInterval(run, ms);
-      return () => clearInterval(id);
-    });
-  // The tab first, while the activation still counts as the person's; a blocked one is said at once.
-  const tab = showsPdf ? deps.openTab() : null;
-  if (showsPdf && !tab) return WORDS.blocked;
-  const fail = (words: string) => {
-    if (tab && !tab.closed) tab.close();
-    return words;
-  };
-  let url: string | null = null;
-  try {
-    let response: Response;
-    try {
-      response = await fetcher(guideUrl(deps.apiBaseUrl, guide), {
-        headers: { Authorization: `Bearer ${deps.bearerToken}`, Accept: "application/pdf" },
-      });
-    } catch {
-      return fail(WORDS.unreachable);
-    }
-    if (!response.ok) return fail(await refusalWords(response));
-    const bytes = await response.arrayBuffer();
-    const head = new TextDecoder().decode(bytes.slice(0, 5));
-    const type = (response.headers.get("Content-Type") ?? "").split(";")[0]!.trim();
-    if (type !== "application/pdf" && head !== "%PDF-") return fail(WORDS.notPdf);
-    url = createUrl(new Blob([bytes], { type: "application/pdf" }));
-    if (!tab) {
-      deps.save(url, GUIDE_FILE[guide]);
-      const saved = url;
-      later(() => revokeUrl(saved), SAVED_KEPT_MS);
-      return null;
-    }
-    if (tab.closed) {
-      revokeUrl(url);
-      return WORDS.closed;
-    }
-    tab.opener = null;
-    tab.location.href = url;
-    tab.opener = null;
-    // Kept while the tab is open, so its reload or its own save still find the PDF.
-    const shown = url;
-    const stop = every(() => {
-      if (tab.closed) {
-        stop();
-        revokeUrl(shown);
-      }
-    }, TAB_CHECK_MS);
-    return null;
-  } catch {
-    if (url) revokeUrl(url);
-    return fail(WORDS.unreachable);
-  }
-}

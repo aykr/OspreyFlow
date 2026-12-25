@@ -30,7 +30,7 @@ import type * as Real from "@ospreyflow/glass-shared";
 import { connectionBody } from "@ospreyflow/glass-shared";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { KIND_FIELDS, NEW_CONNECTION_WORDS as N } from "../../server/views/adminConnectionsWords.js";
 import { testClock } from "../support/clock.js";
@@ -135,11 +135,12 @@ describe("Admin › Connections: naming a connection (the govuk tree)", () => {
   // 0.7.5 batch 5 (slice A11; REQ-044): a refusal for want of a right names the right, where it was the 404 page.
   it("CX10: access control, the form's read: a person the Conduit refuses the datasets is told the right at either step, and nothing more is asked", async () => {
     const w = await world({ rights: ["manage_people"] });
-    for (const path of [NEW, SQL]) expect(rightRefusalProblems(await getAs(w, path), "administer_system"), path).toEqual([]);
-    expect(asked(w.conduit)).toEqual(["GET /v1/admin/datasets", "GET /v1/admin/datasets"]);
+    // S1 (023, 1 (a)): the datasets read asked as Admin › Connections (view=bind) asks manage_connections, the part.
+    for (const path of [NEW, SQL]) expect(rightRefusalProblems(await getAs(w, path), "manage_connections"), path).toEqual([]);
+    expect(asked(w.conduit)).toEqual(["GET /v1/admin/datasets?view=bind", "GET /v1/admin/datasets?view=bind"]);
     const holder = await world();
     await getAs(holder, SQL);
-    expect(asked(holder.conduit)).toEqual(["GET /v1/admin/datasets", "GET /v1/me/rights", ...FRAME_READS]);
+    expect(asked(holder.conduit)).toEqual(["GET /v1/admin/datasets?view=bind", "GET /v1/me/rights", ...FRAME_READS]);
   });
 
   it("CX11: the first step is the kind as radios in React's words, a plain GET form to the second; the list links to it", async () => {
@@ -270,7 +271,8 @@ describe("Admin › Connections: naming a connection (the govuk tree)", () => {
 
   it("CX20: access control, the write: by a person without the right the right is named and nothing is sent; with no anti-forgery token it is refused and nothing is sent", async () => {
     const w = await world({ rights: ["manage_people"] });
-    expect(rightRefusalProblems(await post(w, SQL_FIELDS), "administer_system")).toEqual([]);
+    // S1 (023, 1 (a)): the post reads the bindable datasets first (view=bind), refused in manage_connections' name.
+    expect(rightRefusalProblems(await post(w, SQL_FIELDS), "manage_connections")).toEqual([]);
     expect(writes(w.conduit)).toEqual([]);
     const holder = await world();
     const bare = await request(holder.app).post(LIST).set("Cookie", holder.cookie).type("form").send(SQL_FIELDS);

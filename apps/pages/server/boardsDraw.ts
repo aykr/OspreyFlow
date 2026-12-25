@@ -27,17 +27,19 @@
 import type { Request, Response } from "express";
 
 import { v1 } from "./conduit.js";
+import { requestContext } from "./door.js";
 import type { Call, Reply } from "./conduit.js";
 import { keepUndo } from "./boardsArrange.js";
 import { BOARDS_WORDS, addTypeHref, boardHref, boardsHref, cannotView, nextPlace, placeOf } from "./views/boardsWords.js";
 import type { BoardView, DrawView, OwnItem, Position } from "./views/boardsWords.js";
 import { MARKING_CHOICE_WORDS } from "./views/markingChoiceWords.js";
+import { heldOf } from "./mayDo.js";
 import type { MarkingChoice } from "./views/markingChoiceWords.js";
 
 declare module "express-session" {
   interface SessionData {
     /** What a drawing write did, for the board it was done on to say once at its next view (slice GG4d). */
-    boardSaid?: { board: string; words: string; more?: string[]; list?: { label: string; why: string }[] };
+    boardSaid?: { board: string; words: string; more?: string[]; list?: { label: string; why: string }[]; /** A refusal said once, not a success (0.7.7 W7). */ refused?: boolean; /** Its banner's title, when not the expand's (0.7.7 W7, *Take off this sketch*). */ title?: string; /** The items one *Show what is linked to it* placed (0.7.7 W7): what *Take these off again* offers. */ placed?: string[] };
     /** The withdrawals asked about and not yet made, board by board (a person may hold confirmation pages open on two items, or on two
      * boards): each item's name by its id, and the names of the links their reads showed. What the banner after each names. */
     withdrawing?: Record<string, { items: Record<string, string>; links: Record<string, string> }>;
@@ -62,7 +64,7 @@ export interface DrawContext {
   ended: () => void;
 }
 
-export type Drawing = { kind: "add"; at?: Position } | { kind: "add-type"; type: string; at?: Position } | { kind: "link"; source?: string; target?: string } | { kind: "same-as" } | { kind: "change"; item: string } | { kind: "withdraw"; item: string };
+export type Drawing = { kind: "add"; at?: Position; typed?: string } | { kind: "add-type"; type: string; at?: Position } | { kind: "link"; source?: string; target?: string } | { kind: "same-as" } | { kind: "change"; item: string } | { kind: "withdraw"; item: string };
 
 const plain = (value: unknown): value is string => typeof value === "string" && value !== "" && value !== "." && value !== ".." && !value.includes("/");
 
@@ -86,7 +88,13 @@ export function drawingAsked(query: Request["query"]): Drawing | null | undefine
   if ((source !== undefined || target !== undefined) && add !== "link") return undefined;
   for (const end of [source, target]) if (end !== undefined && !plain(end)) return undefined;
   if (add !== undefined) {
-    if (add === "item") return type === undefined ? { kind: "add", ...placed } : plain(type) ? { kind: "add-type", type, ...placed } : undefined;
+    if (add === "item") {
+      if (type === undefined) return { kind: "add", ...placed };
+      if (typeof type !== "string") return undefined;
+      // ET-S follow-ups (INT's read, item 3): *Another type* sent empty, blank or not a plain value is the choice of type again, with the
+      // problem said at the field (GOV.UK), never the page of a path nothing serves.
+      return plain(type) && type.trim() !== "" ? { kind: "add-type", type, ...placed } : { kind: "add", typed: type, ...placed };
+    }
     // FC8 part 2: *Same as…*, two of the board's items (`POST …/boards/{board}/same-as`).
     if (add === "same-as") return type === undefined ? { kind: "same-as" } : undefined;
     if (add !== "link" || type !== undefined) return undefined;
@@ -144,7 +152,7 @@ export type Field =
   | { kind: "text"; id: string; name: string; label: string; value: string; error: string | undefined }
   | { kind: "textarea"; id: string; name: string; label: string; hint: string; value: string; error: string | undefined }
   | { kind: "select"; id: string; name: string; label: string; options: Option[]; error: string | undefined }
-  | { kind: "radios"; id: string; name: string; legend: string; options: { id: string; value: string; checked: boolean }[]; error: string | undefined }
+  | { kind: "radios"; id: string; name: string; legend: string; options: { id: string; value: string; text?: string; checked: boolean }[]; error: string | undefined }
   | { kind: "grades"; legend: string; error: string | undefined; selects: { id: string; name: string; label: string; options: Option[] }[] }
   /** UX21 M8: the shared marking drop-down (`markingSelect.njk`); with no choice, the form's "none" words in its place. */
   | { kind: "marking"; id: string; name: string; label: string; choices: readonly MarkingChoice[]; value: string | undefined; noChoice: string; error: string | undefined };
@@ -201,7 +209,36 @@ const errorsOf = (prefix: string, problems: Problem[]): { href: string; text: st
 const typedProblems = (problems: Problem[], type: string): Problem[] =>
   problems.map((p) => (p.field === "label" && p.text === BOARDS_WORDS.needsLabel ? { ...p, text: BOARDS_WORDS.needsTypedLabel(type) } : p));
 
-function itemForm(ctx: DrawContext, draw: DrawView, type: string, required: Property[], kept: Kept, place: Position, problems: Problem[]): DrawForm {
+/** ET-S (0.7.7): a type the board offers, whatever its letter case ("drone" is the listed "Drone"); `undefined` for one not on its list. */
+export const listedType = (draw: DrawView, type: string): string | undefined => {
+  const wanted = type.trim().toLowerCase();
+  return draw.nodeTypes.find((t) => t.toLowerCase() === wanted);
+};
+
+/** ET-S (0.7.7; D-259): whether the person holds `propose_types`, read as them (`GET /v1/me/rights`); rights unread propose nothing. */
+async function mayPropose(ctx: DrawContext): Promise<boolean> {
+  const reply = await ctx.ask({ path: v1("me", "rights") });
+  return reply?.status === 200 && (heldOf(reply.json)?.has("propose_types") ?? false);
+}
+
+/** ET-S (0.7.7): a new type's own fields, as the prototype v1.5 asks them: its name (where a refusal of it is said), what kind of thing it
+ * is (one of the five, each said in words) and why it is needed. Both required, each with its own error. */
+function newTypeFields(type: string, kept: Kept, said: (field: string) => string | undefined): Field[] {
+  return [
+    { kind: "text", id: "item-new_type_name", name: "new_type_name", label: BOARDS_WORDS.newTypeNameLabel, value: kept["new_type_name"] ?? type, error: said("new_type_name") },
+    {
+      kind: "radios",
+      id: "item-new_type_class",
+      name: "new_type_class",
+      legend: BOARDS_WORDS.kindLegend,
+      options: BOARDS_WORDS.typeKinds.map(([value, text]) => ({ id: `item-new_type_class-${value}`, value, text, checked: kept["new_type_class"] === value })),
+      error: said("new_type_class"),
+    },
+    { kind: "text", id: "item-new_type_reason", name: "new_type_reason", label: BOARDS_WORDS.whyNewLabel, value: kept["new_type_reason"] ?? "", error: said("new_type_reason") },
+  ];
+}
+
+function itemForm(ctx: DrawContext, draw: DrawView, type: string, required: Property[], kept: Kept, place: Position, problems: Problem[], fresh = false): DrawForm {
   const said = (field: string): string | undefined => problems.find((p) => p.field === field)?.text;
   const [label, ...rest] = assertedFields("item", draw, kept, draw.choices ?? [], typedProblems(problems, type), BOARDS_WORDS.labelLabel(type), BOARDS_WORDS.noteHint);
   const properties: Field[] = required.map((p) =>
@@ -219,6 +256,7 @@ function itemForm(ctx: DrawContext, draw: DrawView, type: string, required: Prop
   return {
     kind: "draw-form",
     title: BOARDS_WORDS.newItemTitle(type),
+    ...(fresh ? { hint: BOARDS_WORDS.newTypeSaid(type) } : {}),
     action: boardHref(ctx.caseId, ctx.boardId),
     hidden: [
       { name: "action", value: "add-item" },
@@ -227,8 +265,9 @@ function itemForm(ctx: DrawContext, draw: DrawView, type: string, required: Prop
       { name: "y", value: String(place.y) },
       { name: "scheme", value: draw.grades?.scheme ?? "" },
       { name: "required", value: required.map((p) => p.name).join(",") },
+      ...(fresh ? [{ name: "new_type", value: "1" }] : []),
     ],
-    fields: [label as Field, ...properties, ...rest],
+    fields: [...(fresh ? newTypeFields(type, kept, said) : []), label as Field, ...properties, ...rest],
     button: BOARDS_WORDS.addButton,
     back: boardHref(ctx.caseId, ctx.boardId),
     errors: errorsOf("item", typedProblems(problems, type)),
@@ -331,15 +370,47 @@ export async function drawGet(ctx: DrawContext, view: BoardView, drawing: Drawin
   if (drawing.kind === "add") {
     const where = drawing.at === undefined ? "" : `&x=${drawing.at.x}&y=${drawing.at.y}`;
     const types = draw.nodeTypes.map((type) => ({ text: type, href: `${addTypeHref(ctx.caseId, ctx.boardId, type)}${where}` }));
-    return ctx.render(BOARDS_WORDS.chooseTypeTitle, { kind: "choose-type", types, back });
+    // ET-S (0.7.7): a holder of `propose_types` may type another, which the next page proposes as a new type (a plain GET form, so it is
+    // the same page with scripts off); anyone else is told who keeps the types and to ask a Data Engineer.
+    // A GET form sends its own fields alone (the action's query is dropped), so the case and the board go as fields too.
+    const here = boardHref(ctx.caseId, ctx.boardId);
+    const may = await mayPropose(ctx);
+    // Only a holder of `propose_types` has the field; anyone else sending it is answered as before.
+    if (drawing.typed !== undefined && !may) return ctx.notFound();
+    const problem = drawing.typed === undefined ? undefined : drawing.typed.trim() === "" ? BOARDS_WORDS.anotherTypeEmpty : BOARDS_WORDS.anotherTypePlain;
+    const another = may
+      ? {
+          typed: drawing.typed ?? "",
+          error: problem,
+          action: here.split("?")[0] ?? here,
+          place: [
+            { name: "case", value: ctx.caseId },
+            { name: "board", value: ctx.boardId },
+            ...(drawing.at === undefined ? [] : [{ name: "x", value: String(drawing.at.x) }, { name: "y", value: String(drawing.at.y) }]),
+          ],
+        }
+      : undefined;
+    if (problem !== undefined) {
+      const errors = [{ href: "#another-type", text: problem }];
+      return ctx.render(`${BOARDS_WORDS.errorPrefix} ${BOARDS_WORDS.chooseTypeTitle}`, { kind: "choose-type", types, back, another, errors }, 422);
+    }
+    return ctx.render(BOARDS_WORDS.chooseTypeTitle, { kind: "choose-type", types, back, another });
   }
   if (draw.grades === undefined) return ctx.unreadable();
   if (drawing.kind === "add-type") {
-    if (!draw.nodeTypes.includes(drawing.type)) return ctx.notFound();
-    const required = await requiredFor(ctx, drawing.type);
+    // ET-S (0.7.7): a listed type typed in any letter case is the listed one; one not on the list is a new type, for a holder of
+    // `propose_types` alone (anyone else is answered as for an address that is none of this page's, as before).
+    const listed = listedType(draw, drawing.type);
+    if (listed === undefined) {
+      if (!(await mayPropose(ctx))) return ctx.notFound();
+      if (!(await ctx.choose(view))) return;
+      const form = itemForm(ctx, draw, drawing.type.trim(), [], {}, drawing.at ?? nextPlace(draw.taken), [], true);
+      return ctx.render(form.title, form);
+    }
+    const required = await requiredFor(ctx, listed);
     if (required === undefined) return;
     if (!(await ctx.choose(view))) return;
-    const form = itemForm(ctx, draw, drawing.type, required, {}, drawing.at ?? nextPlace(draw.taken), []);
+    const form = itemForm(ctx, draw, listed, required, {}, drawing.at ?? nextPlace(draw.taken), []);
     return ctx.render(form.title, form);
   }
   if (drawing.kind === "link") {
@@ -366,11 +437,12 @@ export async function drawGet(ctx: DrawContext, view: BoardView, drawing: Drawin
   // What the banner after it names: this item, and the links this read shows, by name, added to any already asked about on this board.
   // Another board's are left as they are.
   const board = `${ctx.caseId}\n${ctx.boardId}`;
-  const before = ctx.req.session.withdrawing?.[board];
-  ctx.req.session.withdrawing = {
-    ...ctx.req.session.withdrawing,
+  const state = requestContext(ctx.req).pageState;
+  const before = state.get("withdrawing")?.[board];
+  state.set("withdrawing", {
+    ...state.get("withdrawing"),
     [board]: { items: { ...before?.items, [own.itemId]: own.label }, links: { ...before?.links, ...draw.linkNames } },
-  };
+  });
   return ctx.render(BOARDS_WORDS.withdrawTitle(own.label), withdrawView(ctx, own, []));
 }
 
@@ -427,8 +499,10 @@ const gradeOf = (kept: Kept): { scheme: string; source: string; intelligence: st
   handling: kept["grade.handling"] ?? "",
 });
 
-/** `DrawnItemInput`, built from the form's named fields: nothing else of the form goes on. */
-const itemBody = (kept: Kept, type: string, properties: Record<string, string>, place: Position) => ({
+/** `DrawnItemInput`, built from the form's named fields: nothing else of the form goes on. ET-S (0.7.7): a new type's own fields go as its
+ * `new_type` (`NewEntityType`: its name, which is the item's type, its class and why). */
+const itemBody = (kept: Kept, type: string, properties: Record<string, string>, place: Position, fresh = false) => ({
+  ...(fresh ? { new_type: { name: type, pole_class: kept["new_type_class"] ?? "", reason: (kept["new_type_reason"] ?? "").trim() } } : {}),
   type,
   label: kept["label"] ?? "",
   marking: kept["marking"] ?? "",
@@ -501,17 +575,17 @@ function withdrawnOf(body: unknown): { links: string[]; pictures: string[] } | u
 
 /** A withdrawal that was made is asked about no longer; a board with none still asked about keeps no names. */
 function forgetAsked(req: Request, board: string, item: string): void {
-  const asked = req.session.withdrawing?.[board];
+  const asked = requestContext(req).pageState.get("withdrawing")?.[board];
   if (asked === undefined) return;
   delete asked.items[item];
-  if (Object.keys(asked.items).length === 0) delete req.session.withdrawing?.[board];
+  if (Object.keys(asked.items).length === 0) delete requestContext(req).pageState.get("withdrawing")?.[board];
 }
 
 /** A drawing write, from a form posted to the board's own address (`DRAW_ACTIONS`). */
 export async function drawPost(ctx: DrawContext, action: string): Promise<void> {
   const body = ctx.req.body as unknown;
   const kept: Kept = {};
-  for (const name of ["label", "marking", "grade.source", "grade.intelligence", "grade.handling", "source_note", "scheme", "type", "source", "target", "a", "b", "new_type_name", "new_type_reason", "was.label", "was.marking", "was.source", "was.intelligence", "was.handling"]) {
+  for (const name of ["label", "marking", "grade.source", "grade.intelligence", "grade.handling", "source_note", "scheme", "type", "source", "target", "a", "b", "new_type_name", "new_type_reason", "new_type", "new_type_class", "was.label", "was.marking", "was.source", "was.intelligence", "was.handling"]) {
     const value = field(body, name);
     if (value !== undefined) kept[name] = value;
   }
@@ -529,14 +603,24 @@ export async function drawPost(ctx: DrawContext, action: string): Promise<void> 
   let said: (reply: Reply) => string;
   let wanted: number;
   if (action === "add-item") {
-    const type = field(body, "type");
+    const given = field(body, "type");
     const place = placeOf(field(body, "x"), field(body, "y"));
-    if (!plain(type) || place === undefined) return ctx.notFound();
-    problems = assertedProblems(kept, false, false);
+    if (!plain(given) || place === undefined) return ctx.notFound();
+    // ET-S (0.7.7): a new type's name is its own field, where a refusal of it is said; an empty one is asked for, never sent.
+    const fresh = kept["new_type"] === "1";
+    const named = fresh ? (kept["new_type_name"] ?? "").trim() : given;
+    const type = named === "" ? given : named;
+    problems = [];
+    if (fresh) {
+      if (named === "") problems.push({ field: "new_type_name", text: BOARDS_WORDS.needsNewTypeName });
+      if (!BOARDS_WORDS.typeKinds.some(([value]) => value === kept["new_type_class"])) problems.push({ field: "new_type_class", text: BOARDS_WORDS.needsKind });
+      if ((kept["new_type_reason"] ?? "").trim() === "") problems.push({ field: "new_type_reason", text: BOARDS_WORDS.needsWhyNew });
+    }
+    problems.push(...assertedProblems(kept, false, false));
     const required = (field(body, "required") ?? "").split(",").filter((name) => name !== "");
     const missing = required.filter((name) => !properties[name]);
     if (missing.length > 0) problems.push({ field: `property.${missing[0] as string}`, text: BOARDS_WORDS.needsProperty(type, missing) });
-    call = { method: "POST", path: v1("investigations", ctx.caseId, "boards", ctx.boardId, "items"), json: itemBody(kept, type, properties, place) };
+    call = { method: "POST", path: v1("investigations", ctx.caseId, "boards", ctx.boardId, "items"), json: itemBody(kept, type, properties, place, fresh) };
     wanted = 201;
     said = () => BOARDS_WORDS.added(kept["label"] ?? "");
     redraw = async (found, status) => {
@@ -544,10 +628,10 @@ export async function drawPost(ctx: DrawContext, action: string): Promise<void> 
       if (view === undefined) return;
       if (view.draw === undefined || view.draw.grades === undefined) return view.draw === undefined ? ctx.notFound() : ctx.unreadable();
       // A type the board no longer offers is drawn with no property of its own: the refusal says why.
-      const req = view.draw.nodeTypes.includes(type) ? await requiredFor(ctx, type) : [];
+      const req = !fresh && view.draw.nodeTypes.includes(type) ? await requiredFor(ctx, type) : [];
       if (req === undefined) return;
       if (!(await ctx.choose(view))) return;
-      const form = itemForm(ctx, view.draw, type, req, kept, place, found);
+      const form = itemForm(ctx, view.draw, type, req, kept, place, found, fresh);
       ctx.render(`${BOARDS_WORDS.errorPrefix} ${form.title}`, form, status);
     };
   } else if (action === "draw-link") {
@@ -612,7 +696,7 @@ export async function drawPost(ctx: DrawContext, action: string): Promise<void> 
     const item = field(body, "item");
     if (!plain(item)) return ctx.notFound();
     withdrawn = item;
-    const asked = ctx.req.session.withdrawing?.[key];
+    const asked = requestContext(ctx.req).pageState.get("withdrawing")?.[key];
     const label = asked?.items[item];
     // What was asked about this item, read now: a post with no confirmation of its own behind it names no link of another's.
     const known = asked !== undefined && label !== undefined ? { label, links: asked.links } : undefined;
@@ -649,7 +733,7 @@ export async function drawPost(ctx: DrawContext, action: string): Promise<void> 
   if (reply.status === 404) return ctx.notFound();
   if (reply.status === 409 || reply.status === 422) return redraw([refusalOf(reply.json)], reply.status);
   if (reply.status !== wanted) return ctx.unreadable();
-  ctx.req.session.boardSaid = { board: key, words: said(reply) };
+  requestContext(ctx.req).pageState.set("boardSaid", { board: key, words: said(reply) });
   // The owner's ruling (a) of 6 December: an Add is what Undo takes back next (its item, by the id the route made); any other write is
   // the last thing done, so an earlier Arrange or Add is no longer Undo's.
   const made = action === "add-item" && isObject(reply.json) ? reply.json["item_id"] : undefined;

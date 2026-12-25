@@ -88,14 +88,6 @@ INVENTORY: tuple[ServiceEntry, ...] = (
         ),
     ),
     ServiceEntry(
-        directory="services/report_sync",
-        kind=Kind.DEPLOYABLE,
-        entrypoint="python -m services.report_sync",
-        imported_by=(),
-        created_in="ADR-111 Amendment 2",
-        note="Pulls each case's figures into the reporting mart; its own image since ADR-114 B7.",
-    ),
-    ServiceEntry(
         directory="services/ner",
         kind=Kind.DEPLOYABLE,
         entrypoint="uvicorn app:app",

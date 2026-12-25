@@ -3,7 +3,8 @@
 // each asking why before it sends (ADR-080: "every write from the link menu says why"). *Confirm as the same* is a manual link of the
 // link's two ends, *Mark as not the same* a manual split. The selection's *Link as the same* went to the board as *Same as…* (C-2309).
 //
-// Each is one `POST …/resolution/link` or `…/split` with `{node_a, node_b, reason}` through the page service's `/v1` forwarder and the
+// Each is one `POST …/matches/confirm` or `…/matches/not-the-same` (M1, 0.7.7: the kept routes, before `…/resolution/link` and `…/split`)
+// with `{node_a, node_b, reason}` through the page service's `/v1` forwarder and the
 // page's token. Nothing is merged in storage (rule 6): the route writes a `SAME_AS` or `NOT_SAME_AS` link, and every reader's stream is
 // sent a marker on which the page asks for its own fresh snapshot (GG4i3's `onReproject`). A manual link is a person's assertion; it
 // promotes nothing that was inferred (rule 5). The routes read as the reader (rule 3): a link confirms only a pair the reader sees
@@ -25,7 +26,10 @@ export function resolutionCalls(caseId: string, csrf: string, fetcher: Fetcher =
     /** Sends one link or split with its trimmed reason: `null`, or the refusal in words. */
     async send(kind: ResolveKind, nodeA: string, nodeB: string, reason: string): Promise<string | null> {
       try {
-        const answer = await fetcher(`/v1/investigations/${encodeURIComponent(caseId)}/resolution/${kind}`, {
+        // M1 (0.7.7; D-376): the kept routes. *Confirm* sends a *Same as* to Submitted data for a second analyst; *Not the same* splits
+        // any two items, and keeps a decision for a probable match.
+        const route = kind === "link" ? "matches/confirm" : "matches/not-the-same";
+        const answer = await fetcher(`/v1/investigations/${encodeURIComponent(caseId)}/${route}`, {
           method: "POST",
           credentials: "same-origin",
           headers: { Accept: "application/json", "Content-Type": "application/json", "X-CSRF-Token": csrf },

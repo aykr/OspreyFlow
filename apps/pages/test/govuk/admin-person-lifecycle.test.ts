@@ -20,7 +20,7 @@ import type * as Real from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { ADMIN_LIFECYCLE_WORDS } from "../../server/views/adminLifecycleWords.js";
 import { testClock } from "../support/clock.js";

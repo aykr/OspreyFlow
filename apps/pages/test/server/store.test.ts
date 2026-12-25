@@ -15,8 +15,8 @@ import {
   STAGED_KEY_PREFIX,
   StoreRefusal,
   ValkeySessionStore,
-} from "../../server/sessionStore.js";
-import type { ValkeyClient } from "../../server/sessionStore.js";
+} from "../../areas/shell/server/sessionStore.js";
+import type { ValkeyClient } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 
 const KEY = `${SESSION_KEY_PREFIX}abc`;

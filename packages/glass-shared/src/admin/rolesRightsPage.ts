@@ -5,6 +5,7 @@
 import { rightName, rightSays } from "../help/roles";
 import { groupsFor } from "./roleGroups";
 import TABLE from "./roleTable.json" with { type: "json" };
+import SPLIT from "./splitRights.json" with { type: "json" };
 
 export const BEGIN = "<!-- roles-and-rights:begin (made from the built-in roles table by packages/glass-shared/src/admin/rolesRightsPage.ts; do not edit by hand) -->";
 export const END = "<!-- roles-and-rights:end -->";
@@ -39,7 +40,7 @@ const INTRO = [
   "",
   "One action still asks a role's name and not a right: **only someone who holds the `osprey-admin` role can give that role** (to a person or",
   "to a custom role), however many rights they hold one by one. The owner decided it for 0.7.6 (D-232) as the one documented exception to",
-  "*guard actions by right, never by role name* (D-225). In 0.7.7 it becomes a right of its own, with the split of the broad rights.",
+  "*guard actions by right, never by role name* (D-225), and 0.7.7 keeps it: the split of the broad rights did not make it a right of its own.",
 ];
 
 /** The section, markers included, for `table` (the built-in roles table by default). */
@@ -50,7 +51,11 @@ export function rolesRightsSection(table: RolesRightsTable = BUILT_IN_TABLE): st
     for (const right of group.rights) {
       const caps = [...(table.rights[right] ?? [])].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).map((c) => WORD[c] ?? c);
       const holders = table.roles.filter((role) => right in role.rights).map((role) => role.label);
-      const heldBy = holders.length > 0 ? holders.join(", ") : "no built-in role: give it singly or in a custom role";
+      // S1 (0.7.7): a split whole no longer kept (`investigate`) is given to no one; whoever was given it holds its parts.
+      const retired = right in SPLIT.parts && !SPLIT.kept.includes(right);
+      const heldBy = holders.length > 0 ? holders.join(", ")
+        : retired ? "nobody since 0.7.7: a person or custom role given it before holds its parts, listed above"
+        : "no built-in role: give it singly or in a custom role";
       lines.push(`| ${cell(rightName(right))} | ${cell(rightSays(right))} | ${caps.join(", ")} | ${heldBy} |`);
     }
     lines.push("");

@@ -8,7 +8,9 @@ export const RIGHT_GROUPS: { label: string; rights: string[] }[] = [
   { label: "Cases", rights: ["create_case", "work_cases", "read_cases", "remove_case", "export", "export_override"] },
   {
     label: "Investigation (the Glass)",
-    rights: ["investigate", "edit_graph", "confirm_inferred", "extract_files", "resolve_entities", "record_assessment",
+    // S1 (0.7.7): investigate's parts in its place; the word itself is retired and offered to no one.
+    rights: ["work_graph", "search_records", "work_boards", "work_dossiers", "write_case_reports", "read_documents",
+             "work_brief", "watch_in_case", "work_matches", "edit_graph", "confirm_inferred", "extract_files", "resolve_entities", "record_assessment",
              "ask_model", "run_analysis", "manage_strength_influencers",
              "propose_types", "submit_data", "verify_submitted"],  // prettier-ignore
   },
@@ -30,8 +32,12 @@ export const RIGHT_GROUPS: { label: string; rights: string[] }[] = [
   { label: "Maps", rights: ["add_site_plans"] },
   {
     label: "Administration",
-    rights: ["administer_system", "manage_people", "manage_organisation", "manage_dashboards", "operate_schedules", "manage_ontology",
-             "manage_geospatial", "read_audit", "read_export_ledger", "manage_models"],  // prettier-ignore
+    // S1 (0.7.7): administer_system's seven parts beside it.
+    rights: ["administer_system", "manage_markings", "manage_datasets", "manage_cases", "manage_connections",
+             "manage_appearance", "manage_private_rules", "manage_system", "manage_people", "manage_organisation", "operate_schedules",
+             "manage_geospatial", "read_audit", "read_export_ledger", "manage_models",
+             // 061: Admin › Ask safeguards, which only a holder sees; no built-in role holds it (ADR-112 Amendment 17).
+             "watch_ask"],  // prettier-ignore
   },
 ];
 

@@ -296,7 +296,9 @@ class Readers:
 
 #: The deployment's own names, each resolved to find an address the list must never admit
 #: (ADR-140 Amendment 15 decision 2): its compose services (a cluster's resolve too, through the
-#: pod's search domain), Docker's names for this machine and the cluster's API.
+#: pod's search domain), Docker's names for this machine and the cluster's API. The names of
+#: services the product no longer has (`superset`, 0.7.6; `report-sync`, 0.7.7) stay: a deployment
+#: not yet upgraded may still run one, and a name that resolves to nothing costs nothing.
 SELF_NAMES = (
     "postgres", "keycloak", "arcadedb", "valkey", "api", "worker", "workspace", "proxy",
     "superset", "opensearch", "litellm", "ner", "objectstore", "minio", "clickhouse",

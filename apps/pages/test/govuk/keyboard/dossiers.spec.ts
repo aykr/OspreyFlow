@@ -9,13 +9,15 @@ import type { Locator, Page } from "@playwright/test";
 
 import type { Call } from "../dossiersConduit.js";
 import { DOSSIERS_PAGE, openDossiers, withDossiers } from "../dossiersServer.js";
-import { buildScratchAssets, viaProxy } from "../helpServer.js";
+import { buildPackedAssets, buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { chooseByTyping, nextValueOf } from "../chooseByTyping.js";
 
 let assets: Assets;
+let packed: Assets;
 test.beforeAll(async () => {
   assets = await buildScratchAssets();
+  packed = await buildPackedAssets();
 });
 test.beforeEach(async ({ context }) => {
   await viaProxy(context);
@@ -170,6 +172,74 @@ test.describe("the case's History", () => {
     test.use({ javaScriptEnabled: false });
     test("DK6: the same, with scripts off", async ({ page }) => {
       await withDossiers(assets, (base, calls) => history(page, base, calls));
+    });
+  });
+});
+
+/** 0.7.7 W4, control 1: Change comment on an entry, followed and saved by keyboard alone, and left again by Cancel. */
+async function changeComment(page: Page, base: string, calls: Call[]): Promise<void> {
+  await openDossiers(page, base);
+  await page.goto(`${base}${DOSSIERS_PAGE}&dossier=d-handset`);
+  await press(page, page.getByRole("link", { name: "Change comment on Seized handset" }));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your comment on Seized handset");
+  await expect(page.getByText("Saved as a new version of the dossier. The old comment stays in Versions.")).toBeVisible();
+  // Cancel goes back to the dossier and sends nothing.
+  await press(page, page.getByRole("link", { name: "Cancel" }));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ryan Vance runs the handset supply on Wing F");
+  expect(calls.filter((c) => c.method === "PUT")).toEqual([]);
+  await press(page, page.getByRole("link", { name: "Change comment on Seized handset" }));
+  await tabTo(page, page.locator("#comment"));
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("Called 07700 900418 eleven times, always at night.");
+  await press(page, page.getByRole("button", { name: "Save the comment" }));
+  await expect(page.getByText("The comment is saved.")).toBeVisible();
+  await expect(page.getByText("Called 07700 900418 eleven times, always at night.")).toBeVisible();
+  expect(calls.filter((c) => c.method === "PUT").map((c) => `${c.method} ${c.url} ${JSON.stringify(c.body)}`)).toEqual([
+    'PUT /v1/investigations/c-fenwick/dossiers/d-handset/entries/e-2/comment {"comment":"Called 07700 900418 eleven times, always at night."}',
+  ]);
+  // The refusal in words: an empty comment is said and nothing is sent.
+  await press(page, page.getByRole("link", { name: "Change comment on Vance, Ryan" }));
+  await tabTo(page, page.locator("#comment"));
+  await page.keyboard.press("Control+A");
+  await page.keyboard.press("Delete");
+  await press(page, page.getByRole("button", { name: "Save the comment" }));
+  await expect(page.getByText("Enter a comment").first()).toBeVisible();
+  expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
+}
+
+/** 0.7.7 W4, control 2: a saved result opened from the list and cited in a dossier, by keyboard alone. */
+async function openResult(page: Page, base: string, calls: Call[]): Promise<void> {
+  await openDossiers(page, base);
+  await press(page, page.getByRole("link", { name: "How are these connected? Vance, Ryan to Fairlop, Dominic", exact: true }));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("How are these connected? Vance, Ryan to Fairlop, Dominic");
+  await expect(page.getByText("From Vance, Ryan to Fairlop, Dominic, up to 6 steps")).toBeVisible();
+  await expect(page.getByText("This is what was found on that day. The case may have changed since.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run it again" })).toHaveAttribute("href", "/cases/graph?case=c-fenwick");
+  // Cite it in a dossier: the third offered (the Author is offered each open dossier), against.
+  await tabTo(page, page.locator("#dossier"));
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await tabTo(page, page.locator("#side"));
+  await page.keyboard.press("ArrowDown");
+  await press(page, page.getByRole("button", { name: "Cite it in a dossier" }));
+  await expect(page.getByText("The saved result is cited.")).toBeVisible();
+  expect(calls.filter((c) => c.method === "POST" && c.url.endsWith("/results")).map((c) => c.url)).toEqual(["/v1/investigations/c-fenwick/dossiers/d-family/results"]);
+}
+
+test.describe("0.7.7 W4: Change comment and Open a saved result", () => {
+  test("DK7: a comment on an entry changed by keyboard alone, with scripts", async ({ page }) => {
+    await withDossiers(packed, (base, calls) => changeComment(page, base, calls));
+  });
+  test("DK8: a saved result opened from the list and cited in a dossier by keyboard alone, with scripts", async ({ page }) => {
+    await withDossiers(packed, (base, calls) => openResult(page, base, calls));
+  });
+  test.describe("with scripts off", () => {
+    test.use({ javaScriptEnabled: false });
+    test("DK9: the same change of a comment, with scripts off", async ({ page }) => {
+      await withDossiers(packed, (base, calls) => changeComment(page, base, calls));
+    });
+    test("DK10: the same open and cite of a saved result, with scripts off", async ({ page }) => {
+      await withDossiers(packed, (base, calls) => openResult(page, base, calls));
     });
   });
 });

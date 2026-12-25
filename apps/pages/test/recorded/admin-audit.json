@@ -1,5 +1,5 @@
 {
-  "about": "Admin › audit, captured by test/batch5/record-admin.test.ts from test/govuk/ fixture Conduit for the section, as an administrator holding every administration right. Pages opened: /admin?section=audit /admin?section=audit&record=case_and_admin&offset=50 /admin?section=audit&record=case_and_admin&offset=0 /admin?section=audit&record=case_and_admin&offset=100",
+  "about": "Admin \u203a audit, captured by test/batch5/record-admin.test.ts from test/govuk/ fixture Conduit for the section, as an administrator holding every administration right. Pages opened: /admin?section=audit /admin?section=audit&record=case_and_admin&offset=50 /admin?section=audit&record=case_and_admin&offset=0 /admin?section=audit&record=case_and_admin&offset=100",
   "answers": [
     {
       "request": "GET /v1/admin/audit?offset=0&limit=50",
@@ -1741,16 +1741,49 @@
       "body": {
         "rights": [
           "administer_system",
-          "manage_dashboards",
+          "manage_appearance",
+          "manage_cases",
+          "manage_connections",
+          "manage_datasets",
           "manage_geospatial",
+          "manage_markings",
           "manage_models",
-          "manage_ontology",
           "manage_people",
-          "manage_people",
+          "manage_private_rules",
+          "manage_system",
           "operate_schedules",
           "read_audit",
           "read_export_ledger"
         ]
+      }
+    },
+    {
+      "request": "GET /v1/admin/models/wrong",
+      "status": 200,
+      "body": {
+        "start": "2026-11-29",
+        "end": "2026-12-28",
+        "models": [
+          {
+            "engine": "local",
+            "model": "Synthetic local model",
+            "answers": 212,
+            "marked_wrong": 9
+          },
+          {
+            "engine": "provider",
+            "model": "Synthetic subscribed model",
+            "answers": 38,
+            "marked_wrong": 2
+          }
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/admin/system/ask-watch",
+      "status": 200,
+      "body": {
+        "held": true
       }
     }
   ]

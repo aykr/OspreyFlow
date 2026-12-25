@@ -85,6 +85,12 @@ export interface OidcSettings {
   /** The deployment's own origin; the redirect address is this and `/session/callback`, matched exactly by the provider. */
   publicOrigin: string;
   /**
+   * The scope OpenID Connect sign-in asks for (`OSPREY_PAGES_OIDC_SCOPE`; PL7e, adviser 025): present only when it is set,
+   * and then it includes `openid`. Absent, the flow asks for `openid` alone, as on Lite, Small and Cluster. The cloud
+   * platform's chart sets it for Entra ID: the API's delegated scope and `offline_access`. Access-token sign-in keeps its own.
+   */
+  scope?: string;
+  /**
    * Present only for access-token sign-in (`OSPREY_PAGES_SIGN_IN=access_token`, 0.7.6): an OAuth provider that issues no
    * ID token, whose access token is verified and read for the person. Absent, sign-in is OpenID Connect exactly as before.
    */
@@ -387,6 +393,8 @@ function oidcSettings(env: NodeJS.ProcessEnv): OidcSettings | undefined {
   if (/\s/.test(clientId)) throw new Error("OSPREY_PAGES_CLIENT_ID must not hold a space");
   const kind = signInKind(given("OSPREY_PAGES_SIGN_IN"));
   const accessToken = kind === "access_token" ? accessTokenSettings(given) : refuseAccessTokenOnly(given);
+  const rawScope = kind === "oidc" ? given("OSPREY_PAGES_OIDC_SCOPE") : undefined;
+  const scope = rawScope === undefined ? undefined : oidcScope(rawScope);
   const origin = publicOrigin(
     env,
     "OSPREY_PAGES_PUBLIC_ORIGIN is required when sign-in is set up: the provider sends the person back to " +
@@ -397,8 +405,26 @@ function oidcSettings(env: NodeJS.ProcessEnv): OidcSettings | undefined {
     clientId,
     clientSecret: new Secret(rawSecret as string),
     publicOrigin: origin.origin,
+    ...(scope === undefined ? {} : { scope }),
     ...(accessToken === undefined ? {} : { accessToken }),
   };
+}
+
+/** RFC 6749 section 3.3: scope tokens of printable characters other than the space, the double quote and the backslash, one space apart. */
+function scopeWords(scope: string): string {
+  if (!/^[\x21\x23-\x5B\x5D-\x7E]+( [\x21\x23-\x5B\x5D-\x7E]+)*$/.test(scope)) {
+    throw new Error("OSPREY_PAGES_OIDC_SCOPE must be scope words separated by single spaces (no quotes, backslashes or other spacing)");
+  }
+  return scope;
+}
+
+/** `OSPREY_PAGES_OIDC_SCOPE` under OpenID Connect sign-in (PL7e): scope words that include `openid`, since this sign-in reads the ID token. */
+function oidcScope(raw: string): string {
+  const scope = scopeWords(raw);
+  if (!scope.split(" ").includes("openid")) {
+    throw new Error("OSPREY_PAGES_OIDC_SCOPE must include openid: OpenID Connect sign-in reads the ID token, which only that scope asks for");
+  }
+  return scope;
 }
 
 /**
@@ -447,7 +473,8 @@ function signInKind(raw: string | undefined): "oidc" | "access_token" {
 
 /** Under OpenID Connect sign-in, a setting only access-token sign-in reads is refused, so that nobody believes it is checked. */
 function refuseAccessTokenOnly(given: (name: string) => string | undefined): undefined {
-  const set = ACCESS_TOKEN_ONLY.filter((name) => given(name) !== undefined);
+  // The scope is read under OpenID Connect sign-in too (PL7e), with its own checks (`oidcScope`).
+  const set = ACCESS_TOKEN_ONLY.filter((name) => name !== "OSPREY_PAGES_OIDC_SCOPE" && given(name) !== undefined);
   if (set.length > 0) {
     throw new Error(
       `${set.join(", ")} ${set.length === 1 ? "is" : "are"} read only for OSPREY_PAGES_SIGN_IN=access_token: ` +
@@ -470,11 +497,7 @@ function accessTokenSettings(given: (name: string) => string | undefined): Acces
     if (value === undefined) throw new Error(`${name} is required when OSPREY_PAGES_SIGN_IN is access_token`);
     return value;
   };
-  const scope = required("OSPREY_PAGES_OIDC_SCOPE");
-  // RFC 6749 section 3.3: scope tokens of printable characters other than the space, the double quote and the backslash, one space apart.
-  if (!/^[\x21\x23-\x5B\x5D-\x7E]+( [\x21\x23-\x5B\x5D-\x7E]+)*$/.test(scope)) {
-    throw new Error("OSPREY_PAGES_OIDC_SCOPE must be scope words separated by single spaces (no quotes, backslashes or other spacing)");
-  }
+  const scope = scopeWords(required("OSPREY_PAGES_OIDC_SCOPE"));
   const authorizationEndpoint = given("OSPREY_PAGES_OIDC_AUTHORIZATION_ENDPOINT");
   const tokenEndpoint = given("OSPREY_PAGES_OIDC_TOKEN_ENDPOINT");
   if ((authorizationEndpoint === undefined) !== (tokenEndpoint === undefined)) {

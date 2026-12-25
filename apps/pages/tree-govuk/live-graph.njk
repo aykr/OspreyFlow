@@ -29,7 +29,7 @@
 {% if view.kind == "live" %}
 {#- FC2 (the final prototype's `graph` screen): no title row, heading or sentence of the graph's own under the case's name, and no row of
     jumps: the graph's tools are under its toolbar's one menu, Tools (P3, R225). What a
-    reader without the right to investigate is not offered is said here, above the toolbar. The graph's own heading stays, for a screen
+    reader without the part a tool asks is not offered is said here, above the toolbar. The graph's own heading stays, for a screen
     reader alone: the page's h2 under the case's name (FE1, the owner's ruling (b)), or its one h1 where the case's name could not be read
     (REQ-010). -#}
 {% set graphHeading = "h2" if (caseBar and caseBar.caseHeading and framePlaces and framePlaces.where and framePlaces.where.caseName) else "h1" %}
@@ -119,7 +119,7 @@
 <p>{{ words.startSays }}</p>
 {% if startHere %}<details><summary>{{ words.holds }}</summary><p><a href="{{ whereToStart }}">{{ words.holdsLink }}</a></p></details>
 {#- 083 step 7b (D-298, v9): the box itself, posting to the add page's count step (the same route and check); the count and the confirm
-    are that page's. Drawn only to a reader the add would take (investigate, Editor), as the link was. -#}
+    are that page's. Drawn only to a reader the add would take (work_graph, Editor), as the link was. -#}
 {% if startLinks.list %}<details class="live-graph__add-many"><summary>{{ words.addMany }}</summary><form method="post" action="{{ startLinks.list }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="step" value="count">
@@ -446,7 +446,7 @@
 {% endset %}{{ details({ summary: matchWords.heading, html: strictHtml, open: true, id: "graph-below-strictness" }) }}
 {#- FC1 (R96, C-0154 Q1): the case's saved views are not listed: a case has none. -#}
 {% endif %}</section>
-{#- About this case, offered to a holder of the right to investigate alone (the R54 review's M1); the case bar says why not. -#}
+{#- About this case, offered to a holder of both parts it asks, work_brief and work_graph (the R54 review's M1; S1-P); the case bar says why not. -#}
 {% if view.toCase %}<p><a href="{{ view.toCase }}">{{ words.toCase }}</a></p>
 {% endif %}<p><a href="/">{{ words.back }}</a></p>
 {% elif view.kind == "ended" %}

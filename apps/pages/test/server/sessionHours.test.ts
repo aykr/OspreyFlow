@@ -16,8 +16,8 @@ import {
   configureSessionHours,
   idleSeconds,
   ttlSeconds,
-} from "../../server/sessionPolicy.js";
-import type { SessionRecord } from "../../server/sessionPolicy.js";
+} from "../../areas/shell/server/sessionPolicy.js";
+import type { SessionRecord } from "../../areas/shell/server/sessionPolicy.js";
 
 const SECRET = "s".repeat(40);
 const HOUR = 3600;

@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig, PAGES_TREES } from "../../server/config.js";
 import { ALL_PAGES } from "../../server/allPages.js";
 import { treesOf } from "../../server/pages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { captureOutput } from "../support/capture.js";
@@ -58,7 +58,8 @@ describe("the page service has one tree, the GOV.UK tree", () => {
     const home = await request(server).get("/").set("Cookie", cookie);
     expect(home.status).toBe(200);
     expect(home.text).toContain('data-tree="govuk"');
-    // Home's heading is v9's "Search your cases" (adviser 045 item 3).
+    // Home's heading (adviser 045 item 3). Hand-off 032 (answer 1): with no rights read here (no Conduit), Home guesses nothing and keeps
+    // the case list's search of names and its heading; a holder of search_records gets v9's everything search (search-everything SP24).
     expect(home.text).toContain("<h1>Search your cases</h1>");
     expect((await request(server).get("/help").set("Cookie", cookie)).status).toBe(200);
     expect(loadConfig({ OSPREY_PAGES_SESSION_SECRET: generateSecret(48) }).tree).toBe("govuk");

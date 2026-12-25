@@ -330,7 +330,7 @@ export type Athena = DeclaredAthenaSource[];
  */
 export type ExposeConduit = boolean;
 /**
- * Default: https://ospreyflow.localhost. The origin a browser uses to reach the Glass; the identity provider is `id.` and the dashboards `bi.` in front of the same host, with the same scheme and port, and the front proxy publishes that port (ADR-114 Amendment 4). `06_DECISIONS.md` ADR-050 objection 2's resolution: the identity-provider realm is rendered from this value at apply time and the Glass's public client is registered with an exact redirect URI and post-logout URI derived from it — no wildcards. Change this to move the deployment to another name or port; nothing else needs to agree with it.
+ * Default: https://ospreyflow.localhost. The origin a browser uses to reach the Glass; the identity provider is `id.` in front of the same host, with the same scheme and port, and the front proxy publishes that port (ADR-114 Amendment 4). `06_DECISIONS.md` ADR-050 objection 2's resolution: the identity-provider realm is rendered from this value at apply time and the Glass's public client is registered with an exact redirect URI and post-logout URI derived from it — no wildcards. Change this to move the deployment to another name or port; nothing else needs to agree with it.
  */
 export type PublicOrigin = string;
 /**
@@ -468,18 +468,6 @@ export type Attribution = string;
  * Default: none (the map is the deployment's tile pack)
  */
 export type MapApprovedServers = MapProvider[];
-/**
- * Default: false — run report-sync
- */
-export type Sync = boolean;
-/**
- * Default: 900. How often each case is pulled into the mart, in seconds.
- */
-export type SyncIntervalSeconds = number;
-/**
- * Default: 256m. Report sync's memory limit.
- */
-export type SyncMemory = string;
 /**
  * Default: only_me. Whom a new hotlist's alerts reach: its owner alone (only_me), or also the owner's team, the people of the owner's organisational unit (team). Applies to hotlists made after it is set, never to an existing one.
  */
@@ -827,7 +815,6 @@ export interface OspreyConfig {
    */
   map?: MapConfig | null;
   map_approved_servers?: MapApprovedServers;
-  reporting?: ReportingConfig;
   monitoring?: MonitoringConfig;
   connectors?: ConnectorsConfig;
   /**
@@ -1186,16 +1173,6 @@ export interface PrefetchCache {
   ttl_days: TtlDays;
   prefetch_areas?: PrefetchAreas;
   [k: string]: unknown;
-}
-/**
- * The reporting mart's feed (`06_DECISIONS.md` ADR-111 Amendment 2): the report sync service, a
- * component of its own with its own memory, off by default. Superset, its companion, left the
- * product in 0.7.6 (ADR-156): OspreyFlow is not a business-intelligence tool.
- */
-export interface ReportingConfig {
-  sync?: Sync;
-  sync_interval_seconds?: SyncIntervalSeconds;
-  sync_memory?: SyncMemory;
 }
 /**
  * Monitoring and alerts (`06_DECISIONS.md` ADR-133 ruling 3): whom a new hotlist's alerts reach

@@ -1,7 +1,7 @@
-"""A realm's people and dashboard identities, carried from one deployment to another **with their
+"""A realm's people, carried from one deployment to another **with their
 ids** (`06_DECISIONS.md` ADR-114 Amendment 3). Every case grant, every `created_by` and every audit
 row names a person by the identity provider's subject id, so a restore that re-created people under
-new ids would lock them out of their own cases and orphan a dashboard's grants.
+new ids would lock them out of their own cases.
 
 What a real Keycloak 26.0 does, measured on 12 October 2026 before this was written:
 
@@ -10,19 +10,19 @@ What a real Keycloak 26.0 does, measured on 12 October 2026 before this was writ
 - An imported user keeps its given id, attributes and role mappings.
 - An imported client keeps its secret but gets a new internal id — which nothing outside Keycloak
   names, so it does not matter.
-- A client's service account keeps its id **only** when it is imported as a user naming its client
-  (`serviceAccountClientId`). That id is the subject of the dashboard's token and of its case
-  grants, so it travels that way.
 
 So the export takes every person (with any link to the organisation's identity provider, ADR-114
-Amendment 33), each dashboard client (`osprey-dashboard-*`) with its secret, and
-each dashboard's service account; the import first removes what a fresh install made under the same
-names — the install's own demo accounts and any same-named dashboard, which hold nothing yet — and
-then imports. Passwords never travel: Keycloak does not give them out, and the install's own
+Amendment 33); the import first removes what a fresh install made under the same names (the
+install's own demo accounts, which hold nothing yet) and then imports. **Dashboard accounts were
+removed in 0.7.7** (item 8.3): the export carries no client and no secret, and an identity item from
+before 0.7.7, which carries each `osprey-dashboard-*` client with its secret and its service
+account, brings none of them back; the import removes any the realm holds and counts what it left
+behind. Passwords never travel: Keycloak does not give them out, and the install's own
 registration sets the demo accounts' again. The install's own clients (the Glass, the token
 exchange) are never carried: the new deployment's are the ones its secrets match.
 
-The export holds client secrets, so whoever writes it to disk writes it readable by its owner only.
+The export holds people's attributes, so whoever writes it to disk writes it readable by its
+owner only.
 """
 
 from __future__ import annotations
@@ -34,6 +34,8 @@ from harness.keycloak_admin import _call
 
 #: The clients the Admin area registers for business dashboards (ADR-111 Amendment 3, ADR-112).
 DASHBOARD_PREFIX = "osprey-dashboard-"
+#: What Keycloak answers a client's `DELETE` with when it is gone (`IdentityAdmin`'s own three).
+_CLIENT_GONE = (200, 204, 404)
 FORMAT = 1
 #: Fields Keycloak reports but will not take back, or that describe the old server only.
 _NOT_IMPORTED = ("access", "createdTimestamp", "notBefore", "disableableCredentialTypes", "totp")
@@ -80,28 +82,12 @@ def _person(call: Call, admin: str, token: str, record: dict[str, Any]) -> dict[
 
 
 def export_identity(*, issuer: str, realm: str, token: str, call: Call = _call) -> dict[str, Any]:
-    """Every person in `realm` and every dashboard identity, with ids, roles and client secrets."""
+    """Every person in `realm`, with ids and roles. No client and no secret: dashboard accounts were
+    removed in 0.7.7 (item 8.3), so `dashboards` is always empty, kept so the format stays one."""
     admin = f"{issuer}/admin/realms/{realm}"
     users = _get(call, f"{admin}/users?briefRepresentation=false&max=100000", token, "the people")
     people = [_person(call, admin, token, u) for u in users if not u.get("serviceAccountClientId")]
-    dashboards: list[dict[str, Any]] = []
-    for client in _get(call, f"{admin}/clients?max=100000", token, "the clients"):
-        if not str(client.get("clientId", "")).startswith(DASHBOARD_PREFIX):
-            continue
-        secret = _get(
-            call, f"{admin}/clients/{client['id']}/client-secret", token, "a dashboard's secret"
-        )
-        exported = {k: v for k, v in client.items() if k != "id"}
-        exported["secret"] = secret["value"]
-        dashboards.append(exported)
-        account = _get(
-            call, f"{admin}/clients/{client['id']}/service-account-user", token, "a service account"
-        )
-        full = _get(call, f"{admin}/users/{account['id']}", token, "a service account")
-        person = _person(call, admin, token, full)
-        person["serviceAccountClientId"] = client["clientId"]
-        people.append(person)
-    return {"format": FORMAT, "realm": realm, "people": people, "dashboards": dashboards}
+    return {"format": FORMAT, "realm": realm, "people": people, "dashboards": []}
 
 
 def import_identity(
@@ -117,15 +103,22 @@ def import_identity(
             f"this identity is the realm {identity.get('realm')!r}'s, not {realm!r}'s"
         )
     admin = f"{issuer}/admin/realms/{realm}"
-    replaced = 0
-    names = {d["clientId"] for d in identity["dashboards"]}
+    # Item 8.3, step 5: a backup taken before 0.7.7 carries dashboard clients, their secrets and
+    # their service accounts. None comes back, and any the realm holds goes, as at the Conduit's
+    # start (`IdentityAdmin.remove_dashboard_clients`), so a restored dashboard never asks for a
+    # token again. Only Keycloak's own "done" counts as removed (200, 204, or 404: already gone),
+    # as at the start; a refused delete is not counted and stops nothing: the Conduit's next start
+    # removes it again, and says so if it cannot.
+    left_behind = len(identity.get("dashboards") or [])
+    people = [p for p in identity["people"] if not p.get("serviceAccountClientId")]
+    removed = 0
     for client in _get(call, f"{admin}/clients?max=100000", token, "the clients"):
-        if client.get("clientId") in names:
-            call(f"{admin}/clients/{client['id']}", token=token, method="DELETE")
-            replaced += 1
-    for person in identity["people"]:
-        if person.get("serviceAccountClientId"):
-            continue  # its client was removed above, and its account with it
+        if str(client.get("clientId", "")).startswith(DASHBOARD_PREFIX):
+            status, _body = call(f"{admin}/clients/{client['id']}", token=token, method="DELETE")
+            if status in _CLIENT_GONE:
+                removed += 1
+    replaced = 0
+    for person in people:
         existing = _get(
             call, f"{admin}/users?username={person['username']}&exact=true", token, "a person"
         )
@@ -138,15 +131,15 @@ def import_identity(
         token=token,
         data={
             "ifResourceExists": "FAIL",
-            "users": identity["people"],
-            "clients": identity["dashboards"],
+            "users": people,
         },
     )
     if status != 200:
         said = body.get("errorMessage") if isinstance(body, dict) else ""
         raise IdentityFailed(f"Keycloak refused the import ({status}): {said or 'no reason given'}")
     return {
-        "people": len(identity["people"]),
-        "dashboards": len(identity["dashboards"]),
+        "people": len(people),
         "replaced": replaced,
+        "dashboards_not_restored": left_behind,
+        "dashboard_clients_removed": removed,
     }

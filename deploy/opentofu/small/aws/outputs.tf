@@ -1,7 +1,7 @@
 # What the install needs next, and what the client points their DNS name at.
 
 output "address" {
-  description = "Point the domain's A records (the name, id. and bi.) here."
+  description = "Point the domain's A records (the name and id.) here."
   value       = aws_eip.server.public_ip
 }
 

@@ -126,7 +126,9 @@ export const ASSESSMENT_WORDS = {
   exportFailed: "The export could not be made just now. Nothing was exported. Try again in a few minutes.",
   // REQ-044: what a person without each right was doing (a right not named here is said as "do this").
   rightDoing: {
-    investigate: "read a case's assessment",
+    // S1-P: the lists ask the brief's part (`work_brief`); the export asks `export` and the case reports' part (`write_case_reports`).
+    work_brief: "read a case's assessment",
+    write_case_reports: "export from a case",
     record_assessment: "record an assessment in a case",
     export: "export from a case",
     export_override: "export past an originator's block",

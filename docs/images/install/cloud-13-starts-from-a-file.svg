@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: 13 starts from a file</title>
+<desc id="d">A cloud server starts from its settings file: the screen says how to write an example and how to see the plan. The screen, line by line:
+OspreyFlow install
+
+  [ Your answers ]   &gt;   Plan   &gt;   Install   &gt;   Ready
+  ░░░░░░░░░░░░░░░░░░░░░░░░░░  Read from install.yaml
+  ────────────────────────────────────────────────────────────
+
+  A new cloud server starts from a file, not questions.
+  It has more settings than fit on a screen, and whoever looks
+  after your cloud account will want to review them.
+
+    File             install.yaml
+    Not yet  there is no install.yaml here
+
+  &gt; See the plan
+    Show the settings file
+    Write me an example file to fill in
+
+  ────────────────────────────────────────────────────────────
+  Up and Down choose   Enter next   Esc back   ? help</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  [ Your answers ]   &gt;   Plan   &gt;   Install   &gt;   Ready</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  ░░░░░░░░░░░░░░░░░░░░░░░░░░  Read from install.yaml</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  A new cloud server starts from a file, not questions.</text>
+<text x="18" y="157" xml:space="preserve" style="white-space:pre">  It has more settings than fit on a screen, and whoever looks</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">  after your cloud account will want to review them.</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">    File             install.yaml</text>
+<text x="18" y="229" xml:space="preserve" style="white-space:pre">    Not yet  there is no install.yaml here</text>
+<text x="18" y="265" xml:space="preserve" style="white-space:pre">  &gt; See the plan</text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">    Show the settings file</text>
+<text x="18" y="301" xml:space="preserve" style="white-space:pre">    Write me an example file to fill in</text>
+<text x="18" y="337" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="355" xml:space="preserve" style="white-space:pre">  Up and Down choose   Enter next   Esc back   ? help</text>
+</g>
+</svg>

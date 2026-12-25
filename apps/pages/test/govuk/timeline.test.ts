@@ -46,7 +46,7 @@ import { firstWeekOf, isPastEnd, nextWeekOf, stepInto, weekSaid, weekStartOf } f
 import { sharedPackageEntries } from "../../scripts/sharedEntries.mjs";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { caseView } from "../../server/views/casesWords.js";
 import { BAR_BASE, CENSUS, LANE_BAND, PERIODS_A_PAGE, PLOT_LEFT, PLOT_WIDTH, REQUIRED, TALLEST, TIMELINE_WORDS, datePick, pageOfPeriods } from "../../server/views/timelineWords.js";
 import { RIGHT_NEEDED_WORDS } from "../../server/views/rightNeededWords.js";
@@ -63,6 +63,7 @@ import { EVENTS, FIELD_REQUIRED, HISTOGRAM, INTERVAL_REQUIRED, ITEMS, NOT_FOUND_
 import type { Reader, TimelineCase, TimelineConduit, TimelineConduitOptions } from "./timelineConduit.js";
 import { closedAddress } from "./pageChecks.js";
 import { withoutCaseBar } from "../support/caseBar.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 // The compiled service is checked against `server/types/glassShared.d.ts`; this holds each declaration the timeline added to the package's
 // own type, both ways, so that a shape the package changes and the stub still has as it was fails `npm run typecheck`.
@@ -149,7 +150,7 @@ interface WorldOptions extends Partial<Omit<TimelineConduitOptions, "readers">> 
 
 async function world(options: WorldOptions = {}): Promise<World> {
   const token = bearer();
-  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? ["investigate"], levels: options.levels ?? LEVELS, clearance: options.clearance ?? CLEARANCE };
+  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? [...INVESTIGATE_PARTS], levels: options.levels ?? LEVELS, clearance: options.clearance ?? CLEARANCE };
   const { events, rights: _r, levels: _l, tree: _t, conduitUrl: _c, clearance: _k, ...answers } = options;
   const fixture: TimelineConduitOptions = { readers: [reader], cases: options.cases ?? CASES_OF(events ?? FORTY), ...answers };
   const conduit = await timelineConduit(fixture);
@@ -349,6 +350,7 @@ const refusalProblems = (refused: { status: number; text: string }, unknown: { s
   refused.status === unknown.status && withoutNonce(refused.text) === withoutNonce(unknown.text) ? [] : ["the refusal is not the page of a path nothing serves"];
 
 /** Words the page must never show (TL12): the Conduit's codes, the bucketing names, the unit. */
+// S1: the retired right's code is kept on purpose: a word the page must never show (`no-retired-right-in-fixtures.test.ts` allows it).
 const NEVER = ["investigation_not_found", "right_required", "investigate", "fixed_interval", "weekday_hour", "interval_seconds", "investigation_scope", UNIT, "has_events", "held_by"];
 /** Every id that may be in the page only as a link's `?case=` query: the case's, and each holder's. */
 function idProblems(html: string, ids: readonly string[]): string[] {
@@ -784,7 +786,7 @@ describe("a case's timeline, on the GOV.UK tree (scenario TL)", () => {
     const unrighted = await world({ rights: [] });
     const noRight = await getAs(unrighted, pageOf(CASE));
     expect(noRight.status).toBe(403);
-    expect(mainText(noRight.text)).toContain(RIGHT_NEEDED_WORDS.happened("investigate", TIMELINE_WORDS.rightDoing));
+    expect(mainText(noRight.text)).toContain(RIGHT_NEEDED_WORDS.happened("work_graph", TIMELINE_WORDS.rightDoing));
     expect(mainText(noRight.text)).not.toContain("Page not found");
     expect(noRight.text).not.toContain("right_required");
     // The holders' own refusal is the same page.
@@ -1869,7 +1871,7 @@ describe("save as a trend (FC6 part 5; R135 (a); the final prototype's timeline 
     { at: "2026-03-04T11:00:00Z", edge_type: "MET", source: { id: "n-vance", label: "Vance, Ryan" }, target: { id: "n-pryce", label: "Pryce, Jamie" } },
   ];
   /** FC6 S1: the trends page's save asks `run_analysis`, so the form is offered to a holder of it alone, as `GET /v1/me/rights` says. */
-  const HOLDER = { status: 200, body: { rights: ["investigate", "run_analysis"] } };
+  const HOLDER = { status: 200, body: { rights: [...INVESTIGATE_PARTS, "run_analysis"] } };
   // RR1-F4: the save is the case's Editor's, read from the case list (`cases_list`), so these readers are the case's Editor.
   const EDITOR = { cases_list: true, levels: { ...LEVELS, [CASE]: "editor" as const } };
 
@@ -1948,7 +1950,7 @@ describe("save as a trend (FC6 part 5; R135 (a); the final prototype's timeline 
 
   it("TL38: (RR1-F4) Save as a trend is drawn only to an Editor or Author holding run_analysis; without the right, as a Viewer, or with rights unread, it is absent (not disabled, not said)", async () => {
     // A reader whose rights are investigate alone (the timeline's own right), at the Editor level.
-    const w = await world({ rights_answer: { status: 200, body: { rights: ["investigate"] } }, cases_list: true, levels: { ...LEVELS, [CASE]: "editor" } });
+    const w = await world({ rights_answer: { status: 200, body: { rights: [...INVESTIGATE_PARTS] } }, cases_list: true, levels: { ...LEVELS, [CASE]: "editor" } });
     const page = await getAs(w, pageOf(CASE));
     expect(page.status).toBe(200);
     expect(formOf(page.text)).toBe("");

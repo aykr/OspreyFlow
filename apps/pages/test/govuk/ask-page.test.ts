@@ -22,7 +22,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { SAFEGUARDS } from "../../server/views/askPanel.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
@@ -159,7 +159,7 @@ describe("the Ask page redesigned (0.7.6 P1)", () => {
     expect(text).toContain("Text marked No source is the model's own words. Nothing that was read supports it.");
     expect(mainOf(res.text)).toMatch(/<span class="app-ask-answer__own" data-ask-own>Perhaps it was the night shift\.\s*<strong class="govuk-tag[^"]*">\s*No source\s*<\/strong>\s*<\/span>/);
     const quiet = /<div class="app-ask-answer__quiet" data-ask-quiet>([\s\S]*?)<\/div>/.exec(mainOf(res.text))?.[1] ?? "";
-    expect(unescape(textOf(quiet)).replace(/\s+/g, " ").trim()).toBe("AI Suggested by AI granite4-test Stayed on this service 3 min 12 s Revise Cite in a dossier");
+    expect(unescape(textOf(quiet)).replace(/\s+/g, " ").trim()).toBe("AI Suggested by AI granite4-test Stayed on this service 3 min 12 s Revise Cite in a dossier Wrong?");
   });
 
   it("P1d (3.4): Sources is closed until opened, and each source number links to its own row", async () => {

@@ -67,7 +67,8 @@ describe("a case's assessment and the UX rows (batch 3, slice A1)", () => {
   it("AX2: the judgements' refusal, and a save's, for want of a right say which right and to ask an administrator", async () => {
     const page = await openPage(PAGE, { recording: "assessment-no-right" });
     expect(page.status).toBe(403);
-    expect(page.text).toContain(RIGHT_NEEDED_WORDS.happened("investigate", W.rightDoing.investigate));
+    // S1-P: the judgements' read asks the brief's part, which the refusal names (rule 15).
+    expect(page.text).toContain(RIGHT_NEEDED_WORDS.happened("work_brief", W.rightDoing.work_brief));
     expect(page.text).toContain(RIGHT_NEEDED_WORDS.todo);
     expect(page.text).not.toContain("Page not found");
     const at = await openPage(PAGE, { recording: "assessment-save-refused" });

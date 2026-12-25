@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { EXPLORE_WORDS } from "../../server/views/exploreWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
@@ -255,14 +255,14 @@ describe("the empty graph's top five (R201)", () => {
     expect(w.ranked).toEqual([]);
   });
 
-  it("RG10 (rule 4): that reader's forged Put on graph is told the right to investigate is needed, and nothing is added", async () => {
+  it("RG10 (rule 4): that reader's forged Put on graph is told the right it needs (S1: work_graph), and nothing is added", async () => {
     const w = await world("editor", {}, []);
     // The anti-forgery token from the page they are shown (the 404 page's own Sign out form): a forger has one.
     const shown = await request(w.app).get(GRAPH).set("Cookie", w.cookie);
     const res = await request(w.app).post(GRAPH).set("Cookie", w.cookie).type("form")
       .send(new URLSearchParams({ _csrf: csrfFromPage(shown.text), node: "n-handset" }).toString());
     expect(res.status).toBe(403);
-    expect(words(new JSDOM(res.text).window.document.body)).toContain("You need the right to investigate");
+    expect(words(new JSDOM(res.text).window.document.body)).toContain("You need the right to work graph");
     expect(w.adds).toEqual([]);
   });
 

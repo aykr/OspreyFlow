@@ -20,7 +20,7 @@
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { IDLE_SECONDS, ABSOLUTE_SECONDS } from "../../server/sessionPolicy.js";
+import { IDLE_SECONDS, ABSOLUTE_SECONDS } from "../../areas/shell/server/sessionPolicy.js";
 import { build } from "../support/build.js";
 import { captureOutput } from "../support/capture.js";
 import { request, signIn } from "../support/http.js";

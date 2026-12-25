@@ -90,6 +90,15 @@ describe("the ranking", () => {
     expect(RANK_WORDS.needsRight).toContain("You need the right to run analyses");
   });
 
+  it("MT8b (S1-P): the measures ask the graph's part, `work_graph`, as their routes do: a holder of it alone is offered the three; of another part, none", () => {
+    const seven = ["degree", "weighted_degree", "betweenness", "eigenvector", "pagerank", "clustering_coefficient", "clique_metric"];
+    expect(offeredChoices(["work_graph"]).map((c) => c.metric)).toEqual(["connection_strength", "shared_attribute_rarity", "mentions"]);
+    expect(offeredChoices(["work_graph", "run_analysis"]).map((c) => c.metric)).toEqual([...seven, "connection_strength", "shared_attribute_rarity", "mentions"]);
+    for (const part of ["search_records", "work_boards", "work_dossiers", "write_case_reports", "read_documents", "work_brief", "watch_in_case", "work_matches"]) {
+      expect(offeredChoices([part, "run_analysis"]), part).toEqual([]);
+    }
+  });
+
   it("MT7: the network measures stop at the route's own sync limit", () => {
     expect(RANK_SYNC_LIMIT).toBe(20_000);
     expect(RANK_WORDS.tooLarge).toBe("This graph is too large to rank here: 20,000 items or more. Narrow it, or save a view of part of it.");

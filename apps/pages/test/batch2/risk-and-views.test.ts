@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { closeAll, openPage, recording } from "../kit/page.js";
 import type { Answer, Recording } from "../kit/page.js";
 import { checkPage } from "../kit/pageRules.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
@@ -60,7 +61,7 @@ describe("the risk page with a case alone", () => {
   });
 
   it("B2R2: a reader without the right is told which right, with a 403, never 'Page not found'", async () => {
-    const page = await openPage("/cases/risk?case=c-harbour", { recording: graphWith(rights("investigate")) });
+    const page = await openPage("/cases/risk?case=c-harbour", { recording: graphWith(rights(...INVESTIGATE_PARTS)) });
     expect(page.status).toBe(403);
     await checkPage(page);
     expect(mainOf(page.html).textContent).toContain("You need the right to trace ownership to see a neighbourhood's risk.");

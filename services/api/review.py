@@ -176,24 +176,6 @@ class ExtractionProfileInput(BaseModel):
         )
 
 
-class RunExtractionRequest(BaseModel):
-    """`model` is required, not defaulted to any particular pin — `ADR-005`: extraction model
-    choice is always the caller's, never this module's own opinion (`packages/schemas/model.py`'s
-    own docstring makes the same point about `ExtractionRequest.model`).
-
-    `document_id` names a Document the server already holds (the owner's A12 ruling of 5 December
-    2026): an upload or an email, read in the case as the reader. The id the findings carry, their
-    marking and the text are the server's own record of it, never the request's; a body still
-    giving `text` or `handling` (the old contract) is refused (422), so no caller is left believing
-    the text they sent was the text read."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    document_id: str
-    profile: ExtractionProfileInput
-    model: str
-
-
 class AcceptCandidateRequest(BaseModel):
     properties_override: dict[str, Any] | None = None
 
@@ -796,7 +778,6 @@ __all__ = [
     "ExtractionProfileInput",
     "NodeIdResponse",
     "RejectedResponse",
-    "RunExtractionRequest",
     "accept_candidate",
     "as_read_by",
     "reject_candidate",

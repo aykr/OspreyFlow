@@ -1,5 +1,5 @@
 {
-  "about": "Figures for an editor who may read reports and download the feed (the report route's goldens): case-wing's figures, case-quiet's with nothing raised, case-busy past its bound, case-locked refused for read_reports (and its feed for read_report_feed), case-gone not there. Synthetic.",
+  "about": "Figures for an editor who may read reports and download the feed (the report route's goldens): case-wing's figures, case-quiet's with nothing raised, case-busy past its bound, case-locked refused for read_reports (and its CSV download, format=csv, for read_report_feed), case-gone not there. Synthetic.",
   "answers": [
     {
       "request": "GET /v1/me/rights",
@@ -10,8 +10,8 @@
           "read_data_feeds",
           "read_report_feed",
           "read_reports",
-          "run_analysis",
-          "record_assessment"
+          "record_assessment",
+          "run_analysis"
         ]
       }
     },
@@ -775,7 +775,7 @@
       }
     },
     {
-      "request": "GET /v1/investigations/case-locked/reports/feed",
+      "request": "GET /v1/investigations/case-locked/reports?weeks=12&format=csv",
       "status": 403,
       "body": {
         "detail": {

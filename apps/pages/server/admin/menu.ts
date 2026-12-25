@@ -31,7 +31,7 @@ const ORDER_ROUTE = v1("admin", "menu", "order");
 
 /** The right `PUT /v1/admin/menu/order` declares, beside the section's Manage people: its moves are drawn only to a holder (RR-1 F4;
  * D-225, D-228: hidden, not disabled; `page.ts`'s `mayDo`). The order itself is read by every reader of the section. */
-const ORDER_NEEDS = ["administer_system"] as const;
+const ORDER_NEEDS = ["manage_appearance"] as const; // S1 (0.7.7): administer_system's part
 
 function page(status: number, view: Record<string, unknown>, frame: boolean): SectionOutcome {
   return { kind: "page", status, template: "admin/menu", context: { title: W.title, caption: W.caption, page: "admin-menu", words: W, view, sectionHref: MENU_SECTION_HREF, orderNeeds: ORDER_NEEDS }, frame };

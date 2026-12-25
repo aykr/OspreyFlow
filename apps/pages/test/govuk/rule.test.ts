@@ -31,7 +31,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { NOT_FOUND } from "../../server/views/notFoundWords.js";
 import { testClock } from "../support/clock.js";
 import { checkPage } from "../kit/pageRules.js";
@@ -144,7 +144,7 @@ const LEFT_OUT = [
   "TypologyRule.pending_make_live", "TypologyRule.pending_asked_by",
   "RuleVersion.rule_id", "RuleVersion.name", "RuleVersion.params", "RuleVersion.trigger", "RuleVersion.budget_ms", "RuleVersion.proposed_by",
   "RuleVersion.decided_by", "RuleVersion.decided_at", "RuleVersion.tested_at", "RuleVersion.tested_by", "RuleVersion.tested_days",
-  "RuleVersion.would_raise",
+  "RuleVersion.would_raise", "RuleVersion.may_deploy", "RuleVersion.deploy_refusal",
   "RuleScheduleView.rule_id",
   "RuleRun.id", "RuleRun.rule_id", "RuleRun.rule_version", "RuleRun.ran_at", "RuleRun.run_as", "RuleRun.alerts",
   "RuleAuditEntry.principal_id", "RuleAuditEntry.result_cardinality",
@@ -163,6 +163,12 @@ const DRAWN: Record<string, (b: Body) => void> = {
   "TypologyRule.version": (r) => void (r["version"] = 7),
   "TypologyRule.pending_action": (r) => void ((r["pending_action"] = "retire"), (r["pending_by_name"] = "Chris Checker")),
   "TypologyRule.pending_by_name": (r) => void ((r["pending_action"] = "change"), (r["pending_by_name"] = "Pat Proposer")),
+  // W14 (ADR-146 Amendment 14): each control on the list's own yes (`rule-stop.test.ts` holds each one alone, the rest of the body as sent).
+  "TypologyRule.may_stop": (r) => void (r["may_stop"] = !r["may_stop"]),
+  "TypologyRule.may_approve": (r) => void (((r["params"] as { sentence: Body }).sentence["scope"] = "deployment"), (r["pending_action"] = "retire"), (r["may_approve"] = true)),
+  "TypologyRule.may_turn_down": (r) => void (((r["params"] as { sentence: Body }).sentence["scope"] = "deployment"), (r["pending_action"] = "retire"), (r["may_turn_down"] = true)),
+  "TypologyRule.may_withdraw": (r) => void (((r["params"] as { sentence: Body }).sentence["scope"] = "deployment"), (r["pending_action"] = "retire"), (r["may_withdraw"] = true)),
+  "TypologyRule.may_start_again": (r) => void (((r["params"] as { sentence: Body }).sentence["scope"] = "just_me"), (r["status"] = "paused"), (r["may_start_again"] = true)),
   "RuleVersion.version": (v) => void (v["version"] = 9),
   "RuleVersion.action": (v) => void (v["action"] = "retire"),
   "RuleVersion.proposed_at": (v) => void (v["proposed_at"] = "2026-01-05T10:00:00Z"),

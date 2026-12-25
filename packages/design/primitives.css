@@ -243,6 +243,20 @@
 .figure-chart__label { fill: var(--text-primary); font-size: var(--fs-13); text-anchor: end; }
 .figure-chart__value { fill: var(--text-primary); font-size: var(--fs-13); }
 
+/* A trend's chart (Trends, a trend's own page and each card of the list; 0.7.7 p43), under the same rule: upright bars on a baseline, each
+   `rect` placed by its own attributes, its count above it and its period's short label under it. Until p43 no stylesheet named these
+   classes and the bars drew black at the page's full width. The chart keeps its natural size (its `width` and `height` attributes, in
+   pixels) and narrows with the page, never wider; a card of the list is spaced from the next by a rule. */
+.pack-trend__chart { display: block; max-width: 100%; height: auto; margin: var(--sp-16) 0 var(--sp-8); }
+.pack-trend__bar { fill: var(--chart-azure); }
+.pack-trend__axis { stroke: var(--text-secondary); stroke-width: 1; }
+.pack-trend__count { fill: var(--text-primary); font-size: 13px; text-anchor: middle; }
+.pack-trend__week { fill: var(--text-secondary); font-size: 12px; text-anchor: middle; }
+.app-trend-cards { list-style: none; margin: 0; padding: 0; }
+.app-trend-card { padding: var(--sp-16) 0 var(--sp-24); border-bottom: 1px solid var(--border-subtle); }
+.app-trend-card__name { margin: 0 0 var(--sp-4); }
+.app-trend-card__saved { margin: 0 0 var(--sp-8); color: var(--text-secondary); }
+
 /* A case's timeline on the GOV.UK tree (spec/02 section 2.0f, slice GG3c), under the same rule. Over time, upright bars on a time axis:
    each `rect`'s place, width and height are its attributes. By weekday and hour, a grid of cells, each on a fixed five-step scale of
    the data ramp by its share of the largest cell (`--0`: no event). Each is followed in the page by a table of the same figures. */
@@ -518,11 +532,6 @@
    case's name and its scope badge as well as the window, so it is not a breakpoint. */
 .top-bar { box-sizing: border-box; min-height: var(--h-top-bar); flex: none; flex-wrap: wrap; padding-top: 0; padding-bottom: 0; }
 .top-bar__search { flex: 1 1 280px; min-width: 280px; max-width: 480px; }
-/* The owner's *Build a report* beside the view switch (ADR-145 Amendment 15): a link out to Superset, in a new tab,
-   underlined as a link and never drawn as a view; 24 px tall at least (WCAG 2.2, 2.5.8). Under GOV.UK `govuk-link`
-   gives its colour and focus. */
-.top-bar__out { display: inline-flex; align-items: center; min-height: 24px; white-space: nowrap; font-size: var(--fs-13); color: var(--text-primary); text-decoration: underline; text-underline-offset: 2px; }
-.top-bar__out:hover { color: var(--text-primary); text-decoration-thickness: 2px; }
 /* When whole items wrap even with all that folds folded (`TopBar`, `BAR_FOLD_ORDER`; ADR-115 Amendment 2), the two
    lines get room above and below. A narrow window alone no longer means two lines: the bar folds first. */
 .top-bar--wrapped { padding-top: var(--sp-6); padding-bottom: var(--sp-6); }
@@ -801,19 +810,6 @@
 .reader-mark input { min-width: 240px; min-height: 24px; }
 .reader-mark select { min-height: 24px; }
 .reader-mark__message { color: var(--text-secondary); }
-
-/* ADR-111 Amendment 3: the Superset frame the embedded SDK adds fills its panel. */
-.embedded-dashboard {
-  display: flex;
-}
-.embedded-dashboard iframe {
-  flex: 1;
-  width: 100%;
-  min-height: 480px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--r-panel, 4px);
-  background: var(--surface-panel);
-}
 
 /* Start (ADR-114 Amendment 5 point 9): a tile per place, and the mark as the way back to it. */
 .brand-mark-button { display: inline-flex; align-items: center; padding: var(--sp-4); margin: calc(-1 * var(--sp-4)); border: 0; border-radius: var(--r-control); background: none; color: inherit; font: inherit; cursor: pointer; }

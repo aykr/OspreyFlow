@@ -128,6 +128,7 @@ paths = [
   # view, by kind of file, as for `server/` and `views/` above. An area folder's own `modules/` would be the drawing modules' (below):
   # none is tracked yet, and the areas check fails when one is added and no rule names it.
   "apps/pages/areas.json",
+  "apps/pages/reachAcrossAllowed.json",
   "apps/pages/areas",
 ]
 
@@ -172,7 +173,6 @@ paths = [
   "services/geocoder",
   "services/laurium",
   "services/ner",
-  "services/report_sync",
   "services/resolve",
   "services/search_index",
   "services/worker",
@@ -219,7 +219,7 @@ why = "the pages build compiles the .ts files of server/ and of each area folder
 
 [[builder_only]]
 image = "pages"
-paths = ["docs/images/admin", "docs/images/user", "docs/images/developer"]
+paths = ["docs/images/admin", "docs/images/user", "docs/images/developer", "docs/images/demo"]
 why = "the pages build copies the walkthrough pictures alone out of docs/images (apps/pages/scripts/build.mjs); the guides' own pictures stay in the builder stage"
 
 [other]

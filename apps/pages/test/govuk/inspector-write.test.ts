@@ -19,7 +19,7 @@ import {
   toChangeInput,
 } from "@ospreyflow/glass-shared";
 
-import { CSRF_REFUSED } from "../../server/csrf.js";
+import { CSRF_REFUSED } from "../../areas/shell/server/csrf.js";
 import { textOf } from "../support/studioWorld.js";
 import { CASE_LINK_TYPES, SCHEME, changeOf, inspectorFixture, noteOf } from "./inspectorConduit.js";
 import type { InspectorWorld, LinkEdge } from "./inspectorConduit.js";

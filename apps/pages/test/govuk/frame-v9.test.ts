@@ -1,6 +1,6 @@
 /**
  * The page frame as the frozen v9 prototype draws it, on every page (0.7.6, adviser hand-off 045 item 2; D-151: only what v9 draws;
- * seat 5's tracker run 1, shared finding 1; `~/seat1-scratch/proto-v8/*.html`, `.ofx-mark`, `.ofx-head`, `.ofx-snav`, `.ofx-ctx`):
+ * seat 5's tracker run 1, shared finding 1; the frozen prototype's pages, `.ofx-mark`, `.ofx-head`, `.ofx-snav`, `.ofx-ctx`):
  *
  *  1. the marking strip, first, never hidden or covered;
  *  2. the organisation bar: the organisation's initials and name, and at its right the deployment's own words. "Preview organisation" and
@@ -37,7 +37,7 @@ import { createApp } from "../../server/app.js";
 import type { AppDeps } from "../../server/app.js";
 import type { FrameSettings } from "../../server/config.js";
 import { ALL_PAGES } from "../../server/allPages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { closeAll, openPage } from "../kit/page.js";
 import type { OpenedPage } from "../kit/page.js";
 import { submit } from "../kit/scriptsOff.js";

@@ -108,8 +108,20 @@ describe("Trends on the GOV.UK tree", () => {
     const res = await p.get(PAGE);
     expect(res.status).toBe(200);
     const sent = goldenOf(ROUTE, "trends", "trend-official", "", `/v1/investigations/${CASE}/trends`).body as { id: string; title: string }[];
-    expect(links(res.text)).toEqual(sent.map((t) => ({ href: trendPage(t.id), text: t.title })));
+    // C.1 (058): each card's own Cite in a dossier and Delete links are TB40's; this is the trends' own links.
+    expect(links(res.text).filter((l) => !/(#cite|&delete=1)$/.test(l.href))).toEqual(sent.map((t) => ({ href: trendPage(t.id), text: t.title })));
     expect(words(res.text)).toContain("Saved trends");
+  });
+
+  it("TB40: each saved trend's card on the list has Cite in a dossier and Delete under its chart, as the drawing has it, for an Editor who holds the rights and for no Viewer", async () => {
+    const editor = await as("trend-citer");
+    const shown = (await editor.get(PAGE)).text;
+    const cards = (shown.match(/class="app-trend-card__actions"/g) ?? []).length;
+    expect(cards).toBeGreaterThan(0);
+    expect(shown).toContain(`${trendPage("trend-ferry")}#cite`.replace(/&/g, "&amp;"));
+    expect(shown).toContain(trendPage("trend-ferry", "&delete=1").replace(/&/g, "&amp;"));
+    const viewer = (await (await as("trend-viewer")).get(PAGE)).text;
+    expect(viewer).not.toContain("app-trend-card__actions");
   });
 
   it("TB2: no trend saved is React's sentence", async () => {
@@ -126,7 +138,8 @@ describe("Trends on the GOV.UK tree", () => {
     const { heights, figures } = drawn(res.text);
     expect(heights.length).toBe(figures.length);
     const most = Math.max(...figures);
-    expect(heights).toEqual(figures.map((f) => (f <= 0 ? 0 : Math.round((f / most) * 100 * 100) / 100)));
+    // 0.7.7 p43: the chart is drawn in pixels at its natural size, its tallest bar 150 high (it was 100 units of a chart scaled to the page).
+    expect(heights).toEqual(figures.map((f) => (f <= 0 ? 0 : Math.round((f / most) * 150 * 100) / 100)));
     expect(figures.reduce((a, b) => a + b, 0)).toBe(4);
     expect(words(res.text)).toContain("Ferry crossings");
     expect(words(res.text)).toContain("Marking: OFFICIAL");
@@ -275,7 +288,7 @@ describe("Trends on the GOV.UK tree", () => {
     }
   });
 
-  it("TB14: the census: no id, who made it, or when, is drawn", async () => {
+  it("TB14: the census: no id or who made it is drawn, and when it was saved only as a day on the list", async () => {
     const p = await as("trend-official");
     for (const path of [PAGE, trendPage("trend-ferry"), trendPage("trend-ferry", "&delete=1")]) {
       const main = words((await p.get(path)).text);

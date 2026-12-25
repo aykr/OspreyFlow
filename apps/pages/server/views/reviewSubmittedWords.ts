@@ -107,6 +107,8 @@ export interface QueueRow {
   content: string;
   /** Hand-off 058 part 2: the item's evidence files the merger may read, by name (the route reads them as the merger: rule 3). */
   evidence: string[];
+  /** ET-S (0.7.7): a new entity type's class (`new_type_class`), on its type proposal's row alone; `null` otherwise. */
+  newTypeClass: string | null;
 }
 
 const isText = (v: unknown): v is string => typeof v === "string";
@@ -115,7 +117,8 @@ const isText = (v: unknown): v is string => typeof v === "string";
 function rowOf(value: unknown): QueueRow | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   const r = value as Record<string, unknown>;
-  const { item_id, kind, state, case_id, case_name, dataset_id, label, type, added_by_name, verified_by_name, verified_comment, own, waits_for, content, evidence } = r;
+  const { item_id, kind, state, case_id, case_name, dataset_id, label, type, added_by_name, verified_by_name, verified_comment, own, waits_for, content, evidence, new_type_class } = r;
+  if (new_type_class !== null && new_type_class !== undefined && !isText(new_type_class)) return undefined;
   if (!isText(item_id) || item_id === "" || !isText(kind) || !isText(case_id) || case_id === "" || !isText(case_name) || !isText(dataset_id)) return undefined;
   if (!isText(label) || !isText(type) || !isText(added_by_name) || !isText(verified_by_name) || !isText(content)) return undefined;
   if (state !== "verified" || typeof own !== "boolean") return undefined;
@@ -128,6 +131,7 @@ function rowOf(value: unknown): QueueRow | undefined {
     verifiedByName: verified_by_name, verifiedComment: isText(verified_comment) ? verified_comment : "", own,
     waitsFor: isText(waits_for) && waits_for !== "" ? waits_for : null, content,
     evidence: Array.isArray(evidence) ? (evidence as string[]) : [],
+    newTypeClass: isText(new_type_class) && new_type_class !== "" ? new_type_class : null,
   };  // prettier-ignore
 }
 

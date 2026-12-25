@@ -6,8 +6,8 @@ the images the lock names. Rendered from the committed `osprey.yaml` alone, v0.4
 ClickHouse (nor Superset, which left the product in 0.7.6, ADR-156), so a deployment that turned it
 on could not take it from a release or a bundle. This renders the lock with every optional image
 on: each graph store that can run, each analytics engine, each search backend, the stores a cloud
-would otherwise provide, and the report sync. A deployment still runs only what its own
-`osprey.yaml` asks for.
+would otherwise provide. (The report sync, which left in 0.7.7, item 8.3, ran the Conduit's own
+image.) A deployment still runs only what its own `osprey.yaml` asks for.
 
     OSPREY_IMAGE_REGISTRY=ghcr.io/<owner> python -m harness.release_lock --config osprey.yaml \
         --out versions.lock
@@ -51,9 +51,8 @@ def _every_option(config: OspreyConfig) -> list[OspreyConfig]:
             "graph_store": graph, "analytics_engine": analytics, "search": search,
             "source_path": None,
         })  # fmt: skip
-        reporting = config.reporting.model_copy(update={"sync": True})
         variants.append(config.model_copy(update={
-            "components": components, "reporting": reporting, "external": ExternalConfig(),
+            "components": components, "external": ExternalConfig(),
         }))  # fmt: skip
     return variants
 

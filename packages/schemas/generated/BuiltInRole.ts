@@ -52,17 +52,32 @@ export type Right =
   | "administer_system"
   | "manage_people"
   | "manage_organisation"
-  | "manage_dashboards"
   | "operate_schedules"
-  | "manage_ontology"
   | "manage_geospatial"
   | "read_audit"
   | "read_export_ledger"
   | "manage_models"
   | "watch_ask"
-  | "add_site_plans";
+  | "add_site_plans"
+  | "work_graph"
+  | "search_records"
+  | "work_boards"
+  | "work_dossiers"
+  | "write_case_reports"
+  | "read_documents"
+  | "work_brief"
+  | "watch_in_case"
+  | "work_matches"
+  | "manage_markings"
+  | "manage_datasets"
+  | "manage_cases"
+  | "manage_connections"
+  | "manage_appearance"
+  | "manage_private_rules"
+  | "manage_system";
 export type Rights = Right[];
 export type Gives = string[];
+export type Holders = number;
 
 /**
  * A built-in role or the *Super user* preset (ADR-145 decision 7): listed with its rights,
@@ -73,5 +88,6 @@ export interface BuiltInRole {
   label: Label;
   rights: Rights;
   gives?: Gives;
+  holders?: Holders;
   [k: string]: unknown;
 }

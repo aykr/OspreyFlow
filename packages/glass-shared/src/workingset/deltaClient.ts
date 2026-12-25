@@ -15,9 +15,9 @@
 //   - a page of the page service opens a same-origin socket to that service,
 //     carrying only its session cookie; the service's proxy opens the
 //     Conduit's socket with the person's bearer in the header and refuses an
-//     `Origin` that is not the deployment's own (`apps/pages/server/stream.ts`,
+//     `Origin` that is not the deployment's own (`apps/pages/areas/shell/server/stream.ts`,
 //     slice CO3); the service's HTTP forwarder will not carry a ticket
-//     request or the stream (`apps/pages/server/forward.ts`'s `DENIED`);
+//     request or the stream (`apps/pages/areas/shell/server/forward.ts`'s `DENIED`);
 //   - a test uses the `ws` package, which can set the header
 //     (`apps/workspace/src/workingset/deltaClient.integration.test.ts`).
 // This module moved here from the workspace in slice GG2c (ADR-152 decision

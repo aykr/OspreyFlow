@@ -108,6 +108,7 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "analysis_link",
         "place_on_board",
         "expand_on_board",
+        "take_off_board",
         "attach_evidence",
         "suggest_in_document",
         "edit_drawn_item",
@@ -208,6 +209,14 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "link_type_retire",
         "link_type_accept",
         "link_type_decline",
+        # D-380: a waiting link type that names no dataset, turned down by the start step, by its
+        # id alone (`LinkTypeProposalStore.close_waiting_without_dataset`).
+        "link_type_closed_at_upgrade",
+        # ET-P (0.7.7): an entity type proposed on a sketch, accepted (with its class) or turned
+        # down.
+        "entity_type_propose",
+        "entity_type_accept",
+        "entity_type_decline",
         "make_model_live",
         "revert_model",
         "save_model_draft",
@@ -226,6 +235,9 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "person_added_at_install",  # D-216: one of the install's initial people, added once
         "admin_added_by_server_command",  # D-216: ospreyflow people add-admin, the way back in
         "set_person_roles",
+        # 066 (the owner): each gift and each taking of `watch_ask`, by name and role.
+        "watch_ask_given",
+        "watch_ask_taken",
         # 0.7.6 item 8.38 (D-135): a demo pack's single grant to the first administrator.
         "demo_rule_grant",
         "set_guest_sign_in",  # ADR-148 Amendment 17: guests admitted, or no longer
@@ -344,6 +356,9 @@ READS_AND_OTHER: tuple[str, ...] = (
     "read_site_plans", "site_plan_removed",
     # L1.6's refusal and reads: a connector's read refused, a connection tested.
     "connector_read_refused", "test_ingest_connection",
+    # P3 (0.7.7, seat 4; D-394): the one connections read, recorded by its view (Admin's, or the
+    # register wizard's); reads, their words withheld like any read's.
+    "list_connections", "list_ingest_connections",
     "dataset_list_subscriptions", "list_deployment_list_imports", "list_deployment_lists",
     "offered_reference_lists",
     # IS2c1 and IS2c2 (ADR-152 X6): a dataset's model versions and its reference lists read.
@@ -437,7 +452,7 @@ READS_AND_OTHER: tuple[str, ...] = (
     "expand", "expand_preview",
     # Case's S7 (v0.5.2): the case's suppression marks read back as the reader may see them.
     "list_suppression_marks",
-    # ADR-151: the cap's batch job queued, and refused (its saved view is `save_case_view`).
+    # ADR-151: the cap's batch job queued, and refused (the job makes its saved view, not a route).
     "batch_expand", "batch_expand_refused", "explain_alert",
     # R146 part D: the batch job's result kept in its own record, read only by it.
     "batch_expand_done",
@@ -532,6 +547,44 @@ RETIRED_ACTIONS: frozenset[str] = frozenset(
         "accept_document_candidate",
         "accept_document_candidates",
         "designate_in_document",
+        # 017 (0.7.7, seat 4; D-413): the old explanation of a group shown as one,
+        # `resolution/explain/{cluster}`, left; the graph reads `clusters/{id}/explained`.
+        "explain_resolution_cluster",
+        # API-3e (0.7.7): the routes that wrote these left (the e-mail extraction routes, the
+        # dossier read, the review queue's reject, the link-type decisions, the basemap build, a
+        # person's own exports, the import history, the ownership canvas, a node's retract, a
+        # view's share). Their old rows keep their kind.
+        "accept_email_candidate",
+        "extract_email",
+        "geospatial_build_basemap",
+        "get_dossier_document",
+        "link_type_promote",
+        "link_type_reject",
+        "link_type_retire",
+        "list_deployment_list_imports",
+        "ownership_canvas",
+        "read_my_export",
+        "read_my_exports",
+        "reject_email_candidate",
+        "reject_extraction_candidate",
+        "retract_node",
+        "share_case_view",
+        "show_emails_as_documents",
+        # 0.7.7 item 8.3 (D-372, D-380): Admin › Dashboards and its routes are gone with dashboard
+        # accounts; their old rows keep their kind. `read_report_feed` is not retired: the figures'
+        # CSV still writes it.
+        "list_dashboards",
+        "register_dashboard",
+        "read_dashboard",
+        "read_dashboard_cases",
+        "choose_dashboard_cases",
+        "remove_dashboard",
+        # API-3f (0.7.7): the routes that wrote these left (saving a view, the case's tab flag, the
+        # cross-filter read). Their old rows keep their kind. (`rule_changed`, which the change
+        # route wrote, is a rule-audit action, kept by `rule_evaluation.RULE_AUDIT_ACTIONS`.)
+        "analytics_cross_filter",
+        "save_case_view",
+        "set_tab_state",
     }
 )
 
@@ -600,6 +653,14 @@ def kind_of(action: str) -> AuditKind:
 def words_shown(kind: str, rights: frozenset[Right] | set[Right]) -> bool:
     needed = WORDS_SHOWN_WITH.get(kind)
     return needed is not None and needed in rights
+
+
+#: An entry the operator's command wrote for a person (ADR-133 Amendment 15, decision 7), in SQL, as
+#: `run_on_the_server` reads it: the entry must be the named operator's own.
+_RUN_ON_THE_SERVER_SQL = (
+    "(a.resolved_query->>'run_on' = 'server' "
+    "AND a.principal_id = 'operator:' || (a.resolved_query->>'operator'))"
+)
 
 
 @dataclass(frozen=True)
@@ -716,7 +777,10 @@ class AuditSectionReader:
             "    OR (a.investigation_id IS NULL AND a.org_unit = ANY($1::text[]))) "
             # The rule audit is read only through its own read (`readable_rule_audit`).
             "AND NOT (a.action = ANY($2::text[])) "
-            "AND ($3::text[] IS NULL OR a.principal_id = ANY($3::text[])) "
+            # A person chosen finds what they wrote, and what the operator's command wrote for them.
+            "AND ($3::text[] IS NULL OR a.principal_id = ANY($3::text[]) "
+            f"    OR ({_RUN_ON_THE_SERVER_SQL} "
+            "AND a.resolved_query->>'on_behalf_of' = ANY($3::text[]))) "
             "AND ($4::text IS NULL OR a.investigation_id = $4) "
             "AND ($5::text IS NULL OR (a.action = ANY($9::text[]) AND ("
             "    a.resolved_query->>'dataset_id' = $5 "
@@ -772,7 +836,10 @@ class AuditSectionReader:
         offers, by name."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT DISTINCT a.principal_id FROM audit_log a "
+                "SELECT DISTINCT a.principal_id, "
+                f"CASE WHEN {_RUN_ON_THE_SERVER_SQL} "
+                "THEN a.resolved_query->>'on_behalf_of' END AS for_whom "
+                "FROM audit_log a "
                 "LEFT JOIN investigations i ON i.id = a.investigation_id "
                 "WHERE ((a.investigation_id IS NOT NULL AND $3::boolean "
                 "AND i.owning_unit = ANY($1::text[])) "
@@ -780,7 +847,9 @@ class AuditSectionReader:
                 "AND NOT (a.action = ANY($2::text[]))" + _lists_clause(4),
                 reader.units, list(RULE_AUDIT_ACTIONS), cases, *_cleared_args(lists_cleared),
             )  # fmt: skip
-        return {r["principal_id"] for r in rows}
+        # Whom the operator's command acted for is offered too (decision 7), so the picker finds
+        # them.
+        return {r["principal_id"] for r in rows} | {r["for_whom"] for r in rows if r["for_whom"]}
 
     async def model_writers(self) -> set[str]:
         async with self._pool.acquire() as conn:
@@ -860,6 +929,7 @@ _PERSON_WORDS: dict[str, dict[str, str]] = {
 _PLAIN_WORDS = frozenset(
     {
         "roles",
+        "through",  # 066: the custom role's name, or "a single grant"
         "clearance",
         "org_unit",
         "receivable_handling_codes",
@@ -987,7 +1057,7 @@ def stream_entry(
     shown = words_shown(kind, rights)
     return AuditSectionEntry(
         recorded_at=row.recorded_at,
-        who=names.get(row.principal_id, NO_NAME),
+        who=_who(row, names),
         action=row.action,
         kind=kind,
         held_in="case_and_admin",
@@ -999,12 +1069,40 @@ def stream_entry(
     )
 
 
+def run_on_the_server(row: StreamRow) -> tuple[str, str] | None:
+    """ADR-133 Amendment 15, decision 7: the operator's account and the person, for an entry the
+    operator's command wrote for a person (`scripts/refresh_screening_list.py --as`); `None` for any
+    other. The entry must be the named operator's own (`operator:<account>`), so words alone never
+    make a person's entry read as someone else's doing."""
+    query = row.resolved_query
+    account, person = query.get("operator"), query.get("on_behalf_of")
+    if (query.get("run_on") != "server" or not isinstance(account, str)
+            or not isinstance(person, str)):
+        return None
+    if not account or not person or row.principal_id != f"operator:{account}":
+        return None
+    return account, person
+
+
+def _who(row: StreamRow, names: dict[str, str]) -> str:
+    """Who an entry says did it: by name; or, for a change run on the server for a person, plainly
+    that, by an operator and for whom (decision 7), never as if that person did it. The operator's
+    account stays in the record and never reaches the Glass (the owner's answer, hand-off 003)."""
+    server = run_on_the_server(row)
+    if server is not None:
+        return f"Run on the server by an operator for {names.get(server[1], NO_NAME)}"
+    return names.get(row.principal_id, NO_NAME)
+
+
 def ids_to_name(rows: Sequence[StreamRow], rights: frozenset[Right] | set[Right]) -> set[str]:
-    """Every account the page names: its writers, and the people its shown words name."""
+    """Every account the page names: its writers, the people its shown words name, and whom a
+    change run on the server was for."""
     out = {r.principal_id for r in rows}
     for r in rows:
         if words_shown(kind_of(r.action), rights):
             out |= people_in(r.action, r.resolved_query)
+        if (server := run_on_the_server(r)) is not None:
+            out.add(server[1])
     return out
 
 

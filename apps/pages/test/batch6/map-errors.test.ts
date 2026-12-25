@@ -28,16 +28,16 @@ const ADMIN = /ask an administrator/i;
 const mainText = (html: string): string => (new JSDOM(html).window.document.querySelector("main")?.textContent ?? "").replace(/\s+/g, " ").trim();
 
 describe("the case map's errors say what happened and what to do (slice M2, REQ-044)", () => {
-  it("ME1: without the right to investigate, the map names the right and says to ask an administrator", async () => {
+  it("ME1: without work_graph (S1: the part the reads ask), the map names the right and says to ask an administrator", async () => {
     const page = await openPage(MAP, { recording: "map-depots-no-investigate" });
     expect(page.status).toBe(403);
     await checkPage(page);
     const text = mainText(page.html);
-    expect(text).toContain("“Investigate”");
+    expect(text).toContain("“Work graph”");
     expect(text).toMatch(ADMIN);
     expect(text).not.toMatch(/\binvestigate\b(?!”)/);
     expect(text).not.toMatch(/page not found/i);
-    expect(announced(page.html)).toContain("“Investigate”");
+    expect(announced(page.html)).toContain("“Work graph”");
     // The way on is Home (R103): the view itself asks the same right, so a link to it, or to any case page, would say this again.
     const hrefs = Array.from(new JSDOM(page.html).window.document.querySelectorAll("main a")).map((a) => a.getAttribute("href") ?? "");
     expect(hrefs).toContain("/");

@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ADD_WORDS, piecesOf } from "../../server/views/batchWords.js";
 import { testClock } from "../support/clock.js";
 import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
@@ -20,6 +20,7 @@ import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { batchConduit } from "./batchConduit.js";
 import type { BatchWorld, Level, Recorded } from "./batchConduit.js";
 import type { Case } from "./casesConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const CASE = "c-harbour";
 const UNIT = "harbour-unit";
@@ -50,7 +51,7 @@ async function worldOf(options: { level?: Level; rights?: string[]; world?: Part
     caseId: CASE,
     readers: [{ token, level }],
     world,
-    cases: { readers: [{ token, unit: UNIT, rights: options.rights ?? ["investigate"], levels: { [CASE]: level } }], cases: CASES },
+    cases: { readers: [{ token, unit: UNIT, rights: options.rights ?? [...INVESTIGATE_PARTS], levels: { [CASE]: level } }], cases: CASES },
   });
   fixtures.push(fixture);
   const app = createApp({
@@ -224,7 +225,7 @@ describe("add many from a list", () => {
   it("RR1-F4 add-by-list: the form is drawn to an Editor holding investigate, and is absent (not disabled) for a Viewer or without the right", async () => {
     const editor = await worldOf();
     expect((await getAs(editor, FORM)).text).toContain('name="identifiers"');
-    for (const [level, rights] of [["viewer", ["investigate"]], ["editor", ["read_reports"]]] as [Level, string[]][]) {
+    for (const [level, rights] of [["viewer", [...INVESTIGATE_PARTS]], ["editor", ["read_reports"]]] as [Level, string[]][]) {
       const w = await worldOf({ level, rights });
       const res = await getAs(w, FORM);
       expect(res.status, level).toBe(200);

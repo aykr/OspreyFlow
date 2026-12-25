@@ -49,7 +49,7 @@
 {% endif %}
 {% endif %}
 {#- Batch 9: the screening lists are a view of their own (the tree's Screening lists leaf), linked here, not repeated. -#}
-<p class="rules__more"><a href="{{ view.changesHref }}">{{ words.changesLink }}</a> · <a href="{{ view.heldHref }}">{{ words.heldLink }}</a> · <a href="{{ view.screeningHref }}">{{ words.listsLink }}</a></p>
+<p class="rules__more"><a href="{{ view.changesHref }}">{{ words.changesLink }}</a> · <a href="{{ view.screeningHref }}">{{ words.listsLink }}</a></p>
 {% elif view.kind == "screening" %}
 <p>{{ words.listsLede }}</p>
 <p>{{ words.listsStudio }}</p>

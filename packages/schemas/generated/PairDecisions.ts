@@ -4,11 +4,14 @@ export type NodeA = string;
 export type NodeB = string;
 export type Decision = "not_same";
 export type Reason = string;
-export type ScoreAt = number;
+export type ScoreAt = number | null;
 export type DecidedBy = string;
 export type DecidedAt = string;
+export type DecidedByName = string | null;
+export type Yours = boolean;
 export type CurrentScore = number | null;
 export type ScoreChanged = boolean;
+export type Kept = boolean;
 export type Decisions = PairDecision[];
 
 export interface PairDecisions {
@@ -20,10 +23,13 @@ export interface PairDecision {
   node_b: NodeB;
   decision: Decision;
   reason: Reason;
-  score_at: ScoreAt;
+  score_at?: ScoreAt;
   decided_by: DecidedBy;
   decided_at: DecidedAt;
+  decided_by_name?: DecidedByName;
+  yours?: Yours;
   current_score?: CurrentScore;
   score_changed?: ScoreChanged;
+  kept?: Kept;
   [k: string]: unknown;
 }

@@ -30,8 +30,6 @@
  *
  * NOT CARRIED, and said so: the Conduit's one multipart route, `/v1/investigations/{id}/sites`, answers 415
  * here (the owner's ruling is needed: "multipart in, raw out" does not fit a route that takes multipart).
- * Nor is `/rules/import`: it takes JSON (the two files' text), not a raw file, so a browser's form post to it
- * is 415 too.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, request as httpRequest } from "node:http";
@@ -41,9 +39,9 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "../../server/config.js";
-import { refusedTarget } from "../../server/forward.js";
-import type { IdentityProvider } from "../../server/identity.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { refusedTarget } from "../../areas/shell/server/forward.js";
+import type { IdentityProvider } from "../../areas/shell/server/identity.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { captureOutput } from "../support/capture.js";
@@ -1419,7 +1417,6 @@ describe("a browser's form upload, scripts off: a multipart post to a raw upload
     const form = multipart([{ name: "image", filename: "a.png", data: Buffer.from("x"), contentType: "image/png" }]);
     for (const path of [
       "/v1/investigations/inv-1/sites", // the Conduit's own multipart route: not carried in this slice
-      "/v1/investigations/inv-1/rules/import", // JSON, not a raw file
       "/v1/investigations/inv-1/documents/extra",
       "/v1/json",
     ]) {

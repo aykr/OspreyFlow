@@ -114,27 +114,6 @@ export interface HistoryStepSummary {
   restorable?: boolean;
 }
 
-// `services/api/working_set/models.py`'s `PairwiseExplanation`/`ClusterExplanation` — the
-// `GET .../resolution/explain/{cluster_id}` response, Phase 6a Stage 3 (B10). `score`/
-// `model_version`/`comparison_vector` are `null` together for a manually-asserted edge — the
-// Python side's own docstring: "a human decision, not a model score, has none of those to report."
-export interface PairwiseExplanation {
-  node_a: string;
-  node_b: string;
-  edge_type: "SAME_AS" | "NOT_SAME_AS";
-  score: number | null;
-  model_version: string | null;
-  comparison_vector: Record<string, unknown> | null;
-  manually_asserted: boolean;
-  meets_threshold: boolean;
-}
-
-export interface ClusterExplanation {
-  cluster_id: string;
-  member_node_ids: string[];
-  pairs: PairwiseExplanation[];
-}
-
 /** A seed's or an expansion's answer (`ExpansionOutcome` in `models.py`): its delta and, since ADR-124
  * Amendment 19, the cluster each of the reader's own nodes is in at the case's τ, for them alone. */
 export interface ExpansionOutcome {

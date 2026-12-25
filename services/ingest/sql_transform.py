@@ -59,6 +59,7 @@ the kind of refusal and the line of the SELECT.
 from __future__ import annotations
 
 import json
+import math
 import re
 import secrets
 import threading
@@ -66,6 +67,7 @@ from collections.abc import Callable, Collection, Iterator, Sequence
 from datetime import date, datetime, time
 from decimal import Decimal
 from functools import cache
+from time import monotonic
 from typing import Any
 
 import duckdb
@@ -90,6 +92,30 @@ SQL_MEMORY_LIMIT = "512MB"
 SQL_ROW_LIMIT = 1_000_000
 SQL_BYTE_LIMIT = 256 * 1024 * 1024
 _BATCH_ROWS = 8192
+#: The most memory the process running a step's DuckDB may hold, resident (0.7.7 item 0.16).
+#: DuckDB's own `memory_limit` counts its buffer manager only: `unnest(range(100000000))` took the
+#: process to 9,155 MiB with it at 512 MB (measured 22 December 2026). So DuckDB's work runs in a
+#: child process the caller watches, stopped past this: its 512 MB, the child's ~200 MB at rest,
+#: and room, plus `SQL_INPUT_MEMORY_FACTOR` times the size of the step's inputs (below).
+SQL_PROCESS_MEMORY_LIMIT_MB = 1024
+#: The child holds a copy of its inputs and works over them, so a step over large tables, which ran
+#: in-process before 0.7.7, needs more than the allowance (0.7.7 hand-off 009: a step that works in
+#: 0.7.6 must still work). Measured 22 December 2026, `SELECT *` (output under the byte limit): the
+#: child peaked at 295 MiB over 20 MiB of inputs, 767 over 80, 1,645 over 200, about 140 plus 7.5
+#: times the inputs. A SELECT that makes memory of its own from little input (`range(N)`) is still
+#: held to the allowance.
+SQL_INPUT_MEMORY_FACTOR = 8
+#: How often the child's memory is read; at the fastest growth measured (~300 MB/s) about 6 MB
+#: passes between two.
+_WATCH_S = 0.02
+#: How long past the time limit the child is given to stop itself (DuckDB's `interrupt`) before it
+#: is killed.
+_KILL_GRACE_S = 2.0
+#: How many steps' children may run at once in one process (hand-off 009): each may use its memory
+#: limit, so the Conduit's container needs this many times (1,024 MB + 8 × inputs) beside its own.
+#: A step past this waits its turn (each turn ends by its time limit); none is refused for it.
+SQL_STEPS_AT_ONCE = 2
+_AT_ONCE = threading.BoundedSemaphore(SQL_STEPS_AT_ONCE)
 #: DuckDB's words for an interrupted query, as the Arrow reader passes them on in an `OSError`.
 _INTERRUPTED = "INTERRUPT Error"
 
@@ -548,34 +574,34 @@ def run_sql_step(
             raise StagingError([f"step {step.id!r} is one SELECT statement, not {len(statements)}"])
     by_token: dict[str, tuple[StagedTable, StagedTableRow]] = {}
     rows_in = withheld = 0
-    con = sandbox_connection(memory_limit=memory_limit)
-    try:
-        for table in tables:
-            # Folded, and the prefix too: every output column `_ref…` is read back as refs.
-            if any(_is_ref_name(c) for c in table.columns):
-                raise StagingError(
-                    [f"the table {table.name!r} has a column named _ref or _ref_…, which a SQL "
-                     "step keeps for its refs"]
-                )  # fmt: skip
-            kept: list[StagedTableRow] = []
-            for row in table.rows:
-                if readable is not None and not all(readable(ref) for ref in row.refs):
-                    withheld += 1
-                    continue
-                kept.append(row)
-            rows_in += len(kept)
-            data: dict[str, list[str | None]] = {
-                c: [row.cells.get(c) for row in kept] for c in table.columns
-            }
-            tokens_in = [_token() for _ in kept]
-            data[REF_COLUMN] = list(tokens_in)
-            for token, row in zip(tokens_in, kept, strict=True):
-                by_token[token] = (table, row)
-            schema = pa.schema([pa.field(name, pa.string()) for name in data])
-            con.register(table.name, pa.table(data, schema=schema))
-        result = _execute(con, step, time_limit, row_limit, byte_limit)
-    finally:
-        con.close()
+    # Who may read which row is decided here, in this process, before anything reaches DuckDB: a
+    # row the person may not read is not put in the table, and every token is drawn here (0.7.7
+    # item 0.16 keeps it so).
+    inputs: list[tuple[str, pa.Table]] = []
+    for table in tables:
+        # Folded, and the prefix too: every output column `_ref…` is read back as refs.
+        if any(_is_ref_name(c) for c in table.columns):
+            raise StagingError(
+                [f"the table {table.name!r} has a column named _ref or _ref_…, which a SQL "
+                 "step keeps for its refs"]
+            )  # fmt: skip
+        kept: list[StagedTableRow] = []
+        for row in table.rows:
+            if readable is not None and not all(readable(ref) for ref in row.refs):
+                withheld += 1
+                continue
+            kept.append(row)
+        rows_in += len(kept)
+        data: dict[str, list[str | None]] = {
+            c: [row.cells.get(c) for row in kept] for c in table.columns
+        }
+        tokens_in = [_token() for _ in kept]
+        data[REF_COLUMN] = list(tokens_in)
+        for token, row in zip(tokens_in, kept, strict=True):
+            by_token[token] = (table, row)
+        schema = pa.schema([pa.field(name, pa.string()) for name in data])
+        inputs.append((table.name, pa.table(data, schema=schema)))
+    result = _execute_bounded(step, inputs, memory_limit, time_limit, row_limit, byte_limit)
     names = [field.name for field in result.schema]
     refs_at = [i for i, name in enumerate(names) if _is_ref_name(name)]
     if not refs_at:
@@ -680,6 +706,163 @@ def _check_marked(
                 [f"step {step.id!r} rewrites the marked column {column!r}: {why}, each marked "
                  "column as its own row has it"]
             )  # fmt: skip
+
+
+def _forkserver() -> Any:
+    """The context a step's child is started from: a fork server with DuckDB and Arrow imported
+    once and warmed by one small step (`sql_warm`), so each step forks a small single-threaded
+    process that starts warm, and never forks the caller's own threaded one (the Conduit).
+    `multiprocessing` has each child import the caller's main module under another name: the
+    Conduit's (`uvicorn`'s console script) and `python -m` modules guard their `main()`, as every
+    process that runs a step must."""
+    import multiprocessing
+
+    context = multiprocessing.get_context("forkserver")
+    # `sql_env` first: the Conduit's passwords and keys are cut from the fork server before anything
+    # else is imported there, so no child holds them (hand-off 009).
+    context.set_forkserver_preload(
+        [f"{__package__}.sql_env", "duckdb", "pyarrow", __name__, f"{__package__}.sql_warm"]
+    )
+    return context
+
+
+def _resident_mib(pid: int) -> int | None:
+    """The process's resident memory in MiB, or None where `/proc` cannot say (not Linux)."""
+    try:
+        with open(f"/proc/{pid}/status", encoding="ascii") as status:
+            for line in status:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) // 1024
+    except OSError:
+        return None
+    return None
+
+
+def _die_with_the_fork_server() -> None:
+    """Linux: the kernel kills this child if its parent, the fork server, ends (which it does when
+    the Conduit does), so no step outlives a stopped Conduit. Elsewhere, nothing."""
+    try:
+        import ctypes
+        import signal
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        pr_set_pdeathsig = 1
+        libc.prctl(pr_set_pdeathsig, signal.SIGKILL, 0, 0, 0)
+    except (OSError, AttributeError):
+        return
+
+
+def _ipc(table: pa.Table) -> bytes:
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+    return bytes(sink.getvalue().to_pybytes())
+
+
+def _child_main(
+    conn: Any,
+    step: SqlStep,
+    inputs: list[tuple[str, bytes]],
+    memory_limit: str,
+    time_limit: float,
+    row_limit: int,
+    byte_limit: int,
+) -> None:
+    """In the child: the sandbox as it always was (locked connection, the step's tables only, its
+    time, row and byte limits), and the result or the refusal's words sent back. Nothing here sees
+    a principal or a ref."""
+    _die_with_the_fork_server()
+    try:
+        con = sandbox_connection(memory_limit=memory_limit)
+        try:
+            for name, data in inputs:
+                con.register(name, pa.ipc.open_stream(data).read_all())
+            result = _execute(con, step, time_limit, row_limit, byte_limit)
+        finally:
+            con.close()
+        conn.send(("result", _ipc(result)))
+    except StagingError as refused:
+        conn.send(("refused", list(refused.problems)))
+    finally:
+        conn.close()
+
+
+def _execute_bounded(
+    step: SqlStep,
+    inputs: list[tuple[str, pa.Table]],
+    memory_limit: str,
+    time_limit: float,
+    row_limit: int,
+    byte_limit: int,
+) -> pa.Table:
+    """A step's turn (at most `SQL_STEPS_AT_ONCE` children at once), then its child."""
+    with _AT_ONCE:
+        return _execute_in_a_child(step, inputs, memory_limit, time_limit, row_limit, byte_limit)
+
+
+def _execute_in_a_child(
+    step: SqlStep,
+    inputs: list[tuple[str, pa.Table]],
+    memory_limit: str,
+    time_limit: float,
+    row_limit: int,
+    byte_limit: int,
+) -> pa.Table:
+    """`_execute` in a child process this one watches: stopped, in words, past its memory limit
+    (`SQL_PROCESS_MEMORY_LIMIT_MB` and `SQL_INPUT_MEMORY_FACTOR` times its inputs' size) of
+    resident memory, whatever the SELECT allocates, and past the time limit if DuckDB has not
+    stopped itself."""
+    stopped = [f"step {step.id!r} could not be run in its sandbox, so it was not run"]
+    sent = [(n, _ipc(t)) for n, t in inputs]
+    inputs_mib = sum(len(data) for _, data in sent) / 2**20
+    limit_mib = SQL_PROCESS_MEMORY_LIMIT_MB + math.ceil(SQL_INPUT_MEMORY_FACTOR * inputs_mib)
+    try:
+        context = _forkserver()
+        receive, send = context.Pipe(duplex=False)
+        child = context.Process(
+            target=_child_main,
+            args=(send, step, sent, memory_limit, time_limit, row_limit, byte_limit),
+            daemon=True,
+        )
+        child.start()
+    except (OSError, ValueError) as exc:
+        raise StagingError(stopped) from exc
+    send.close()
+    deadline = monotonic() + time_limit + _KILL_GRACE_S
+    said: tuple[str, Any] | None = None
+    try:
+        while said is None:
+            if receive.poll(_WATCH_S):
+                try:
+                    said = receive.recv()
+                except EOFError:
+                    break  # the child ended without a word: judged below
+                continue
+            used = _resident_mib(child.pid)
+            if used is not None and used > limit_mib:
+                limit = f"{limit_mib:,} MB"
+                raise StagingError(
+                    [f"step {step.id!r} used more than its memory limit of {limit} and was "
+                     "stopped: narrow its SELECT"]
+                )  # fmt: skip
+            if monotonic() > deadline:
+                raise StagingError(
+                    [f"step {step.id!r} ran past its time limit of {time_limit:g} seconds and "
+                     "was stopped"]
+                )  # fmt: skip
+            if not child.is_alive() and not receive.poll(0):
+                break
+    finally:
+        if child.is_alive():
+            child.kill()
+        child.join(timeout=10)
+        receive.close()
+    if said is None:
+        raise StagingError(stopped)
+    kind, value = said
+    if kind == "refused":
+        raise StagingError(value)
+    return pa.ipc.open_stream(value).read_all()
 
 
 def _execute(

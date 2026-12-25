@@ -1,0 +1,42 @@
+{#- Admin › Cases › Private rules (0.7.7 W11; ADR-146 Amendment 10; prototype_admin_077): whose each private rule is and the case it runs in, never
+    its name or what it looks for. Pause is a link to its own question; Resume is a grey button in its row. Plain forms, no script. The words are
+    `server/views/adminPrivateRulesWords.ts`'s. -#}
+{% extends "admin/frame.njk" %}
+{% from "ui/button.njk" import button %}
+{% from "ui/notification.njk" import notification %}
+{% from "ui/table.njk" import table %}
+{% from "ui/tag.njk" import tag %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% block section %}
+{% if view.kind == "list" %}
+{% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}
+{% endif %}<p>{{ words.lede }}</p>
+{% if view.rows.length %}
+{% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
+{% set rows = [] %}{% for r in view.rows %}{% set stateCell %}{% if r.paused %}{{ tag({ text: words.paused, kind: "warning" }) }}{% if r.pausedOn %}<br><span class="app-hint">{{ words.pausedOn(r.pausedOn) }}</span>{% endif %}{% if r.pausedBy %}<br><span class="app-hint">{{ r.pausedBy }}</span>{% endif %}{% else %}{{ tag({ text: words.running, kind: "good" }) }}{% endif %}{% endset %}{% set actionCell %}{% if r.paused %}<form method="post" action="{{ sectionHref }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="resume-rule">
+<input type="hidden" name="rule" value="{{ r.id }}">
+{{ button({ html: (words.resume | escape) + '<span class="visually-hidden"> ' + (r.of | escape) + '</span>', kind: "secondary", class: "app-table-action" }) }}
+</form>{% else %}<a href="{{ r.pauseHref }}">{{ words.pause }}<span class="visually-hidden"> {{ r.of }}</span></a>{% endif %}{% endset %}{% set rows = (rows.push([{ text: r.owner }, { text: r.caseName }, { html: stateCell }, { html: actionCell }]), rows) %}{% endfor %}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% else %}
+<p>{{ words.noRules }}</p>
+{% endif %}
+<p><a href="{{ sectionHref }}">{{ words.toCases }}</a></p>
+{% elif view.kind == "ask" %}
+<p>{{ view.said }}</p>
+<form method="post" action="{{ sectionHref }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="pause-rule">
+<input type="hidden" name="rule" value="{{ view.id }}">
+{{ button({ text: words.askButton }) }}
+</form>
+<p><a href="{{ listHref }}">{{ words.cancel }}</a></p>
+{% elif view.kind == "ended" %}
+<p role="alert">{{ view.words }}</p>
+{% else %}
+<p role="alert">{{ view.words }}</p>
+<p><a href="{{ listHref }}">{{ words.title }}</a></p>
+{% endif %}
+{% endblock %}

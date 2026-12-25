@@ -5,10 +5,13 @@
     one with the reason beside it where the person lacks a right the route needs. A refusal is one sentence; a read that failed is an
     error summary and never "none". Complete without a script. The words are `server/views/screeningListsWords.ts`'s. -#}
 {% extends "studio/frame.njk" %}
+{#- Adviser 042: refused its own read, the page says only its sentence (the frame's `placeRefused`). -#}
+{% set placeRefused = lv.kind == "refused" %}
 {% from "ui/listTable.njk" import listTableFrame %}
 {% from "studio/rights.njk" import gated %}
 {% from "ui/button.njk" import button %}
 {% block place %}
+<div class="studio-screening-lists">
 {% if lv.kind == "none" %}
 <p class="govuk-body">{{ lw.noDataset }}</p>
 {% elif lv.kind == "refused" %}
@@ -65,4 +68,5 @@
 {% endif %}
 <p class="govuk-body"><a class="govuk-link" href="{{ lv.ownHref }}">{{ mw.own }}</a></p>
 {% endif %}
+</div>
 {% endblock %}

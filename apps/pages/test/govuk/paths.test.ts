@@ -181,7 +181,8 @@ describe("the pathfinder page on the GOV.UK tree (scenario EX)", () => {
     for (const step of [{ from_name: "halloran", to_name: "clearwater", step: "match" }, FIND("r-halloran", "r-clearwater")]) {
       const res = await getAs(w, q(ROUTE_CASE, step));
       expect(res.status, JSON.stringify(step)).toBe(403);
-      expect(paragraphsOf(mainOf(res.text))).toContain("Finding routes needs the right to investigate, which you do not hold.");
+      // S1-P: the find suggests (`search_records`) and the routes read the graph (`work_graph`): both named, as Admin names them.
+      expect(paragraphsOf(mainOf(res.text))).toContain("Finding routes needs the rights “Search records” and “Work graph”, which you do not hold together.");
       expect(mainOf(res.text)).not.toMatch(/<(table|fieldset|ol)\b/);
       expect(strip(res.text)).not.toMatch(/right_required|Halloran|Clearwater/);
     }

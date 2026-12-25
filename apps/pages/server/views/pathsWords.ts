@@ -6,7 +6,7 @@
  * else is "could not be read", never a table of part of it (rule 2). Every route drawn is the route's, in the route's order; the page
  * counts nothing the route did not answer, so nothing on it can say a route through a hidden item exists (rule 3).
  */
-import { linkTypeName } from "@ospreyflow/glass-shared";
+import { linkTypeName, rightName } from "@ospreyflow/glass-shared";
 
 import { nodeOf } from "./exploreWords.js";
 import type { SeenNode } from "./exploreWords.js";
@@ -44,7 +44,8 @@ export const PATHS_WORDS = {
   badLinks: `Enter a whole number of links from 1 to ${MOST_LINKS}.`,
   badRoutes: `Enter a whole number of routes from 1 to ${MOST_ROUTES}.`,
   same: "From and To are the same item; choose two different ones.",
-  noRight: "Finding routes needs the right to investigate, which you do not hold.",
+  // S1-P: the find suggests (`search_records`) and the routes read the graph (`work_graph`): both, named as Admin names them.
+  noRight: `Finding routes needs the rights “${rightName("search_records")}” and “${rightName("work_graph")}”, which you do not hold together.`,
   routesHeading: "Routes",
   /** "The 3 shortest routes you asked for, over the case's data as you may see it: 2 found." Never "all": `k` is the most asked for. */
   asked: (k: number, found: number): string =>

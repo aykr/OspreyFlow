@@ -17,7 +17,7 @@
  *  - `GET /v1/ontology` (`get_ontology_route`): authenticated, no right, the ontology as given;
  *  - `GET /v1/map/providers` (`get_map_providers_route`): authenticated, no right, `{default, providers}`;
  *  - `POST /v1/analytics/geometries` (`geometries_route`): the right first, as `require_right(Right.INVESTIGATE)` runs before the body is
- *    read: a reader without `investigate` is 403 `{"detail": {"error": "right_required", "right": "investigate"}}`; then the body, as
+ *    read: a reader without `work_graph` is 403 `{"detail": {"error": "right_required", "right": "work_graph"}}`; then the body, as
  *    `GeometriesRequest` reads it (`geometry_refs`, a list of strings, else 422); then `get_geometries(..., principal)`: **a reference the
  *    reader may not see is left out** (the adapter's `AccessFilter` on the row's own handling, modelled by the reader's clearance), as is
  *    one with no row; the rows come back in the partition's own order, not the asked order;
@@ -52,9 +52,10 @@ import type { AddressInfo } from "node:net";
 import { parseRange } from "../support/rangedConduit.js";
 import { MARKINGS, NOT_FOUND_CASE, NOT_FOUND_VIEW, UNKNOWN_BEARER, openedOf } from "./savedViewConduit.js";
 import type { Case, Item, Link, Marking, Reader, SavedViewConduitOptions, View } from "./savedViewConduit.js";
+import { withParts } from "@ospreyflow/glass-shared";
 
 export interface MapReader extends Reader {
-  /** The reader's rights; `investigate` lets them resolve references. */
+  /** The reader's rights, read as `rights_for` reads them (`withParts`); `work_graph` lets them resolve references. */
   rights: string[];
 }
 
@@ -71,6 +72,8 @@ export interface Provider {
   id: string;
   /** The archive's bytes, or `undefined` for a basemap not built. */
   archive: Buffer | undefined;
+  /** What `/v1/map/providers` says of it (`built`), when it differs from the archive: a file gone after the answer (066's MN4). */
+  saysBuilt?: boolean;
 }
 
 export interface CaseDataset {
@@ -262,7 +265,7 @@ export async function caseMapConduit(options: CaseMapConduitOptions): Promise<Ca
         if (method !== "GET") return send(res, 405, { detail: "Method Not Allowed" });
         if (typeof who === "string") return unauthorised();
         const caseId = ((theCase ?? members) as RegExpExecArray)[1] as string;
-        if (members && !who.rights.includes("investigate")) return send(res, 403, { detail: { error: "right_required", right: "investigate" } });
+        if (members && !withParts(who.rights).includes("work_graph")) return send(res, 403, { detail: { error: "right_required", right: "work_graph" } });
         const found = options.cases.find((c) => c.id === caseId);
         if (!found || found.owning_unit !== who.unit || !who.cases.includes(caseId)) return send(res, 404, NOT_FOUND_CASE);
         if (canned) return send(res, canned.status, canned.body);
@@ -317,6 +320,8 @@ export async function caseMapConduit(options: CaseMapConduitOptions): Promise<Ca
             licence_note: null,
             client_scope: "open",
             source: `/v1/map/local-source/${p.id}`,
+            // As the real one (`public_view`, seat 1's 066): whether a local source's file is there, read on each answer.
+            built: p.saysBuilt ?? p.archive !== undefined,
           })),
         });
       }
@@ -325,7 +330,7 @@ export async function caseMapConduit(options: CaseMapConduitOptions): Promise<Ca
       if (path === "/v1/analytics/geobins" || path === "/v1/analytics/histogram") {
         if (method !== "POST") return send(res, 405, { detail: "Method Not Allowed" });
         if (typeof who === "string") return unauthorised();
-        if (!who.rights.includes("investigate")) return send(res, 403, { detail: { error: "right_required", right: "investigate" } });
+        if (!withParts(who.rights).includes("work_graph")) return send(res, 403, { detail: { error: "right_required", right: "work_graph" } });
         if (path === "/v1/analytics/histogram" && options.eventsByDay !== undefined && (JSON.parse(body || "{}") as { bucketing?: unknown }).bucketing === "fixed_interval") {
           const stamp = (at: number): string => new Date(at).toISOString().replace(".000Z", "Z");
           const buckets = options.eventsByDay.map(([when, count]) => ({ start: stamp(Date.parse(`${when}T00:00:00Z`)), end: stamp(Date.parse(`${when}T00:00:00Z`) + 86_400_000), weekday: null, hour: null, label: null, count }));
@@ -352,7 +357,7 @@ export async function caseMapConduit(options: CaseMapConduitOptions): Promise<Ca
       if (path === "/v1/analytics/time-steps") {
         if (method !== "POST") return send(res, 405, { detail: "Method Not Allowed" });
         if (typeof who === "string") return unauthorised();
-        if (!who.rights.includes("investigate")) return send(res, 403, { detail: { error: "right_required", right: "investigate" } });
+        if (!withParts(who.rights).includes("work_graph")) return send(res, 403, { detail: { error: "right_required", right: "work_graph" } });
         if (canned) return send(res, canned.status, canned.body);
         const asked = JSON.parse(body || "{}") as { step_seconds?: unknown; filter?: { node_ids?: string[]; window?: { valid_from?: string; valid_to?: string } } };
         const window = asked.filter?.window;
@@ -384,7 +389,7 @@ export async function caseMapConduit(options: CaseMapConduitOptions): Promise<Ca
       if (path === "/v1/analytics/sightings" || path === "/v1/analytics/seen-together") {
         if (method !== "POST") return send(res, 405, { detail: "Method Not Allowed" });
         if (typeof who === "string") return unauthorised();
-        if (!who.rights.includes("investigate")) return send(res, 403, { detail: { error: "right_required", right: "investigate" } });
+        if (!withParts(who.rights).includes("work_graph")) return send(res, 403, { detail: { error: "right_required", right: "work_graph" } });
         if (canned) return send(res, canned.status, canned.body);
         if (path === "/v1/analytics/seen-together") return send(res, 501, { error: "not_available_yet" });
         let asked: { filter?: { investigation_scope?: unknown; node_ids?: unknown; window?: { valid_from?: unknown; valid_to?: unknown } } };
@@ -413,13 +418,13 @@ export async function caseMapConduit(options: CaseMapConduitOptions): Promise<Ca
       if (path === "/v1/analytics/near-incidents") {
         if (method !== "POST") return send(res, 405, { detail: "Method Not Allowed" });
         if (typeof who === "string") return unauthorised();
-        if (!who.rights.includes("investigate")) return send(res, 403, { detail: { error: "right_required", right: "investigate" } });
+        if (!withParts(who.rights).includes("work_graph")) return send(res, 403, { detail: { error: "right_required", right: "work_graph" } });
         return canned ? send(res, canned.status, canned.body) : send(res, 501, { error: "not_available_yet" });
       }
       if (path === "/v1/analytics/geometries") {
         if (method !== "POST") return send(res, 405, { detail: "Method Not Allowed" });
         if (typeof who === "string") return unauthorised();
-        if (!who.rights.includes("investigate")) return send(res, 403, { detail: { error: "right_required", right: "investigate" } });
+        if (!withParts(who.rights).includes("work_graph")) return send(res, 403, { detail: { error: "right_required", right: "work_graph" } });
         let parsed: unknown;
         try {
           parsed = JSON.parse(body);
@@ -451,7 +456,7 @@ export async function caseMapConduit(options: CaseMapConduitOptions): Promise<Ca
       }
       if (path === "/v1/me/rights") {
         if (typeof who === "string") return unauthorised();
-        return send(res, 200, { rights: [...who.rights].sort() });
+        return send(res, 200, { rights: withParts(who.rights) });
       }
       // FC4 (C-2135): one item's provenance, as `item_provenance_route` declares it: `investigate`, then the case at Viewer, then the
       // item through the graph's access step, where one the reader may not see and one not there are the one 404.
@@ -459,7 +464,7 @@ export async function caseMapConduit(options: CaseMapConduitOptions): Promise<Ca
       if (provenanceRoute) {
         if (typeof who === "string") return unauthorised();
         if (method !== "GET") return send(res, 405, { detail: "Method Not Allowed" });
-        if (!who.rights.includes("investigate")) return send(res, 403, { detail: { error: "right_required", right: "investigate" } });
+        if (!withParts(who.rights).includes("work_graph")) return send(res, 403, { detail: { error: "right_required", right: "work_graph" } });
         const [, caseId, nodeId] = provenanceRoute as unknown as [string, string, string];
         const found = options.cases.find((c) => c.id === caseId);
         if (!found || found.owning_unit !== who.unit || !who.cases.includes(caseId)) return send(res, 404, NOT_FOUND_CASE);
@@ -470,7 +475,7 @@ export async function caseMapConduit(options: CaseMapConduitOptions): Promise<Ca
       if (siteRoute) {
         if (typeof who === "string") return unauthorised();
         if (method !== "GET") return send(res, 405, { detail: "Method Not Allowed" });
-        if (!who.rights.includes("investigate")) return send(res, 403, { detail: { error: "right_required", right: "investigate" } });
+        if (!withParts(who.rights).includes("work_graph")) return send(res, 403, { detail: { error: "right_required", right: "work_graph" } });
         const [, caseId, siteId, image] = siteRoute as unknown as [string, string, string | undefined, string | undefined];
         const found = options.cases.find((c) => c.id === caseId);
         if (!found || found.owning_unit !== who.unit || !who.cases.includes(caseId)) return send(res, 404, NOT_FOUND_CASE);
@@ -493,7 +498,7 @@ export async function caseMapConduit(options: CaseMapConduitOptions): Promise<Ca
         const [, caseId, what] = caseRoute as unknown as [string, string, string];
         const wanted = what === "map/places" ? "POST" : "GET";
         if (method !== wanted) return send(res, 405, { detail: "Method Not Allowed" });
-        if (what !== "datasets" && !who.rights.includes("investigate")) return send(res, 403, { detail: { error: "right_required", right: "investigate" } });
+        if (what !== "datasets" && !withParts(who.rights).includes("work_graph")) return send(res, 403, { detail: { error: "right_required", right: "work_graph" } });
         const found = options.cases.find((c) => c.id === caseId);
         if (!found || found.owning_unit !== who.unit || !who.cases.includes(caseId)) return send(res, 404, NOT_FOUND_CASE);
         if (canned) return send(res, canned.status, canned.body);

@@ -49,12 +49,12 @@ describe("All alert rules, as the final prototype draws it", () => {
     }
   });
 
-  it("RTB3: Changes to rules, Held rows and Screening lists under the table; the filters folded, over the shown columns alone", async () => {
+  it("RTB3: Changes to rules and Screening lists under the table (Held rows left Rules and alerts for Load data: the link answered not found, C.1 064); the filters folded, over the shown columns alone", async () => {
     const d = doc((await openPage(PAGE, { recording: "b9-rules" })).html);
     const main = d.querySelector("main") as Element;
     const href = (text: string): string | null | undefined => Array.from(main.querySelectorAll("a")).find((a) => words(a) === text)?.getAttribute("href");
     expect(href("Changes to rules")).toBe("/rules?case=case-b9&changes=1");
-    expect(href("Held rows")).toBe("/rules?case=case-b9&held=1");
+    expect(href("Held rows"), "no link to a page nothing serves").toBeUndefined();
     expect(href("Screening lists")).toBe("/rules?case=case-b9&part=screening");
     const fold = main.querySelector("details.app-filters");
     expect(words(fold?.querySelector("summary"))).toBe("Filter the rules");

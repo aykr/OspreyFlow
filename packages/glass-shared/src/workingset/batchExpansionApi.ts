@@ -13,7 +13,6 @@
 // It decides nothing: `words` is always a whole sentence and is shown as given.
 import type {
   BatchExpansion,
-  BatchExpansionInput,
   BatchRefusal,
 } from "../../../schemas/generated";
 import type { LimitExceeded } from "../workingset/models";
@@ -57,105 +56,4 @@ export type Read =
   | { ok: false; kind: "refused"; message: string }
   | { ok: false; kind: "unknown"; message: string };
 
-// Every state the schema names, and only those: a state added to it fails to compile here.
-const STATE_LIST = ["queued", "running", "done", "refused", "failed"] as const satisfies readonly BatchExpansion["state"][];
-type MissingState = Exclude<BatchExpansion["state"], (typeof STATE_LIST)[number]>;
-const EVERY_STATE: [MissingState] extends [never] ? true : MissingState = true;
-void EVERY_STATE;
-const STATES = new Set<string>(STATE_LIST);
 
-function batchUrl(apiBaseUrl: string, caseId: string, tail = ""): string {
-  return `${apiBaseUrl}/v1/investigations/${encodeURIComponent(caseId)}/batch-expansions${tail}`;
-}
-
-function headers(bearerToken: string): Record<string, string> {
-  return { Authorization: `Bearer ${bearerToken}`, "Content-Type": "application/json" };
-}
-
-async function bodyOf(response: Response): Promise<Record<string, unknown>> {
-  return ((await response.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
-}
-
-function unreachable(err: unknown): string {
-  return `The server could not be reached: ${err instanceof Error ? err.message : String(err)}`;
-}
-
-/** A job as the Conduit sent it, or null when it is not one: a state the Glass does not know, or
- * no id, is never read as progress. */
-function asJob(body: Record<string, unknown>): BatchExpansionJob | null {
-  if (typeof body.id !== "string" || !body.id || typeof body.state !== "string" || !STATES.has(body.state)) return null;
-  return {
-    id: body.id,
-    state: body.state as BatchExpansionJob["state"],
-    words: typeof body.words === "string" ? body.words : "",
-    nodes: typeof body.nodes === "number" ? body.nodes : null,
-    links: typeof body.links === "number" ? body.links : null,
-    refusal: (body.refusal as BatchExpansionJob["refusal"] | undefined) ?? null,
-  };
-}
-
-/** Asks the Conduit to run the refused expansion, exactly as it was asked for, as a batch job. */
-export async function startBatchExpansion(
-  apiBaseUrl: string,
-  bearerToken: string,
-  caseId: string,
-  request: BatchExpansionRequest,
-): Promise<Started> {
-  // The canvas's own `/expand` body (`canvas/GlassCanvas.tsx`), the schema's fields by name: the generated
-  // `ExpandRequest` takes any key, and the Conduit drops one it does not know, so a misspelt field would run the
-  // expansion over every type. Picked, the literal below is checked key by key.
-  const sent: { request: Required<Pick<BatchExpansionInput["request"], "node_ids" | "depth" | "edge_types">> } = {
-    request: {
-      node_ids: [request.nodeId],
-      depth: request.depth,
-      edge_types: request.edgeType ? [request.edgeType] : null,
-    },
-  };
-  try {
-    const response = await fetch(batchUrl(apiBaseUrl, caseId), {
-      method: "POST",
-      headers: headers(bearerToken),
-      body: JSON.stringify(sent satisfies BatchExpansionInput),
-    });
-    const body = await bodyOf(response);
-    if (response.ok) {
-      const job = asJob(body);
-      if (job) return { ok: true, job };
-      return { ok: false, kind: "failed", message: "The server accepted the batch job but did not say which it was." };
-    }
-    if (response.status === 409 && body.error === "batch_expansion_running" && typeof body.id === "string" && body.id) {
-      return { ok: true, running: { id: body.id, words: typeof body.detail === "string" ? body.detail : "" } };
-    }
-    if (response.status === 403) {
-      const detail = (typeof body.detail === "object" ? body.detail : undefined) as Record<string, unknown> | undefined;
-      if (detail?.error === "right_required") return { ok: false, kind: "right_required" };
-      return { ok: false, kind: "forbidden", words: typeof body.detail === "string" && body.detail ? body.detail : null };
-    }
-    if (response.status === 404) return { ok: false, kind: "not_found" };
-    return { ok: false, kind: "failed", message: `The batch job could not be started (${response.status}).` };
-  } catch (err) {
-    return { ok: false, kind: "failed", message: unreachable(err) };
-  }
-}
-
-/** Where the job is now, as the Conduit says it. */
-export async function readBatchExpansion(apiBaseUrl: string, bearerToken: string, caseId: string, jobId: string): Promise<Read> {
-  try {
-    const response = await fetch(batchUrl(apiBaseUrl, caseId, `/${encodeURIComponent(jobId)}`), {
-      headers: headers(bearerToken),
-    });
-    if (response.status === 404) return { ok: false, kind: "not_found" };
-    if (response.status === 401) {
-      return { ok: false, kind: "refused", message: "The job's progress could not be read: your sign-in has ended. Sign in again." };
-    }
-    if (response.status === 403) {
-      return { ok: false, kind: "refused", message: "The job's progress could not be read: you can no longer read this case's batch expansions." };
-    }
-    if (!response.ok) return { ok: false, kind: "unreachable", message: `The job's progress could not be read (${response.status}).` };
-    const job = asJob(await bodyOf(response));
-    if (job) return { ok: true, job };
-    return { ok: false, kind: "unknown", message: "The server answered with a state the Glass does not know." };
-  } catch (err) {
-    return { ok: false, kind: "unreachable", message: unreachable(err) };
-  }
-}

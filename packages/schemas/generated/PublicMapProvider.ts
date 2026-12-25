@@ -16,6 +16,7 @@ export type LicenceNote = string | null;
  */
 export type ClientScope = "open" | "per-deployment" | "per-seat";
 export type Source = string | null;
+export type Built = boolean | null;
 
 /**
  * What the Glass is allowed to see about one provider
@@ -34,5 +35,6 @@ export interface PublicMapProvider {
   licence_note: LicenceNote;
   client_scope: ClientScope;
   source: Source;
+  built?: Built;
   [k: string]: unknown;
 }

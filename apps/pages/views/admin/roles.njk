@@ -26,7 +26,7 @@
 {% endif %}<p>{{ words.intro }} <a href="/how-this-works#access">{{ words.howItWorks }}</a></p>
 {#- 072 (the owner's p78 review): v9's green primary Make a new role under the intro, above the roles, the one way to the new role's form. -#}
 {{ button({ text: words.makeNewRole, href: view.newHref }) }}
-{% set rows = [] %}{% for r in view.builtIn %}{% set labelCell %}{{ r.label }}{% if r.preset %}<br>{{ r.preset }}{% endif %}{% endset %}{% set copyCell %}<a href="{{ r.copy.href }}">{{ words.copyShort }}<span class="visually-hidden"> {{ r.copy.rest }}</span></a>{% endset %}{% set rightsCell %}{{ details({ summary: r.rightsCount, text: r.rights }) }}{% endset %}{% set rows = (rows.push([{ html: labelCell }, { html: rightsCell }, { html: copyCell, nowrap: true }]), rows) %}{% endfor %}
+{% set rows = [] %}{% for r in view.builtIn %}{% set labelCell %}{{ r.label }}{% if r.preset %}<br>{{ r.preset }}{% endif %}{% endset %}{% set copyCell %}<a href="{{ r.copy.href }}">{{ words.copyShort }}<span class="visually-hidden"> {{ r.copy.rest }}</span></a>{% endset %}{% set rightsCell %}{{ details({ summary: r.rightsCount, text: r.rights }) }}{% endset %}{% set rows = (rows.push([{ html: labelCell }, { html: rightsCell }, { text: r.holders }, { html: copyCell, nowrap: true }]), rows) %}{% endfor %}
 {% call(head) heads(words.builtInColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.builtIn, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
 {% if view.custom | length %}{% set rows = [] %}{% for r in view.custom %}{% set linksCell %}<ul>{% for l in r.links %}<li><a href="{{ l.href }}">{{ l.words }}</a></li>{% endfor %}</ul>{% endset %}{% set rightsCell %}{{ details({ summary: r.rightsCount, text: r.rights }) }}{% endset %}{% set rows = (rows.push([{ text: r.name }, { text: r.version }, { html: rightsCell }, { text: r.holders }, { html: linksCell }]), rows) %}{% endfor %}
 {% call(head) heads(words.customColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.custom, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
@@ -34,7 +34,8 @@
 <p>{{ words.noCustom }}</p>
 {% endif %}{% elif view.kind == "form" %}
 {% if view.errors | length %}{{ summaryOf(view.errors) }}
-{% endif %}<form method="post" action="{{ action }}">
+{% endif %}{% for note in view.notes %}<p>{{ note }}</p>
+{% endfor %}<form method="post" action="{{ action }}">
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="action" value="save">
 {% if view.role %}<input type="hidden" name="role" value="{{ view.role }}">

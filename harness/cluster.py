@@ -49,7 +49,6 @@ REPLICAS: dict[str, int] = {
     # workspace was.
     "pages": 2,
     "api": 2,
-    "report-sync": 2,
     "worker": 3,
     "proxy": 2,
     "keycloak": 2,
@@ -110,8 +109,9 @@ SHARED_VOLUMES: dict[str, str] = {
     "appearance-settings": "appearance-settings",
 }
 
-#: The release's own images for the job workers (ADR-114 Amendment 10 point 6).
-WORKER_IMAGES = ("worker", "report-sync")
+#: The release's own images for the job workers (ADR-114 Amendment 10 point 6). The report sync's
+#: went in 0.7.7 (item 8.3).
+WORKER_IMAGES = ("worker",)
 
 KEEPER_IMAGE = "clickhouse/clickhouse-keeper:25.8.33.6"
 

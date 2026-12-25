@@ -24,7 +24,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { SESSION_ENDED_WORDS } from "../../server/views/studioWords.js";
 import { SUBMITTED_WORDS } from "../../server/views/submittedWords.js";
 import { checkPage } from "../kit/pageRules.js";
@@ -36,6 +36,7 @@ import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { submittedConduit } from "./submittedConduit.js";
 import type { Call, SubmittedCase, SubmittedConduit, SubmittedConduitOptions, SubmittedReader, SubmittedRow } from "./submittedConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const UNIT = "quay-unit";
 const CASE = "c-quay";
@@ -78,7 +79,7 @@ async function world(over: { rights?: string[]; level?: "viewer" | "editor" | "a
   const { rights, level, ended, ...answers } = over;
   const reader: SubmittedReader = {
     // An ended session: the bearer the session holds is one the Conduit no longer knows, so each route answers its 401.
-    token: ended ? `${token}-ended` : token, account: ME, unit: UNIT, rights: rights ?? ["investigate", "submit_data", "verify_submitted"],
+    token: ended ? `${token}-ended` : token, account: ME, unit: UNIT, rights: rights ?? [...INVESTIGATE_PARTS, "submit_data", "verify_submitted"],
     levels: { [CASE]: level ?? "editor" }, clearance: 0,
   };  // prettier-ignore
   const conduit = await submittedConduit({ readers: [reader], cases: structuredClone(CASES), ...answers });
@@ -161,7 +162,7 @@ describe("the Submitted data tab (FC11 step 3b; R94; scenario SD)", () => {
     expect(html).toContain(verifyLink("s-alex"));
     for (const item of ["s-mine", "s-link", "s-type", "s-merged"]) expect(html, item).not.toContain(verifyLink(item));
     expect(unescape(textOf(html))).toContain(SUBMITTED_WORDS.anotherVerifies);
-    const unrighted = await world({ rights: ["investigate", "submit_data"] });
+    const unrighted = await world({ rights: [...INVESTIGATE_PARTS, "submit_data"] });
     const without = mainOf((await getAs(unrighted, listOf())).text);
     expect(without).not.toContain("verify=");
     expect(unescape(textOf(without)).split(SUBMITTED_WORDS.needsVerifyRight).length - 1).toBe(1);
@@ -215,7 +216,7 @@ describe("the Submitted data tab (FC11 step 3b; R94; scenario SD)", () => {
     const gone = await post("s-merged", "Checked");
     expect([gone.status, mainText(gone.text).includes(SUBMITTED_WORDS.notWaiting)]).toEqual([409, true]);
     for (const item of ["s-hidden", "no-such-item"]) expect((await post(item, "Checked")).status, item).toBe(404);
-    const unrighted = await world({ rights: ["investigate"] });
+    const unrighted = await world({ rights: [...INVESTIGATE_PARTS] });
     const refused = await postAs(unrighted, [["case", CASE], ["item", "s-alex"], ["comment", "Checked"], ["content", "token-s-alex"]]);
     expect([refused.status, mainText(refused.text).includes(SUBMITTED_WORDS.needsVerifyRight)]).toEqual([403, true]);
     // A Viewer who posts Verify by hand: the route's Editor gate (a 403 with words, no code) is said as the level, in the page's words,
@@ -262,6 +263,28 @@ describe("the Submitted data tab (FC11 step 3b; R94; scenario SD)", () => {
     const html = (await getAs(w, listOf())).text;
     expect(html).toContain(`<a href="/cases/boards?case=${CASE}">${SUBMITTED_WORDS.toBoard}</a>`);
     expect(html).toContain(`<a href="/how-this-works#analyst">${SUBMITTED_WORDS.howItWorks}</a>`);
+  });
+
+  it("SD11 (ET-S, 0.7.7): a new entity type's row says the class it sits under and why it was proposed (the prototype v1.5's words)", async () => {
+    const proposal = row({ item_id: "s-drone", kind: "type_proposal", label: "Drone", type: "New type", added_by: "acct-alex",
+      new_type_class: "object", new_type_reason: "Drones seen over Yard 04 have no type of their own." });  // prettier-ignore
+    const link = row({ item_id: "s-link-type", kind: "type_proposal", label: "USED_IN", type: "New type", new_type_class: null, new_type_reason: "Seized SIMs." });
+    const w = await world({ cases: [{ id: CASE, name: "Fenwick Moor throw-overs", owning_unit: UNIT, rows: [proposal, link] }] } as Parameters<typeof world>[0]);
+    const page = await getAs(w, listOf());
+    expect(page.status).toBe(200);
+    const text = mainText(page.text);
+    expect(text).toContain("Drone New type · under Object");
+    expect(text).toContain("Why: “Drones seen over Yard 04 have no type of their own.”");
+    // A link type's proposal has no class: its line is as before, with its reason.
+    expect(text).toContain("USED_IN New type");
+    expect(text).not.toContain("USED_IN New type · under");
+    expect(text).toContain("Why: “Seized SIMs.”");
+    // A reason is text, never markup (INT's read of ET-S, item 2): one holding a script is said as written and runs nothing.
+    const hostile = row({ item_id: "s-kite", kind: "type_proposal", label: "Kite", type: "New type", new_type_class: "object", new_type_reason: "<script>alert(1)</script> over Yard 04" });
+    const h = await world({ cases: [{ id: CASE, name: "Fenwick Moor throw-overs", owning_unit: UNIT, rows: [hostile] }] } as Parameters<typeof world>[0]);
+    const said = await getAs(h, listOf());
+    expect(said.text).not.toContain("<script>alert(1)</script>");
+    expect(mainText(said.text)).toContain("Why: “<script>alert(1)</script> over Yard 04”");
   });
 
   it("SD8: a verification's comment, a rejection's reason and a merge are said on their rows", async () => {

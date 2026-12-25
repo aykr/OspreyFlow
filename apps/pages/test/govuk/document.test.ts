@@ -41,7 +41,7 @@ import { CASE_FRAME_READS, FRAME_READS, GLASS_PLACE_HREFS } from "../support/fra
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { CENSUS, DOCUMENT_WORDS, REQUIRED, documentView } from "../../server/views/documentWords.js";
 import { typeWords } from "../../server/views/entityTypeWords.js";
 import { RIGHT_NEEDED_WORDS } from "../../server/views/rightNeededWords.js";
@@ -716,7 +716,8 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
     const unrighted = await world({ rights: [] });
     const res = await getAs(unrighted, pageOf(CASE, LEDGER.id));
     expect(res.status).toBe(403);
-    expect(mainText(res.text)).toContain(RIGHT_NEEDED_WORDS.happened("investigate", DOCUMENT_WORDS.rightDoing));
+    // S1-P: the reader route asks `read_documents`, which its refusal names (rule 15).
+    expect(mainText(res.text)).toContain(RIGHT_NEEDED_WORDS.happened("read_documents", DOCUMENT_WORDS.rightDoing));
     expect(mainText(res.text)).not.toContain("Page not found");
     const odd = await world({ reader_answer: { status: 403, body: { detail: "this needs the viewer level on the case" } } });
     expect(refusalProblems(await getAs(odd, pageOf(CASE, LEDGER.id)), await getAs(odd, NOWHERE))).toEqual([]);

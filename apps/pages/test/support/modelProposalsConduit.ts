@@ -11,7 +11,10 @@
  *     `reason`): 422 with the validation's `detail` list;
  *  5. the reason (`_check_reason`), then the clearance (`_refuse_unread`), then the proposal: 404 `proposal_not_found` alike for
  *     none and another unit's, 422 `proposal_refused` for one already decided;
- *  6. the proposer (`accept` only): 422 `proposal_refused`, "You proposed this type, …".
+ *  6. the proposer, either way (013, INT 033 point 1): 422 `proposal_refused`, "You proposed this type, …";
+ *  7. ET-S (0.7.7): a link type accepted with no basis, 422 `proposal_refused` in the service's words (the body allows none since
+ *     ET-P); an entity type's class not one of the five, the same; the draft's refusal of a type retired under another class (INT 036
+ *     B2), 409 `model_refused` with its words.
  *
  * A proposal above the reader's clearance is listed without its words (`without_words`: `withheld: true`, empty name and ends).
  * Synthetic throughout (rule 9).
@@ -40,6 +43,11 @@ export interface FakeProposal {
   otherUnit?: boolean;
   /** 0.7.6 item 8.18r: the submitted data it came from, as the list carries it (people by id). */
   submission?: { state: string; added_by: string; added_at: string | null; verified_by: string | null; verified_at: string | null } | null;
+  /** ET-S (0.7.7): an entity type's proposal, with the class the analyst chose (`kind` defaults to a link type's). */
+  kind?: "link" | "entity";
+  pole_class?: string | null;
+  /** INT 036 B2: the dataset's model holds this type retired under this class; accepting it under another is the draft's refusal. */
+  retiredAs?: string;
   /** 0.7.6 item 8.18r: what `GET …/proposals/{id}/impact` answers this person; "fail" answers 500. */
   impact?: { items: number; pipelines: string[]; words: string } | "fail";
 }
@@ -84,6 +92,8 @@ function view(p: FakeProposal): Record<string, unknown> {
     in_model: p.in_model ?? null,
     submission: p.submission ?? null,
     withheld: false,
+    kind: p.kind ?? "link",
+    pole_class: p.pole_class ?? null,
   };
 }
 
@@ -153,8 +163,12 @@ export function answerProposals(res: ServerResponse, ask: Ask): boolean {
   const given = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
   const invalid: unknown[] = [];
   if (typeof given["reason"] !== "string") invalid.push({ type: "missing", loc: ["body", "reason"], msg: "Field required" });
-  if (verb === "accept" && given["basis"] !== "direct" && given["basis"] !== "probabilistic") {
-    invalid.push({ type: given["basis"] === undefined ? "missing" : "literal_error", loc: ["body", "basis"], msg: "Input should be 'direct' or 'probabilistic'" });
+  // `AcceptLinkTypeRequest` since ET-P: `basis` direct, probabilistic or none; `pole_class` a string or none.
+  if (verb === "accept" && given["basis"] !== undefined && given["basis"] !== null && given["basis"] !== "direct" && given["basis"] !== "probabilistic") {
+    invalid.push({ type: "literal_error", loc: ["body", "basis"], msg: "Input should be 'direct' or 'probabilistic'" });
+  }
+  if (verb === "accept" && given["pole_class"] !== undefined && given["pole_class"] !== null && typeof given["pole_class"] !== "string") {
+    invalid.push({ type: "string_type", loc: ["body", "pole_class"], msg: "Input should be a valid string" });
   }
   if (invalid.length > 0) {
     json(res, 422, { detail: invalid });
@@ -180,13 +194,29 @@ export function answerProposals(res: ServerResponse, ask: Ask): boolean {
     json(res, 422, { error: "proposal_refused", detail: `This proposal is already ${STATUS_WORDS[status] ?? status}.` });
     return true;
   }
-  if (verb === "accept" && found.proposed_by === ask.personId) {
+  if (found.proposed_by === ask.personId) {
     json(res, 422, { error: "proposal_refused", detail: PROPOSER_WORDS });
     return true;
   }
+  const entity = (found.kind ?? "link") === "entity";
+  const chosen = entity ? ((given["pole_class"] as string | null | undefined) ?? found.pole_class ?? "") : null;
+  if (verb === "accept" && entity && !["person", "object", "location", "event", "organisation"].includes(chosen ?? "")) {
+    json(res, 422, { error: "proposal_refused", detail: "Choose what kind of thing it is: a person, an object, a location, an event or an organisation." });
+    return true;
+  }
+  if (verb === "accept" && !entity && (given["basis"] === undefined || given["basis"] === null)) {
+    json(res, 422, { error: "proposal_refused", detail: "Choose what stands behind its links, Direct or Probabilistic, before adding it." });
+    return true;
+  }
+  if (verb === "accept" && entity && found.retiredAs !== undefined && found.retiredAs !== chosen) {
+    const was = `${found.retiredAs.charAt(0).toUpperCase()}${found.retiredAs.slice(1)}`;
+    json(res, 409, { error: "model_refused", detail: `${found.name} was in this model before, under ${was}, and is retired there: accept it under ${was}, or give the new type another name.` });
+    return true;
+  }
+  if (verb === "accept" && entity) found.pole_class = chosen;
   found.status = verb === "accept" ? "accepted" : "rejected";
   found.in_model = verb === "accept" ? "draft" : null;
-  found.basis = verb === "accept" ? (given["basis"] as "direct" | "probabilistic") : null;
+  found.basis = verb === "accept" && !entity ? (given["basis"] as "direct" | "probabilistic") : null;
   found.decided_by = ask.personId ?? null;
   found.decided_at = "2026-11-28T10:00:00Z";
   found.decision_reason = reason;

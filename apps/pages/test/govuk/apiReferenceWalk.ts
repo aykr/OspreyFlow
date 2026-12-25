@@ -5,7 +5,7 @@
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";
@@ -16,9 +16,9 @@ import type { Assets } from "./helpServer.js";
 
 export const HOME = "/admin?section=api-reference";
 
-export async function withApiReference(assets: Assets, run: (base: string) => Promise<void>): Promise<void> {
+export async function withApiReference(assets: Assets, run: (base: string) => Promise<void>, document?: unknown): Promise<void> {
   const token = bearer();
-  const conduit = await referenceConduit({ readers: [{ token, rights: [ADMINISTER_SYSTEM] }] });
+  const conduit = await referenceConduit({ readers: [{ token, rights: [ADMINISTER_SYSTEM] }], ...(document === undefined ? {} : { document }) });
   const io = { log: () => undefined, error: () => undefined, exit: () => undefined };
   const running: Running | undefined = await main(
     {
@@ -52,20 +52,39 @@ export async function withApiReference(assets: Assets, run: (base: string) => Pr
 export async function open(page: Page, base: string): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
   await page.goto(`${base}${HOME}`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("API reference");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("API register");
 }
 
 type Press = (page: Page, target: Locator) => Promise<void>;
 
-/** A group opened by Enter on its summary: collapsed first, open after, and a route's row (one row, no fold in it) in view. */
+/** A list's group folded and opened again by Enter on its summary (it starts open, being short), and a route's row (one row, no fold in it) in view. */
 export async function walkOpen(page: Page, press: Press): Promise<void> {
-  const group = page.locator("details[data-api=group]", { hasText: "Cases (4 shown)" });
+  const group = page.locator("details[data-api=group]", { hasText: "Everything else (8 shown)" });
+  await expect(group).toHaveAttribute("open", "");
+  await press(page, group.locator("summary").first());
   await expect(group).not.toHaveAttribute("open", /.*/);
   await press(page, group.locator("summary").first());
   await expect(group).toHaveAttribute("open", "");
   const row = group.locator("tr[data-api=route]", { hasText: "Read one case" });
   await expect(row).toContainText("None of its own");
   await expect(row.locator("details")).toHaveCount(0);
+}
+
+/** The map's square reached by focus and opened by Enter (a plain link, so it works with scripts off too): the route's own page, and the way back. */
+export async function walkSquare(page: Page, press: Press): Promise<void> {
+  const square = page.getByRole("link", { name: "GET /v1/cases/{case_id}: Reads" });
+  await press(page, square);
+  await expect(page).toHaveURL(/[?&]route=GET/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Read one case");
+  await press(page, page.getByRole("link", { name: "API register" }).first());
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("API register");
+}
+
+/** The four views are links: For other systems followed by Enter. */
+export async function walkViews(page: Page, press: Press): Promise<void> {
+  await press(page, page.getByRole("link", { name: "For other systems" }));
+  await expect(page).toHaveURL(/[?&]view=out/);
+  await expect(page.getByRole("heading", { level: 2, name: "For other systems" })).toBeVisible();
 }
 
 /** The filter typed and sent by Enter: the page asked again with the words, fewer routes, the field keeping what was typed. */
@@ -81,7 +100,7 @@ export async function walkFilter(page: Page): Promise<void> {
 
 /** The download link reached and followed by Enter: the browser is given a file of the Conduit's document. */
 export async function walkDownload(page: Page, press: Press): Promise<void> {
-  const link = page.getByRole("link", { name: "Download the list (JSON)" });
+  const link = page.getByRole("link", { name: "Download the register (JSON)" });
   const [download] = await Promise.all([page.waitForEvent("download"), press(page, link)]);
-  expect(download.suggestedFilename()).toBe("api-reference.json");
+  expect(download.suggestedFilename()).toBe("api-register.json");
 }

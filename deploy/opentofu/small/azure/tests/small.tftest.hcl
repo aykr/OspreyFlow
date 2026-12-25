@@ -91,6 +91,8 @@ variables {
   domain               = "osprey.example.org"
   repository           = "https://example.org/ospreyflow.git"
   admin_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINpvmwNByK0aGhbg3Zu/pV3MX4b5P2DW9PBAGNkDhq1P osprey-test" # a throwaway key; its private half was deleted
+  # Documentation ranges (RFC 5737): a network, a single address, and a pair.
+  operator_cidrs = ["203.0.113.0/24", "198.51.100.7/32", "192.0.2.4/31"]
 }
 
 run "only_the_web_ports_are_open_to_the_world" {
@@ -133,6 +135,123 @@ run "the_object_store_is_private_and_encrypted_in_transit" {
     condition     = azurerm_storage_container.media.container_access_type == "private"
     error_message = "the media container is private"
   }
+}
+
+run "the_media_account_answers_only_the_servers_subnet_and_the_operators_ranges" {
+  command = plan
+  assert {
+    condition     = try(azurerm_storage_account.media.network_rules[0].default_action, null) == "Deny"
+    error_message = "the media account refuses every network it is not told to take"
+  }
+  assert {
+    condition     = toset(try(azurerm_storage_account.media.network_rules[0].virtual_network_subnet_ids, null)) == toset([azurerm_subnet.server.id])
+    error_message = "of the virtual network, only the server's subnet reaches the media account"
+  }
+  assert {
+    # Azure takes a single address on a storage account as a bare address, never as a /31 or /32.
+    condition = toset(try(azurerm_storage_account.media.network_rules[0].ip_rules, null)) == toset([
+      "203.0.113.0/24", "198.51.100.7", "192.0.2.4", "192.0.2.5",
+    ])
+    error_message = "the media account takes the operator's ranges, single addresses written bare"
+  }
+  assert {
+    condition     = toset(try(azurerm_storage_account.media.network_rules[0].bypass, null)) == toset(["None"])
+    error_message = "no Azure service is let past the media account's rules"
+  }
+}
+
+run "the_key_vault_answers_only_the_servers_subnet_and_the_operators_ranges" {
+  command = plan
+  assert {
+    condition     = try(azurerm_key_vault.main.network_acls[0].default_action, null) == "Deny"
+    error_message = "the key vault refuses every network it is not told to take"
+  }
+  assert {
+    condition     = toset(try(azurerm_key_vault.main.network_acls[0].virtual_network_subnet_ids, null)) == toset([azurerm_subnet.server.id])
+    error_message = "of the virtual network, only the server's subnet reaches the key vault"
+  }
+  assert {
+    condition = toset(try(azurerm_key_vault.main.network_acls[0].ip_rules, null)) == toset([
+      "203.0.113.0/24", "198.51.100.7/32", "192.0.2.4/31",
+    ])
+    error_message = "the key vault takes the operator's ranges"
+  }
+}
+
+run "the_servers_subnet_reaches_storage_and_key_vault_by_service_endpoint" {
+  command = plan
+  assert {
+    condition     = toset(try(azurerm_subnet.server.service_endpoints, [])) == toset(["Microsoft.KeyVault", "Microsoft.Storage"])
+    error_message = "the server's subnet names itself to the media account and the key vault"
+  }
+}
+
+run "no_operator_range_is_refused" {
+  command = plan
+  variables {
+    operator_cidrs = []
+  }
+  expect_failures = [var.operator_cidrs]
+}
+
+run "the_whole_internet_is_refused" {
+  command = plan
+  variables {
+    operator_cidrs = ["203.0.113.0/24", "0.0.0.0/0"]
+  }
+  expect_failures = [var.operator_cidrs]
+}
+
+# The two ranges below are public, so only the /8 rule refuses them: with it gone, these fail.
+run "a_public_slash_7_is_refused" {
+  command = plan
+  variables {
+    operator_cidrs = ["203.0.113.0/24", "64.0.0.0/7"]
+  }
+  expect_failures = [var.operator_cidrs]
+}
+
+run "a_public_slash_5_is_refused" {
+  command = plan
+  variables {
+    operator_cidrs = ["200.0.0.0/5"]
+  }
+  expect_failures = [var.operator_cidrs]
+}
+
+run "an_address_with_no_prefix_is_refused" {
+  command = plan
+  variables {
+    operator_cidrs = ["203.0.113.7"]
+  }
+  expect_failures = [var.operator_cidrs]
+}
+
+run "an_ipv6_range_is_refused" {
+  # Azure's network rules on a storage account and a key vault take IPv4 only.
+  command = plan
+  variables {
+    operator_cidrs = ["2001:db8::/48"]
+  }
+  expect_failures = [var.operator_cidrs]
+}
+
+run "a_private_range_is_refused" {
+  # Azure refuses private ranges in a storage account's rules; the operator's address is public.
+  command = plan
+  variables {
+    operator_cidrs = ["192.168.1.0/24"]
+  }
+  expect_failures = [var.operator_cidrs]
+}
+
+run "a_range_holding_a_private_range_is_refused" {
+  # 172.0.0.0/8 begins outside 172.16.0.0/12 but holds it: the overlap is refused both ways.
+  command = plan
+  variables {
+    operator_cidrs = ["172.0.0.0/8"]
+  }
+  expect_failures = [var.operator_cidrs]
 }
 
 run "secrets_are_kept_in_a_vault_that_cannot_be_purged_early" {
@@ -212,9 +331,9 @@ run "with_a_zone_the_name_and_its_id_and_bi_names_are_made" {
   }
   assert {
     condition = toset(values(azurerm_dns_a_record.names)[*].name) == toset([
-      "osprey", "id.osprey", "bi.osprey",
+      "osprey", "id.osprey",
     ])
-    error_message = "the three names the front proxy answers each get a record, relative to the zone"
+    error_message = "the two names the front proxy answers each get a record, relative to the zone (bi. went with Superset)"
   }
 }
 

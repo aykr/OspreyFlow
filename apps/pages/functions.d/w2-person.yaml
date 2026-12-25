@@ -1,0 +1,13 @@
+# W2's function id (0.7.7, hand-off 014; slice L2's per-batch file). Read after ../FUNCTIONS.yaml, which no batch edits.
+#
+# The person page (`prototype_person_077.html`, "A person"): a person's records that are probably the same person, across every case
+# the reader may open, opened from a search result. Its read is 0.7.6 item S.3's (`services/api/person_page.py`), which the owner
+# ruled "wire to a page" on 22 December 2026; no route is added. Its route stays empty until a scenario names it, as the dossier's.
+functions:
+  - id: person
+    name: "Search: a person's records, probably the same person, across your cases"
+    where: "apps/pages/server/person.ts, apps/pages/server/views/personWords.ts, apps/pages/views/person.njk"
+    slice: "W2"
+    scenario: ""
+    route: ""
+    status: "planned"

@@ -1,4 +1,6 @@
 import { appendFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 import { buildPackedAssets, viaProxy } from "./helpServer.js";
@@ -20,7 +22,8 @@ import { reportsSeed } from "./reportsSeed.js";
 import { goldenConduit, goldenReaders } from "../support/goldenConduit.js";
 import { startQueueService } from "./alertQueueServer.js";
 
-const OUT = "/private/tmp/claude-502/s/851419096903/scratchpad/probe026b.jsonl";
+// Written to the machine's temporary folder, not a path on one person's Mac.
+const OUT = join(process.env["TMPDIR"] ?? tmpdir(), "probe026b.jsonl");
 
 
 type Entry = { id: string; path: string };

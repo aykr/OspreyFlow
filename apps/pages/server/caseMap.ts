@@ -48,7 +48,6 @@ import { MAP_TABS_WORDS, TAB_KEYS } from "./views/caseMapTabsWords.js";
 import type { Request, Response } from "express";
 import { PLACE_ZOOM } from "@ospreyflow/glass-shared";
 
-import { SessionEnded } from "./accessToken.js";
 import { heatPart } from "./caseMapHeat.js";
 import type { MapPart, MapPartOutput } from "./caseMapParts.js";
 import { drawPart } from "./caseMapDraw.js";
@@ -56,7 +55,8 @@ import { placeCheck } from "./caseMapProvenance.js";
 import { respondPart } from "./caseMapRespond.js";
 import { trailPart } from "./caseMapTrail.js";
 import type { HeatPart } from "./caseMapHeat.js";
-import { ConduitDeadline, ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitDeadline, ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -65,7 +65,7 @@ import { BOUNDARY_WORDS, MAP_HEAT_WORDS } from "./views/batch6MapWords.js";
 import { GRAPH_MAP_WORDS, graphMapHref, playOnGraphMapHref } from "./views/batch7GraphMapWords.js";
 import { caseNameOf } from "./views/liveGraphWords.js";
 import { caseGraphHref } from "./views/casesWords.js";
-import { CASE_MAP_FOLD_WORDS, CASE_MAP_WORDS, MAP_DATES_WORDS, MODULE_WORDS, basemapOf, linksOf, placedOf, readGeometries, readOntology, referencesOf } from "./views/caseMapWords.js";
+import { CASE_MAP_FOLD_WORDS, CASE_MAP_WORDS, MAP_DATES_WORDS, MODULE_WORDS, basemapBuiltOf, basemapOf, linksOf, placedOf, readGeometries, readOntology, referencesOf } from "./views/caseMapWords.js";
 import { legendOf } from "./views/caseMapWords.js";
 import type { DrawnLink, Place, PlaceShape } from "./views/caseMapWords.js";
 import { MAP_STRIP_WORDS } from "./views/caseMapStripWords.js";
@@ -106,12 +106,12 @@ const PARTS: readonly (readonly [string, MapPart])[] = [
   ["trail", trailPart],
 ];
 
-function pageData(places: readonly Place[], links: readonly DrawnLink[], basemap: string | null, worker: string, centre: { lat: number; lng: number; zoom: number } | null, heat?: HeatPart, boundary?: [number, number][], shapes: readonly PlaceShape[] = [], parts: Record<string, unknown> = {}): string {
+function pageData(places: readonly Place[], links: readonly DrawnLink[], basemap: string | null, basemapBuilt: boolean, worker: string, centre: { lat: number; lng: number; zoom: number } | null, heat?: HeatPart, boundary?: [number, number][], shapes: readonly PlaceShape[] = [], parts: Record<string, unknown> = {}): string {
   // The heat layer's cells (0.7.5 batch 6, slice M3), as positions and counts alone: never a bin's id. A drawn boundary's ring (slice M4).
   const cells = heat?.heat !== undefined && "cells" in heat.heat ? { heat: heat.heat.cells } : {};
   const ring = boundary !== undefined && boundary.length > 0 ? { boundary } : {};
   // The places drawn as their own shapes (batch 7, piece 2), by place index: a ring and a height, never an id.
-  return JSON.stringify({ page: "case-map", basemap, worker, centre, places, links, shapes, ...cells, ...ring, ...parts, words: MODULE_WORDS }).replace(/</g, "\\u003c");
+  return JSON.stringify({ page: "case-map", basemap, basemapBuilt, worker, centre, places, links, shapes, ...cells, ...ring, ...parts, words: MODULE_WORDS }).replace(/</g, "\\u003c");
 }
 
 /**
@@ -274,16 +274,18 @@ async function caseMapGet(req: Request, res: Response): Promise<void> {
     void res.status(403).render("case-map", context(RIGHT_NEEDED_WORDS.title, { kind: "right", title: RIGHT_NEEDED_WORDS.title, needed: rightNeeded(right, CASE_MAP_WORDS.rightDoing, { text: CASE_MAP_WORDS.back, href: "/" }) }));
   const settings = req.app.locals["studio"] as Settings;
   const placeKey = req.app.locals["placeCheckKey"] as Buffer | undefined;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return unreadable(503);
-  let conduit: Conduit;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return unreadable(503);
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: case map: the person's access could not be prepared (502)");
     return unreadable();
   }
+  // Signed in and a Conduit set: checked above, with nothing awaited since.
+  if (conduit === undefined) return unreadable(503);
   const call = async (what: Call): Promise<Reply> => {
     try {
       return await conduit(what);
@@ -343,6 +345,8 @@ async function caseMapGet(req: Request, res: Response): Promise<void> {
     const providersReply = await call({ path: v1("map", "providers") });
     if (providersReply.status === 401) throw new Ended();
     const basemap = providersReply.status === 200 ? basemapOf(providersReply.json) : null;
+    // The adviser's 066: a basemap the Conduit says is not built is said so without the module asking for it.
+    const basemapBuilt = providersReply.status === 200 ? basemapBuiltOf(providersReply.json) : true;
     // 4. The geometries, once, for the unique references; none when no node carries one.
     const { byNode, unique } = referencesOf(opened.nodes, ontology);
     let places: Place[] = [];
@@ -372,11 +376,11 @@ async function caseMapGet(req: Request, res: Response): Promise<void> {
     // 6. The place search and the gazetteers (GG5d1).
     const search = await placesPart(call, caseId, mapHref, find);
     const centre = heat.chosen !== undefined ? { ...heat.chosen.centre, zoom: PLACE_ZOOM } : at === undefined ? null : { lat: at.lat, lng: at.lng, zoom: PLACE_ZOOM };
-    const flash = req.session.caseMapSaid;
+    const flash = requestContext(req).pageState.get("caseMapSaid");
     let said: { said: string; refused: boolean } | undefined;
     if (flash !== undefined && flash.mapHref === mapHref) {
       said = { said: flash.said, refused: flash.refused };
-      delete req.session.caseMapSaid;
+      requestContext(req).pageState.clear("caseMapSaid");
     }
     // 7. A drawn boundary (0.7.5 batch 6, slice M4), from this render's places alone.
     const drawnBoundary = boundaryPart(boundaryField, insideField, places, links.drawn, mapHref, shapes);
@@ -507,7 +511,7 @@ async function caseMapGet(req: Request, res: Response): Promise<void> {
         return { open: paneOpen, list, byKey: Object.fromEntries(list.map((t) => [t.key, t.href])) };
       })(),
     };
-    res.render("case-map", context(opened.heading, view, { heatWords: MAP_HEAT_WORDS, pageData: pageData(drawnBoundary.places, drawnBoundary.drawn, basemap, worker, centre, heat, drawnBoundary.ring, drawnBoundary.shapes, partData), draws: true, caseHeading: true }));
+    res.render("case-map", context(opened.heading, view, { heatWords: MAP_HEAT_WORDS, pageData: pageData(drawnBoundary.places, drawnBoundary.drawn, basemap, basemapBuilt, worker, centre, heat, drawnBoundary.ring, drawnBoundary.shapes, partData), draws: true, caseHeading: true }));
   } catch (error) {
     if (error instanceof Ended) return ended();
     if (error instanceof Unreadable) return unreadable();
@@ -551,15 +555,17 @@ async function caseMapPost(req: Request, res: Response): Promise<void> {
   const backShown = back + "&below=shown";
   const failed = (status = 502): void => void res.status(status).render("case-map", context(PLACES_WORDS.changeFailed, { kind: "change-failed", toMap: back, toCase: caseGraphHref(caseId) }));
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) return failed(503);
-  let conduit: Conduit;
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return failed(503);
+  let conduit: Conduit | undefined;
   try {
-    conduit = await conduitFor(settings.forward, auth, settings.log);
+    conduit = await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     return failed();
   }
+  // Signed in and a Conduit set: checked above, with nothing awaited since.
+  if (conduit === undefined) return failed(503);
   let reply: Reply;
   try {
     reply = await conduit({ method: action === "add" ? "PUT" : "DELETE", path: v1("datasets", datasetId, "gazetteers", gazetteerId) });
@@ -573,7 +579,7 @@ async function caseMapPost(req: Request, res: Response): Promise<void> {
   }
   const sentence = (PLACES_WORDS.refused as Record<number, string>)[reply.status];
   if (sentence !== undefined) {
-    req.session.caseMapSaid = { mapHref: backShown, said: sentence, refused: true };
+    requestContext(req).pageState.set("caseMapSaid", { mapHref: backShown, said: sentence, refused: true });
     res.redirect(303, backShown);
     return;
   }
@@ -581,7 +587,7 @@ async function caseMapPost(req: Request, res: Response): Promise<void> {
   if (list === undefined) return failed();
   const name = list.gazetteers.find((g) => g.datasetId === gazetteerId)?.name;
   const said = action === "remove" ? list.said : name === undefined ? null : PLACES_WORDS.addedSaid(name);
-  if (said !== null) req.session.caseMapSaid = { mapHref: backShown, said, refused: false };
+  if (said !== null) requestContext(req).pageState.set("caseMapSaid", { mapHref: backShown, said, refused: false });
   res.redirect(303, backShown);
 }
 

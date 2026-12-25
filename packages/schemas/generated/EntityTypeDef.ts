@@ -20,6 +20,7 @@ export type Values = string[] | null;
 export type Properties = PropertyDef[];
 export type Blocking = string[];
 export type Comparisons = string[];
+export type Hidden = boolean;
 
 export interface EntityTypeDef {
   name: Name;
@@ -31,6 +32,7 @@ export interface EntityTypeDef {
   identifiers?: Identifiers;
   properties?: Properties;
   resolution?: ResolutionConfig | null;
+  hidden?: Hidden;
   [k: string]: unknown;
 }
 /**

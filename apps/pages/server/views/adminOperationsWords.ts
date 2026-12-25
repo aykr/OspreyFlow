@@ -18,6 +18,10 @@ export const WINDOWS = [
   { days: 30, label: "the last 30 days" },
 ] as const;
 
+/** A pipeline's label to join to a verb: a label may be a sentence, and its closing full stop (or question or exclamation mark) would stand
+ * before "is paused" (067). */
+const named = (label: string): string => label.replace(/[.!?\u2026]+\s*$/, "");
+
 export const ADMIN_OPERATIONS_WORDS = {
   title: "Admin: Operations",
   ageing: "What ages, and when",
@@ -43,7 +47,7 @@ export const ADMIN_OPERATIONS_WORDS = {
   // `_named`), and "who made it" is left out on every page but Audit (convention 3): the refusals are counted, their reasons not drawn.
   refusedRuns: (count: number): string => `${formatNumber(count)} ${count === 1 ? "run was" : "runs were"} refused by the scheduler.`,
   refusedReasonsHidden: "Their reasons can name a person, so they are not shown here: Audit records each one.",
-  pausedFor: (label: string, reason: string | null | undefined): string => `${label} is paused${reason ? `: ${reason}` : "."}`,
+  pausedFor: (label: string, reason: string | null | undefined): string => `${named(label)} is paused${reason ? `: ${reason}` : "."}`,
   external: "External triggers",
   // No "Ran as": the Conduit names a run's owner there, and who made it is left out for 0.7.0 (RULINGS.md; the drafts' convention 3).
   externalColumns: ["Started", "Pipeline", "Service identity", "Outcome", "Time"],
@@ -84,10 +88,10 @@ export const ADMIN_OPERATIONS_WORDS = {
   resumeLabel: (label: string): string => `Resume ${label}`,
   runNowLabel: (label: string): string => `Run now: ${label}`,
   changeLabel: (label: string): string => `Change schedule of ${label}`,
-  pausedSaid: (label: string): string => `${label} is paused.`,
-  resumed: (label: string): string => `${label} runs on its schedule again.`,
-  ranNow: (label: string): string => `${label} was run now.`,
-  changed: (label: string, schedule: string): string => `${label} now runs ${schedule}.`,
+  pausedSaid: (label: string): string => `${named(label)} is paused.`,
+  resumed: (label: string): string => `${named(label)} runs on its schedule again.`,
+  ranNow: (label: string): string => `${named(label)} was run now.`,
+  changed: (label: string, schedule: string): string => `${named(label)} now runs ${schedule}.`,
   aSchedule: "The schedule",
   notRun: (detail: string): string => `Not run: ${detail}`,
   changeTitle: (label: string): string => `Change the schedule of ${label}`,
@@ -288,6 +292,8 @@ const isRun = (r: unknown): r is ScheduleRunView =>
   isObject(r) && isString(r["run_id"]) && isString(r["started_at"]) && isString(r["trigger"]) && OUTCOMES.has(r["outcome"] as string) && optionalString(r["slot"]);
 
 export interface ScheduleRow {
+  /** D2: the schedule's dataset, by its id alone; `null` where the Conduit names none. */
+  datasetId: string | null;
   id: string;
   label: string;
   paused: boolean;
@@ -312,8 +318,11 @@ export function schedulesView(body: unknown): ScheduleRow[] | undefined {
     const notes: string[] = [];
     if (s["flagged"] === true) notes.push(ADMIN_OPERATIONS_WORDS.flagged);
     if (paused) notes.push(pauseWords(s["paused_reason"] as string | null | undefined));
+    if (s["dataset_id"] !== undefined && !optionalString(s["dataset_id"])) return undefined;
     rows.push({
       id: s["recipe_id"],
+      // D2 (0.7.7): the schedule's dataset, by its id alone, so the pipeline's own routes are asked (never its name).
+      datasetId: isString(s["dataset_id"]) ? s["dataset_id"] : null,
       label: s["label"],
       paused,
       cron: isString(s["cron"]) ? s["cron"] : "",

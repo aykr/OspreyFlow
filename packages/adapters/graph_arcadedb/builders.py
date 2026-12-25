@@ -31,7 +31,7 @@ from .gremlin_literals import (
     groovy_string_list_literal,
     groovy_string_literal,
 )
-from .naming import physical_edge_labels, physical_type_name
+from .naming import physical_edge_labels, physical_type_labels, physical_type_name
 
 _EDGE_STEP = {"out": "outE", "in": "inE", "both": "bothE"}
 _OTHER_VERTEX_STEP = {"out": "inV", "in": "outV", "both": "otherV"}
@@ -61,7 +61,7 @@ class FindByIdentifierBuilder:
 
     def render_gremlin(self, access: AccessFilter, principal: Principal) -> str:
         has_access = access.gremlin_has_step(principal)
-        type_lit = groovy_string_literal(physical_type_name(self.entity_type))
+        type_lit = _labels(self.entity_type)
         field_lit = groovy_string_literal(self.identifier_field)
         value_lit = groovy_string_literal(self.value)
         return (
@@ -180,7 +180,7 @@ class ListNodesBuilder:
 
     def render_gremlin(self, access: AccessFilter, principal: Principal) -> str:
         has_access = access.gremlin_has_step(principal)
-        type_lit = groovy_string_literal(physical_type_name(self.entity_type))
+        type_lit = _labels(self.entity_type)
         cursor_step = ""
         if self.cursor is not None:
             cursor_lit = groovy_string_literal(self.cursor)
@@ -355,9 +355,9 @@ def render_reach_step_gremlin(
     `render_get_nodes_gremlin`'s is, so the round trips never depend on what the reader may see:
     never `g.V([])`, which is every vertex."""
     has_access = access.gremlin_has_step(principal)
-    label = groovy_string_literal(physical_type_name(target_type))
     source = f"g.V({REACH_RECORDS_PARAM})" if any_record else "g.V().limit(0)"
-    only = f".hasLabel({label})" if last else ""
+    # ET-P (0.7.7): the type's own label and its aliases', so a pending type's nodes are reached.
+    only = f".hasLabel({_labels(target_type)})" if last else ""
     # A `NOT_SAME_AS` judgement is never a step (0.7.6 item 5.19, the owner's ruling of 18 December
     # 2026; ADR-133 Amendment 14): it says two records are different, as on a route.
     never = groovy_string_literal(physical_type_name("NOT_SAME_AS"))
@@ -541,6 +541,31 @@ def render_count_deleted_visible_gremlin(
         else f"g.V({groovy_string_list_literal(list(record_ids))})"
     )
     return f"{source}.{has_access}.values('id').dedup().count()"
+
+
+def render_count_taken_back_links_visible_gremlin(
+    record_ids: Sequence[str], access: AccessFilter, principal: Principal
+) -> str:
+    """`GraphPort.count_taken_back_links_visible` (ADR-046 Amendment 1, item 0.29): the links at
+    `record_ids` that the reader could have read live and that are taken back. The reader's own
+    step, live or deleted (`or(...)` of the two, which differ in their reverted test alone), on the
+    link and on each end, as `render_get_edges_gremlin` puts the live step on all three; then the
+    links the reader reads live now, link and both ends, are left out (`not(...)`): what is left is
+    a link that was taken back, itself or through an end. A superseded link or end is out of both
+    steps. Only a count leaves the query; for no record ids it is still rendered
+    (`g.E().limit(0)`), so an absent id costs the round trip a hidden one does."""
+    live = access.gremlin_has_step(principal)
+    either = f"or(__.{live},__.{access.gremlin_has_step(principal, deleted=True)})"
+    source = (
+        "g.E().limit(0)"
+        if not record_ids
+        else f"g.E({groovy_string_list_literal(list(record_ids))})"
+    )
+    return (
+        f"{source}.{either}.where(outV().{either}).where(inV().{either})"
+        f".not(__.{live}.where(outV().{live}).where(inV().{live}))"
+        ".values('id').dedup().count()"
+    )
 
 
 def render_get_edges_gremlin(
@@ -773,6 +798,12 @@ class NeighbourhoodStatsBuilder:
         )
 
 
+def _labels(entity_type: str) -> str:
+    """A node-type filter's labels, as `hasLabel`'s arguments: the type's own and its aliases'
+    (ET-P)."""
+    return ",".join(groovy_string_literal(label) for label in physical_type_labels(entity_type))
+
+
 def _pin(node: PatternNode) -> str:
     """A pinned variable binds that one node: the analyst's "this node", not its type."""
     return f'.has("id",{groovy_string_literal(node.node_id)})' if node.node_id else ""
@@ -880,8 +911,7 @@ class MatchBuilder:
         first = self.pattern.nodes[0]
         steps = ["g.V()"]
         if first.entity_type:
-            physical_first = physical_type_name(first.entity_type)
-            steps.append(f".hasLabel({groovy_string_literal(physical_first)})")
+            steps.append(f".hasLabel({_labels(first.entity_type)})")
         steps.append(_pin(first))
         steps.append(_where(first))
         steps.append(f".{has_access}")
@@ -895,7 +925,7 @@ class MatchBuilder:
             node = node_by_var.get(var)
             if node and node.entity_type:
                 steps.append(
-                    f".hasLabel({groovy_string_literal(physical_type_name(node.entity_type))})"
+                    f".hasLabel({_labels(node.entity_type)})"
                 )
             if node:
                 steps.append(_pin(node))
@@ -1056,7 +1086,7 @@ class MatchBuilder:
         steps = ["g.V()"]
         if primary.entity_type:
             steps.append(
-                f".hasLabel({groovy_string_literal(physical_type_name(primary.entity_type))})"
+                f".hasLabel({_labels(primary.entity_type)})"
             )
         if primary.node_id:
             steps.append(f'.has("id",{groovy_string_literal(primary.node_id)})')
@@ -1073,7 +1103,7 @@ class MatchBuilder:
             steps.append(f".{has_access}")
             if to_node and to_node.entity_type:
                 steps.append(
-                    f".hasLabel({groovy_string_literal(physical_type_name(to_node.entity_type))})"
+                    f".hasLabel({_labels(to_node.entity_type)})"
                 )
             if to_node:
                 steps.append(_where(to_node))
@@ -1144,7 +1174,7 @@ class MostConnectedBuilder:
         label = (
             ""
             if self.entity_type is None
-            else f".hasLabel({groovy_string_literal(physical_type_name(self.entity_type))})"
+            else f".hasLabel({_labels(self.entity_type)})"
         )
         return f"g.V(){label}.{has_access}"
 

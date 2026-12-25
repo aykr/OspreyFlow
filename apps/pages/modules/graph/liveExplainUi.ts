@@ -5,10 +5,12 @@
 // `createElement` and text set with `textContent` (decision 3); no id of an item or a group is ever written into the page.
 import type { WorkingSetGraph } from "@ospreyflow/glass-shared";
 
-import { EXPLAIN_WORDS, explainCalls, groupOf, pairRows } from "./liveExplain.js";
-import type { PairRow } from "./liveExplain.js";
+import { EXPLAIN_WORDS, groupOf } from "./liveExplain.js";
+import type { MatchPanel } from "./liveMatchUi.js";
 
 export interface ExplainContext {
+  /** W1 (0.7.7; M1, D-376): the match panel, which draws *Explain the cluster* from `GET …/clusters/{cluster}/explained`. */
+  panel: MatchPanel;
   caseId: string;
   csrf: string;
   canvas: HTMLElement;
@@ -35,114 +37,15 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLE
   return made;
 };
 
-function comparisonsTable(row: PairRow): HTMLTableElement {
-  const table = el("table");
-  table.className = "govuk-table live-explain__comparisons";
-  table.append(el("caption", `${EXPLAIN_WORDS.headers.comparisons}: ${EXPLAIN_WORDS.pairOf(row.items[0], row.items[1])}`));
-  const head = el("thead");
-  const headRow = el("tr");
-  for (const header of [EXPLAIN_WORDS.comparison, EXPLAIN_WORDS.weight]) {
-    const th = el("th", header);
-    th.scope = "col";
-    headRow.append(th);
-  }
-  head.append(headRow);
-  const body = el("tbody");
-  for (const comparison of row.comparisons) {
-    const tr = el("tr");
-    const th = el("th", comparison.name);
-    th.scope = "row";
-    tr.append(th, el("td", comparison.weight));
-    body.append(tr);
-  }
-  table.append(head, body);
-  return table;
-}
-
-function pairsTable(rows: readonly PairRow[]): HTMLTableElement {
-  const table = el("table");
-  table.className = "govuk-table live-explain__pairs";
-  table.append(el("caption", EXPLAIN_WORDS.caption));
-  const head = el("thead");
-  const headRow = el("tr");
-  const h = EXPLAIN_WORDS.headers;
-  for (const header of [h.items, h.link, h.basis, h.meets, h.comparisons]) {
-    const th = el("th", header);
-    th.scope = "col";
-    headRow.append(th);
-  }
-  head.append(headRow);
-  const body = el("tbody");
-  for (const row of rows) {
-    const tr = el("tr");
-    const th = el("th", EXPLAIN_WORDS.pairOf(row.items[0], row.items[1]));
-    th.scope = "row";
-    const comparisons = el("td");
-    if (row.comparisons.length > 0) comparisons.append(comparisonsTable(row));
-    tr.append(th, el("td", row.link), el("td", row.basis), el("td", row.meets), comparisons);
-    body.append(tr);
-  }
-  table.append(head, body);
-  return table;
-}
-
 export function attachExplain(ctx: ExplainContext): ExplainHandle {
-  const calls = explainCalls(ctx.caseId, ctx.csrf);
-  const panel = byId("live-explain");
-  const heading = byId("live-explain-heading");
-  const status = byId("live-explain-status");
-  const tableBox = byId("live-explain-table");
   const groupBox = byId("live-graph-panel-group");
   const strictnessSaid = byId("match-strictness-changed");
   // With scripts on the explanation is offered, so the section's scripts-off sentence goes.
   byId("match-strictness-explain-scripts")?.setAttribute("hidden", "");
-  /** Each ask's number: an answer to an older ask is not drawn. */
-  let asked = 0;
-
-  const close = (): void => {
-    asked += 1;
-    if (!panel) return;
-    const hadFocus = panel.contains(document.activeElement);
-    panel.hidden = true;
-    tableBox?.replaceChildren();
-    if (status) status.textContent = "";
-    if (hadFocus) ctx.canvas.focus();
-  };
-  const open = (clusterId: string): void => {
-    if (!panel || !heading || !status || !tableBox) return;
-    const mine = (asked += 1);
-    tableBox.replaceChildren();
-    status.textContent = EXPLAIN_WORDS.asking;
-    panel.hidden = false;
-    heading.focus();
-    void calls.explain(clusterId).then((answer) => {
-      if (mine !== asked) return;
-      const graph = ctx.graph();
-      if ("gone" in answer) {
-        close();
-        ctx.canvas.focus();
-        ctx.say(answer.gone);
-        return;
-      }
-      if ("refused" in answer || !graph) {
-        status.textContent = "refused" in answer ? answer.refused : EXPLAIN_WORDS.failed;
-        return;
-      }
-      const rows = pairRows(answer.explanation, graph, ctx.labelOf);
-      status.textContent = rows.length === 0 ? EXPLAIN_WORDS.noneShown : "";
-      if (rows.length > 0) tableBox.replaceChildren(pairsTable(rows));
-    });
-  };
-  panel?.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    close();
-    ctx.canvas.focus();
-  });
-  panel?.querySelector('button[data-action="explain-close"]')?.addEventListener("click", () => {
-    close();
-    ctx.canvas.focus();
-  });
+  // W1 (0.7.7; Q3 (a)): the group's explanation is the match panel's *Explain the cluster*; the old table of pairs goes.
+  // The panel keeps the page's own heading for a group's explanation ("Why these are shown as one", the template's `explainTitle`).
+  const title = byId("live-explain-heading")?.textContent ?? undefined;
+  const open = (clusterId: string): void => ctx.panel.openCluster(clusterId, title);
 
   return {
     panelFor(nodeId) {
@@ -165,7 +68,8 @@ export function attachExplain(ctx: ExplainContext): ExplainHandle {
       return group === null ? [] : [{ says: EXPLAIN_WORDS.offer, act: () => open(group.clusterId) }];
     },
     reprojected(reason) {
-      if (panel && !panel.hidden) close();
+      // A group's explanation is stale once the case's matches change; the match panel on a link stays, to say what was recorded.
+      if (ctx.panel.showsAGroup()) ctx.panel.close();
       ctx.say(EXPLAIN_WORDS.changed);
       if (reason === "resolution_threshold" && strictnessSaid) strictnessSaid.textContent = EXPLAIN_WORDS.strictnessChanged;
     },

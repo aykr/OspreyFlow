@@ -393,7 +393,8 @@ locals {
       }
     }
   }
-  names = [var.domain, "id.${var.domain}", "bi.${var.domain}"]
+  # The name and the sign-in's `id.` name: the dashboards' `bi.` went with Superset in 0.7.6 (ADR-156).
+  names = [var.domain, "id.${var.domain}"]
 }
 
 data "aws_route53_zone" "names" {

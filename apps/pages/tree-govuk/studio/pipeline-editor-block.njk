@@ -6,7 +6,7 @@
 {% from "studio/pipeline-editor-macros.njk" import carried with context %}
 <section class="pipeline-editor-block" aria-label="{{ ew.blockLabel }}">
 <div class="pipeline-editor-block__bar">
-<a class="govuk-link" href="{{ ed.backToMapHref }}">{{ ew.backToMap }}</a>
+<a class="govuk-button govuk-button--secondary" data-module="govuk-button" draggable="false" href="{{ ed.backToMapHref }}">{{ ew.backToMap }}</a>
 {% if ed.renameOffered %}<form method="post" action="/studio/pipelines" class="pipeline-editor-block__name{% if ed.renameRefusal %} govuk-form-group--error{% endif %}" novalidate>{{ carried(ed) }}<label class="pipeline-editor-block__label" for="pipeline-name">{{ ew.pipelineLabel }}</label> {% if ed.renameRefusal %}<p class="govuk-error-message" id="pipeline-name-error"><span class="govuk-visually-hidden">Error:</span> {{ ed.renameRefusal }}</p>{% endif %}<input class="govuk-input govuk-input--width-20{% if ed.renameRefusal %} govuk-input--error{% endif %}" id="pipeline-name" name="label" type="text" maxlength="200" spellcheck="false"{% if ed.renameRefusal %} aria-describedby="pipeline-name-error"{% endif %} value="{{ ed.name or pv.pipeline.name }}"> <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="rename">{{ ew.rename.button }}</button></form>
 {% else %}<p class="pipeline-editor-block__name"><span class="pipeline-editor-block__label">{{ ew.pipelineLabel }}</span> <strong>{{ ed.name or pv.pipeline.name }}</strong></p>{% endif %}
 <strong class="govuk-tag govuk-tag--grey pipeline-editor-block__status">{{ pv.pipeline.status }}</strong>

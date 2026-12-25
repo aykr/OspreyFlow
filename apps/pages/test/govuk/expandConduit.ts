@@ -1,6 +1,6 @@
 /**
  * The fixture Conduit's working-set routes for the live graph page's expansion cases (slice GG2f1a; scenario GW27 onward), answered in
- * front of the cases fixture by `liveGraphServer.ts`'s front server, so the page's real `/v1` forwarder (`server/forward.ts`) carries
+ * front of the cases fixture by `liveGraphServer.ts`'s front server, so the page's real `/v1` forwarder (`areas/shell/server/forward.ts`) carries
  * every call, with the person's bearer added on the server.
  *
  * **It refuses as the real routes do (rule 15's second example), in their order** (`services/api/app.py`):

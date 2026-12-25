@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import { goldenConduit, goldenReaders } from "../../support/goldenConduit.js";
 import type { GoldenConduit } from "../../support/goldenConduit.js";
 import { startQueueService } from "../alertQueueServer.js";
-import { buildScratchAssets, viaProxy } from "../helpServer.js";
+import { buildPackedAssets, buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets, Govuk } from "../helpServer.js";
 
 let assets: Assets;
@@ -37,7 +37,7 @@ test.describe("Trends with scripts", () => {
       await page.goto(`${s.base}/session/sign-in`);
       conduit.misses.splice(0); // Home's reads, where signing in lands (its case card's queue and counts), are not this page's
       await page.goto(`${s.base}${PAGE}`);
-      await page.getByRole("link", { name: "Ferry crossings" }).focus();
+      await page.getByRole("link", { name: "Ferry crossings", exact: true }).focus();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("heading", { level: 2, name: "Ferry crossings", exact: true })).toBeVisible();
       await expect(page.getByRole("table")).toBeVisible();
@@ -76,6 +76,36 @@ test.describe("Trends with scripts", () => {
       expect(conduit.misses.filter((m) => !m.url.includes("/dossiers/dossier-harbour") && !m.url.endsWith("/purpose") && !m.url.endsWith("/case-estuary")).map((m) => `${m.method} ${m.url}`)).toEqual([]);
       expect(conduit.calls.some((c) => c.method === "POST" && c.url.endsWith("/dossiers/dossier-harbour/results"))).toBe(true);
     });
+  });
+});
+
+test.describe("Trends' charts on the list with scripts (0.7.7 p43)", () => {
+  test("TK7: the list's cards are styled charts, and Enter on a card's The figures as a table opens its table; Enter on its name opens the trend", async ({ page }) => {
+    // The packed assets (the GOV.UK pack's stylesheet joined in, as the build joins it), so that the chart's styles are the page's own.
+    const packed = await buildPackedAssets();
+    const conduit = await goldenConduit(ROUTES, Object.fromEntries(goldenReaders(ROUTES).map((r, n) => [r, `tok-trends-p43-${n}-${r}`])));
+    const s = await startQueueService(packed, conduit.url, conduit.tokens["trend-many"] as string);
+    try {
+      await page.goto(`${s.base}/session/sign-in`);
+      conduit.misses.splice(0); // Home's reads, where signing in lands (its case card's queue and counts), are not this page's
+      await page.goto(`${s.base}${PAGE}`);
+      const card = page.locator("li.app-trend-card").first();
+      // The bars are the chart token's colour, not the black of no style (hand-off 019), and the chart no wider than its natural size.
+      const bar = card.locator("rect.pack-trend__bar").nth(3);
+      expect(await bar.evaluate((el) => getComputedStyle(el).fill)).not.toBe("rgb(0, 0, 0)");
+      expect((await card.locator("svg.pack-trend__chart").boundingBox())?.width ?? 0).toBeLessThanOrEqual(630);
+      await expect(card.getByRole("table")).toBeHidden();
+      await card.getByText("The figures as a table").focus();
+      await page.keyboard.press("Enter");
+      await expect(card.getByRole("table")).toBeVisible();
+      await card.getByRole("link", { name: "Ferry crossings", exact: true }).focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("heading", { level: 2, name: "Ferry crossings", exact: true })).toBeVisible();
+      expect(conduit.misses.map((m) => `${m.method} ${m.url}`)).toEqual([]);
+    } finally {
+      await s.stop();
+      await conduit.stop();
+    }
   });
 });
 

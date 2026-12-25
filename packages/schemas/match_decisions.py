@@ -28,7 +28,9 @@ class ConfirmInput(BaseModel):
 
     node_a: str = Field(min_length=1)
     node_b: str = Field(min_length=1)
-    board_id: str = Field(min_length=1)
+    #: The person's own sketch to place both on; none (M1, 0.7.7: the graph's one press) is their
+    #: *Confirmed matches* sketch in the case, made on first use.
+    board_id: str | None = Field(default=None, min_length=1)
     reason: str | None = Field(default=None, max_length=1000)
 
 
@@ -37,14 +39,25 @@ class PairDecision(BaseModel):
     node_b: str
     decision: Literal["not_same"]
     reason: str
-    #: The pair's score when the decision was made (its best visible `SAME_AS`).
-    score_at: float = Field(ge=0, le=1)
+    #: The pair's score when the decision was made (its best visible `SAME_AS`); `None` for two
+    #: items with no probable match between them, split as `resolution/split` splits them (M1,
+    #: 0.7.7).
+    score_at: float | None = Field(default=None, ge=0, le=1)
     decided_by: str
     decided_at: datetime
+    #: Who decided it, by name, as the page names people elsewhere (008, 22 December 2026).
+    decided_by_name: str | None = None
+    #: The reader's own decision: only this one is "You said:"; another analyst's is shown with
+    #: their name, never as the reader's (008 point 1).
+    yours: bool = False
     #: The pair's score now, as the reader's read gives it; `None` when no link is left.
     current_score: float | None = Field(default=None, ge=0, le=1)
     #: A later run changed the score: the match is shown again for a new decision.
     score_changed: bool = False
+    #: Whether the decision is kept, to show the match again when a run changes its score (M1,
+    #: 0.7.7): only for a pair with a probable match; two items with none are split and nothing is
+    #: kept.
+    kept: bool = True
 
 
 class PairDecisions(BaseModel):

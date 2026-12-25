@@ -40,7 +40,7 @@ import { utcStampOf } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { BOARDS_WORDS, CENSUS, MAY_BE_ABSENT, NOT_SENT, REQUIRED, boardHref, boardView, boardsHref, limitView, listView } from "../../server/views/boardsWords.js";
 import { CASES_WORDS } from "../../server/views/casesWords.js";
 import { casePartLinks } from "../../server/views/casePartsWords.js";
@@ -55,6 +55,7 @@ import { sharedPackageEntries } from "../../scripts/sharedEntries.mjs";
 import { closedAddress } from "./pageChecks.js";
 import { withoutCaseBar } from "../support/caseBar.js";
 import { saidTwice, withVisibleCaptions } from "../support/saidTwice.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CORE = join(PAGES_DIR, "..", "..");
@@ -152,7 +153,7 @@ interface WorldOptions extends Partial<Omit<BoardsConduitOptions, "readers">> {
 }
 
 /** A reader offered no write (slice GG4c): the right to investigate and not the right to draw, so each page is the read-only one. */
-const READER_ONLY: WorldOptions = { rights: ["investigate"] };
+const READER_ONLY: WorldOptions = { rights: [...INVESTIGATE_PARTS] };
 
 async function world(options: WorldOptions = {}): Promise<World> {
   const token = bearer();
@@ -160,7 +161,7 @@ async function world(options: WorldOptions = {}): Promise<World> {
     token,
     id: options.as ?? ALEX,
     unit: UNIT,
-    rights: options.rights ?? ["investigate", "submit_data"],
+    rights: options.rights ?? [...INVESTIGATE_PARTS, "submit_data"],
     cases: options.levels ?? [CASE, "c-other", "c-elsewhere"],
     clearance: "OFFICIAL-SENSITIVE",
   };
@@ -319,6 +320,7 @@ const refusalProblems = (refused: { status: number; text: string }, unknown: { s
 /** Words and identifiers the page must never show: the Conduit's refusals, a right's name, an account's, a document's or an item's id,
  * what the reader may not see, a property of a drawn item, and any word that a thing is hidden or not shared. */
 const NEVER = [
+  // S1: the retired right's code is kept on purpose: a word the page must never show (`no-retired-right-in-fixtures.test.ts` allows it).
   "investigation_not_found", "board_not_found", "right_required", "investigate", "acct-", "doc-", "i-tall", "layer-of-the-case", "ds-ledger",
   "Hidden informant", "Meets", "Drives", "Blake's own lead", "Blake's private board", "Another case's board", "SECRET<", "not this name", "9-000-001",
   "hidden", "Hidden", "not shared", "Old lead", "Gone lead", "ceiling", "A document of the case", UNIT,
@@ -333,7 +335,7 @@ const hiddenProblems = (html: string): string[] =>
  * adds the creator's Arrange form and the drop's picture form, whose `action` fields are set aside as GG4c's are, with the drop form's
  * empty `node` (the module fills it) and the `hidden` attribute on the two parts only a script shows, each as written. */
 const FORM_FIELDS =
-  /<input type="hidden" name="_csrf" value="[A-Za-z0-9_-]+">|<input type="hidden" name="action" value="(?:make|share|delete|arrange|upload-picture|choose-board)">|<input type="hidden" name="(?:case|board)" value="[^"]+">|<p id="board-choose" hidden>|<input type="hidden" name="node" value="">|<p class="board-hint" id="board-hint" hidden>|<section class="board-drop" id="board-drop" hidden aria-labelledby="board-drop-title">| href="\/cases\/boards\?case=[^"&]+&amp;board=[^"&]+&amp;(?:change|withdraw|picture)=[^"&]+"/g;
+  /<input type="hidden" name="_csrf" value="[A-Za-z0-9_-]+">|<input type="hidden" name="action" value="(?:make|share|delete|arrange|upload-picture|choose-board|expand|take-off|take-off-again)">|<input type="hidden" name="node" value="n-[a-z0-9-]+">|<form method="post" action="[^"]+" class="board-takeoff" id="board-takeoff" hidden novalidate>|<input type="hidden" name="(?:case|board)" value="[^"]+">|<p id="board-choose" hidden>|<input type="hidden" name="node" value="">|<p class="board-hint" id="board-hint" hidden>|<section class="board-drop" id="board-drop" hidden aria-labelledby="board-drop-title">| href="\/cases\/boards\?case=[^"&]+&amp;board=[^"&]+&amp;(?:change|withdraw|picture)=[^"&]+"/g;
 const neverProblems = (html: string): string[] => NEVER.filter((word) => mainOf(withoutCaseBar(html)).replace(FORM_FIELDS, "").replace(/\sclass="[^"]*"/g, "").includes(word)).map((word) => `the page shows ${JSON.stringify(word)}`);
 
 // ------------------------------------------------------------------------------------------------ what the page should draw
@@ -461,10 +463,13 @@ function boardProblems(html: string, w: World, boardId: string): string[] {
   if (loadedItems.length > 0) {
     if (!loadedTable) found.push("no table of loaded items");
     else {
-      if (JSON.stringify(loadedTable.columns) !== JSON.stringify(BOARDS_WORDS.loadedColumns)) found.push(`the loaded columns are ${JSON.stringify(loadedTable.columns)}`);
+      // 0.7.7 W7 (seat 2 030): a reader who may draw sees an Actions column, with Take off this sketch for each item, named by it.
+      const actions = loadedTable.columns.length === BOARDS_WORDS.loadedColumns.length + 1;
+      const columns = actions ? [...BOARDS_WORDS.loadedColumns, BOARDS_WORDS.actionsColumn] : BOARDS_WORDS.loadedColumns;
+      if (JSON.stringify(loadedTable.columns) !== JSON.stringify(columns)) found.push(`the loaded columns are ${JSON.stringify(loadedTable.columns)}`);
       if (loadedTable.rows.length !== loadedItems.length) found.push(`${loadedTable.rows.length} loaded rows for ${loadedItems.length} loaded items sent`);
       loadedItems.forEach((item, i) => {
-        const want = [`${labelOf(item)} ${BOARDS_WORDS.loadedNote}`, item.type, item.marking];
+        const want = [`${labelOf(item)} ${BOARDS_WORDS.loadedNote}`, item.type, item.marking, ...(actions ? [`${BOARDS_WORDS.takeOffButton} ${labelOf(item)}`] : [])];
         if (JSON.stringify(loadedTable.rows[i]?.cells) !== JSON.stringify(want)) found.push(`loaded row ${i} is ${JSON.stringify(loadedTable.rows[i]?.cells)}, not ${JSON.stringify(want)}`);
       });
     }
@@ -553,7 +558,7 @@ const AMERICAN = /\b(?:color|colors|organization|organizations|center|centers|au
 
 // ------------------------------------------------------------------------------------------------ the bodies, for the census and the reader
 
-const sampleReader: Reader = { token: "t", id: ALEX, unit: UNIT, rights: ["investigate"], cases: [CASE], clearance: "OFFICIAL-SENSITIVE" };
+const sampleReader: Reader = { token: "t", id: ALEX, unit: UNIT, rights: [...INVESTIGATE_PARTS], cases: [CASE], clearance: "OFFICIAL-SENSITIVE" };
 const sampleOptions: BoardsConduitOptions = { readers: [sampleReader], cases: CASES, boards: BOARDS, items: ITEMS, links: LINKS };
 const listBody = (): Record<string, unknown>[] => ALEXS.map((id) => boardOf(boardById(id), sampleReader, sampleOptions));
 const openedBody = (): Record<string, unknown> => JSON.parse(JSON.stringify(openedOf(boardById("b-quay"), sampleReader, sampleOptions, UNIT))) as Record<string, unknown>;
@@ -580,6 +585,8 @@ const OTHER: Record<string, Record<string, unknown>> = {
     items: {},
     layout: {},
     missing: 4,
+    // ET-S (0.7.7): a type the case proposed: its items say so.
+    proposed_node_types: { Person: "object" },
     node_types: [],
     link_types: [],
     markings: [],
@@ -949,7 +956,8 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
       unrighted.conduit.calls.splice(0);
       const res = await getAs(unrighted, path);
       expect(res.status, path).toBe(403);
-      expect(mainText(res.text), path).toContain("You need the right to investigate. Ask an administrator to give it to you.");
+      // S1-P: the boards' routes ask the sketches' part, which the refusal names as Admin does.
+      expect(mainText(res.text), path).toContain("You need the right “Work boards”. Ask an administrator to give it to you.");
       // The refusal, then the way back's read of the person's rights (`wayBack.ts`; true whatever the case).
       expect(calls(unrighted.conduit), path).toHaveLength(2);
     }
@@ -1097,7 +1105,7 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
         tried += 1;
       }
     }
-    expect(tried).toBe(79); // BoardOpened.may_promote went with the Promote… sheet (FC8)
+    expect(tried).toBe(80); // BoardOpened.may_promote went with the Promote… sheet (FC8); proposed_node_types came with ET-S
     // A field that may be absent from what is sent is not required, and is still read strictly when it is there.
     expect(MAY_BE_ABSENT).toEqual(["Provenance.drawn", "Provenance.gazetteer", "Provenance.marking_stated"]);
     expect(NOT_SENT).toEqual(["Edge.weight_components"]);
@@ -1451,8 +1459,8 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
       expect((await ask(`/v1/investigations/${CASE}/brief`, as)).status).toBe(500);
       expect(await ask("/v1/boards", as)).toEqual({ status: 404, body: { detail: "Not Found" } });
       // The right is checked before the case's gate and the board, as the route-level dependency runs first.
-      expect(await ask(`/v1/investigations/c-no-such-case/boards`, as)).toEqual({ status: 403, body: rightRefusal("investigate") });
-      expect(await ask(`${base}/b-no-such-board`, as)).toEqual({ status: 403, body: rightRefusal("investigate") });
+      expect(await ask(`/v1/investigations/c-no-such-case/boards`, as)).toEqual({ status: 403, body: rightRefusal("work_boards") });
+      expect(await ask(`${base}/b-no-such-board`, as)).toEqual({ status: 403, body: rightRefusal("work_boards") });
       expect(await ask(base, { method: "POST", ...as })).toEqual({ status: 403, body: rightRefusal("submit_data") });
       const w2 = await world();
       const as2 = { headers: { Authorization: `Bearer ${w2.reader.token}` } };

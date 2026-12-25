@@ -1,5 +1,5 @@
-// The Admin area's calls (`06_DECISIONS.md` ADR-110 Amendment 1, ADR-112): people's roles,
-// dashboard identities and the system's health, all through the Conduit — never the identity
+// The Admin area's calls (`06_DECISIONS.md` ADR-110 Amendment 1, ADR-112): people's roles
+// and the system's health, all through the Conduit — never the identity
 // provider directly. Shapes are the generated ones.
 import { rightName, rolesHolding, whyNotByRole, type Right } from "../help/roles";
 import type {
@@ -19,7 +19,6 @@ import type {
   AdminDatasetAuthors,
   AdminDatasetCases,
   AdminSchedule,
-  DashboardIdentity,
   DatasetOwnerSetting,
   DemoPackStatus,
   InviteInput,
@@ -28,7 +27,6 @@ import type {
   OrganisationArrival,
   PersonAccount,
   PersonOwnership,
-  RegisteredDashboard,
   ScheduleRunView,
   SignInDelivery,
   SignInKind,
@@ -44,9 +42,6 @@ export interface AdminApi {
 async function failure(response: Response): Promise<Error> {
   const body = (await response.json().catch(() => ({}))) as { error?: string; detail?: unknown };
   const detail = body.detail as { error?: string; clearance?: string; codes?: string[] } | string | undefined;
-  if (typeof detail === "object" && detail?.error === "dashboard_above_your_clearance") {
-    return new Error(`A dashboard cannot read above your own clearance (${detail.clearance} asked).`);
-  }
   // ADR-114 Amendment 5: nobody is given more than the administrator holds.
   if (typeof detail === "object" && detail?.error === "above_your_clearance") {
     return new Error(`You cannot give a clearance above your own (${detail.clearance} asked).`);
@@ -71,7 +66,6 @@ async function failure(response: Response): Promise<Error> {
   if (body.error === "run_refused" && typeof detail === "string") return new Error(`Not run: ${detail}`);
   if (body.error === "schedule_refused" && typeof detail === "string") return new Error(detail);
   if (body.error === "person_exists") return new Error("That sign-in name or email address is already held.");
-  if (body.error === "dashboard_exists") return new Error("A dashboard of that name is already registered.");
   if (body.error === "not_allowed" && typeof detail === "string") return new Error(detail);
   if (body.error === "identity_provider_refused" && typeof detail === "string") return new Error(detail);
   if (body.error === "dataset_not_found") return new Error("That dataset is no longer there.");
@@ -133,8 +127,6 @@ export const signInKind = (api: AdminApi) => call<SignInKind>(api, "sign-in");
 export const guestSignIn = (api: AdminApi) => call<GuestSignIn>(api, "sign-in/guests");
 export const setGuestSignIn = (api: AdminApi, admitted: boolean) =>
   call<GuestSignIn>(api, "sign-in/guests", { method: "PUT", body: JSON.stringify({ admitted }) });
-// ADR-148 Amendment 10: Admin › Dashboards' own copy, behind manage_dashboards.
-export const dashboardsSignInKind = (api: AdminApi) => call<SignInKind>(api, "dashboards/sign-in");
 export const addPersonByObjectId = (api: AdminApi, objectId: string) =>
   call<PersonAccount>(api, "people/by-object-id", { method: "POST", body: JSON.stringify({ object_id: objectId }) });
 export const setAccess = (api: AdminApi, userId: string, access: PersonAccessInput) =>
@@ -152,15 +144,6 @@ export const removePerson = (api: AdminApi, userId: string) =>
 export const listArrivals = (api: AdminApi) => call<OrganisationArrival[]>(api, "organisation-arrivals");
 export const linkOrganisation = (api: AdminApi, userId: string, subject: string) =>
   call<PersonAccount>(api, person(userId, "organisation-link"), { method: "POST", body: JSON.stringify({ subject }) });
-export const listDashboards = (api: AdminApi) => call<DashboardIdentity[]>(api, "dashboards");
-export const registerDashboard = (api: AdminApi, name: string, clearance: string, orgUnit: string, applicationId?: string) =>
-  call<RegisteredDashboard>(api, "dashboards", {
-    method: "POST",
-    // ADR-148 Amendment 10: on Entra ID, the dashboard's own app registration's application id.
-    body: JSON.stringify({ name, clearance, org_unit: orgUnit, ...(applicationId ? { application_id: applicationId } : {}) }),
-  });
-export const removeDashboard = (api: AdminApi, clientId: string) =>
-  call<void>(api, `dashboards/${encodeURIComponent(clientId)}`, { method: "DELETE" });
 export const listDemoPacks = (api: AdminApi) => call<DemoPackStatus[]>(api, "demo-packs");
 export const systemStatus = (api: AdminApi) => call<SystemStatus>(api, "system");
 // ADR-136 decision 2: each dataset's egress, set by an administrator, audited by the Conduit.

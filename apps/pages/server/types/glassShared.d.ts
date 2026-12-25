@@ -27,6 +27,17 @@ export function rightName(right: string): string;
  * build accepts what the root typecheck, which reads the package's own union, holds to a real right's name. */
 export type Right = string;
 export function rightSays(right: string): string;
+/** S1 (0.7.7; ADR-112 Amendment 19): a person's rights with each split whole read as its parts, as the Conduit reads them
+ * (`packages/glass-shared/src/admin/splitRights.ts`): `server/admin/page.ts`, `server/mayDo.ts` and `server/places.ts` read
+ * the rights through it. */
+export function withParts(rights: Iterable<string>): string[];
+/** S1 (adviser 030 row 1): the rights as a role holds them, each split whole read as its parts (`withParts`' reading, since no
+ * one's rights name `investigate`, adviser 029),
+ * and the wholes no role may name (`splitRights.ts`): Admin › Roles' form reads a role through them (`views/adminRolesWords.ts`). */
+export function asParts(rights: Iterable<string>): string[];
+export const RETIRED_WHOLES: readonly string[];
+/** The pairs no role may hold both of (`admin/roleOffer.ts`, from `roleTable.json`): the first proposes, the second approves. */
+export const FORBIDDEN_PAIRS: readonly (readonly [string, string])[];
 
 /** The shared package's words for a pack and a trend (`packages/glass-shared/src/reports/packText.ts`), for another server file
  * that imports the package (`server/views/packTrendsWords.ts`: trends shown together, slice GR4a), bundled with it as `helpWords.ts` is. */
@@ -651,21 +662,6 @@ export function actionWords(action: string): string;
 export function entryWords(entry: AuditEntryShape): string;
 export function auditQueryOf(form: AuditForm, offset: number): AuditQuery;
 
-/*
- * Admin › Dashboard identities' words (slice AD3g): `packages/glass-shared/src/admin/dashboardWords.ts`, moved out of the React
- * `admin/sections/Dashboards.tsx`. The identity is `DashboardIdentity`'s shape as far as `feedFreshness` reads it.
- * `test/govuk/admin-dashboards.test.ts` holds each to the package's own type.
- */
-export const ENTRA_DASHBOARD_ROLE: string;
-export function entraRegistered(applicationId: string): string;
-export interface DashboardFreshnessShape {
-  last_pulled?: string | null;
-  last_failure?: string | null;
-  failed_at?: string | null;
-  cases_pulled?: number;
-}
-export function feedFreshness(d: DashboardFreshnessShape): { text: string; failing: boolean };
-
 /** The map's plain geometry steps (`packages/glass-shared/src/map/geometries.ts`, slice GG5b2), for the case map's words
  * (`server/views/caseMapWords.ts`), bundled with the package as `helpWords.ts` is. `test/govuk/case-map.test.ts` holds these to the
  * package's own types (MP33). */
@@ -798,6 +794,8 @@ export interface InspectorItem {
   text: string;
   lines: string[];
   link?: { href: string; words: string; name: string; go?: string };
+  add?: InspectorAction;
+  inCase?: string;
   links?: { href: string; words: string; name: string }[];
 }
 export interface InspectorForm {
@@ -812,8 +810,11 @@ export interface InspectorForm {
   cancel?: { href: string; words: string };
 }
 export interface InspectorAction {
-  kind: "events" | "contacts" | "change-link";
+  kind: "events" | "contacts" | "change-link" | "add-pair";
   words: string;
+  name?: string;
+  otherId?: string;
+  who?: string;
   href: string;
   offset?: number;
   edgeType?: string;
@@ -883,7 +884,7 @@ export interface NotesWrite {
 export const NOTE_WORDS: { readonly added: string; readonly changed: string; readonly removed: string; readonly notYours: string };
 export type NoteRefusal = { kind: "invalid"; says: string } | { kind: "not-yours"; says: string } | { kind: "not-found" } | { kind: "refused" } | { kind: "failed" };
 export function noteRefusalOf(status: number, json: unknown): NoteRefusal;
-export type InspectorContacts = { contacts: { node: { type: string; properties: Record<string, unknown> }; shared: number }[]; total: number };
+export type InspectorContacts = { contacts: { node: { id: string; type: string; properties: Record<string, unknown> }; shared: number }[]; total: number };
 export const CONTACTS_FIRST: number;
 export const CONTACTS_MAX: number;
 export const INSPECTOR_WORDS: { readonly panel: string; readonly nothing: string };
@@ -909,6 +910,7 @@ export function nodeInspection(input: {
   asks: readonly { edgeType: string; limit: number; answer: InspectorAnswer<InspectorContacts> }[];
   risk?: { may: boolean } | { unread: true };
   jumps?: { map?: string; relationships?: string };
+  share?: { added: ReadonlySet<string> };
 }): InspectorView;
 export function eventsNounOfPage(page: InspectorEventPage): "emails" | "messages" | "events";
 // Welcome's keys on Help (slice WL1): `packages/glass-shared/src/welcome/statement.ts`, and the guide's words (`packages/glass-shared/src/home/guides.ts`).
@@ -1015,3 +1017,11 @@ export type SheetItem = {
 export const STATUS_WORDS: Readonly<Record<"awaiting_review" | "committed" | "rejected" | "reverted", string>>;
 export function addsInWords(p: { nodes: number; links: number }): string;
 export function startingTicks(items: readonly SheetItem[]): Set<string>;
+
+/** The built-in roles' names that hold a right (`help/roles.ts`'s `rolesHolding`): the Admin API register's "Who reaches what"
+ * (`server/views/adminApiReferenceWords.ts`, API-6). Declared here by INT after the merge left it out. */
+export function rolesHolding(right: string): string[];
+/** A property key the Glass does not show (`inspector/propertyNames.ts`'s `isInternalReference`) and a key as a person reads it
+ * (`propertyLabel`): the person page (`server/views/personWords.ts`, W2). */
+export function isInternalReference(key: string): boolean;
+export function propertyLabel(key: string): string;

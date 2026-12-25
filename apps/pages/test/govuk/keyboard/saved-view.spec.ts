@@ -222,7 +222,8 @@ test("GK12: Mark two items as not the same by Tab, typing and Enter, and the vie
       await expect(page.getByRole("button", { name: "Mark as not the same" })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page.locator("#resolve-said")).toHaveText("Marked Hale, Rowan and North quay as not the same.");
-      expect(manualCalls.map((c) => [c.route, c.body])).toEqual([["split", { node_a: "k-a", node_b: "k-c", reason: "Different registrations (synthetic)" }]]);
+      // M1 (0.7.7): "not the same" is sent to the kept `matches/not-the-same` (`viewResolution.ts`); the old `split` route went.
+      expect(manualCalls.map((c) => [c.route, c.body])).toEqual([["not-the-same", { node_a: "k-a", node_b: "k-c", reason: "Different registrations (synthetic)" }]]);
     },
     {},
     { level: "editor", rights: ["investigate", "resolve_entities"] },

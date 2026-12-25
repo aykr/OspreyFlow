@@ -219,6 +219,9 @@
 {% elif view.kind == "not-reviewed" %}
 <p role="alert">{{ reviewWords.notMade }}</p>
 <p><a href="{{ askHref }}">{{ formWords.toConversation }}</a></p>
+{% elif view.kind == "not-marked" %}
+<p role="alert">{{ wrongWords.notMarked }}</p>
+<p><a href="{{ hereHref }}">{{ formWords.toConversation }}</a></p>
 {% elif view.kind == "cap" %}
 <div role="alert"><p>{{ view.says }}</p><p>{{ actionWords.nothingAdded }}</p></div>
 <p><a href="{{ askHref }}">{{ formWords.toConversation }}</a></p>

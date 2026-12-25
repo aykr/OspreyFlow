@@ -16,6 +16,8 @@
 
 import { ConduitUnreachable, v1 } from "./conduit.js";
 import type { Conduit, Reply } from "./conduit.js";
+import { withParts } from "@ospreyflow/glass-shared";
+
 import { caseListRead, rightsReadAlready } from "./requestReads.js";
 
 import type { Held } from "./offerRule.js";
@@ -30,7 +32,8 @@ export type Level = "viewer" | "editor" | "author";
 /** The rights in a `GET /v1/me/rights` body, or `null` when it is not the route's shape. */
 export function heldOf(body: unknown): Set<string> | null {
   const rights = typeof body === "object" && body !== null ? (body as { rights?: unknown }).rights : undefined;
-  return Array.isArray(rights) && rights.every((r) => typeof r === "string") ? new Set(rights as string[]) : null;
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it.
+  return Array.isArray(rights) && rights.every((r) => typeof r === "string") ? new Set(withParts(rights as string[])) : null;
 }
 
 

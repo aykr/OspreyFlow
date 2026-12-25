@@ -3,7 +3,7 @@
 // `map.spec.ts` on a free port of the test's own loopback.
 //
 // What is the real thing, called rather than copied:
-//   * the policy: `securityHeaders()` from `server/headers.ts`, mounted with `app.use` ahead of the routes, as `server/app.ts:223`
+//   * the policy: `securityHeaders()` from `areas/shell/server/headers.ts`, mounted with `app.use` ahead of the routes, as `server/app.ts:223`
 //     mounts it, so every response here (the page, the assets, the worker, the style, the tiles) carries the builder's own policy
 //     (except under the planted fault that mounts the page's or the worker's route ahead of it);
 //   * the assets: `assetsHandler()` from `server/assets.ts` at `ASSETS_PREFIX`, after the headers, as `server/app.ts:227` mounts
@@ -40,7 +40,7 @@ import express from "express";
 import type { RequestHandler } from "express";
 
 import { ASSETS_PREFIX, assetsHandler } from "../../server/assets.js";
-import { securityHeaders } from "../../server/headers.js";
+import { securityHeaders } from "../../areas/shell/server/headers.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PAGES = resolve(HERE, "..", "..");

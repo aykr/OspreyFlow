@@ -19,8 +19,8 @@ import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { IdentityProvider } from "../../server/identity.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import type { IdentityProvider } from "../../areas/shell/server/identity.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { testClock } from "../support/clock.js";

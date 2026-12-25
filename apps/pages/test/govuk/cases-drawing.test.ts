@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { DRAWING_WORDS } from "../../server/views/casesWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
@@ -27,6 +27,7 @@ import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { byRole, casesConduit } from "./casesConduit.js";
 import type { Case, CasesConduit, Reader, UnitDataset } from "./casesConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const UNIT = "harbour-unit";
 const QUAY = "ds-01HQUAY7";
@@ -35,7 +36,7 @@ const DATASETS: UnitDataset[] = [
   { id: "ds-01HOTHER8", name: "Another unit's extract", owning_unit: "other-unit" },
 ];
 const CASES: Case[] = [];
-const MAKER = ["create_case", "investigate", "submit_data"];
+const MAKER = ["create_case", ...INVESTIGATE_PARTS, "submit_data"];
 
 const conduits: CasesConduit[] = [];
 afterEach(async () => {
@@ -163,7 +164,7 @@ describe("Start a drawing on the GOV.UK tree (scenario ND)", () => {
   });
 
   it("ND5: someone who may not make cases is told so, and is offered no form", async () => {
-    const w = await world(["investigate"]);
+    const w = await world([...INVESTIGATE_PARTS]);
     const page = await getAs(w, FORM);
     expect(said(page.text)).toContain("You cannot make cases");
     expect(page.text).not.toContain('name="title"');
@@ -174,7 +175,7 @@ describe("Start a drawing on the GOV.UK tree (scenario ND)", () => {
 
   it("ND6: a case made whose board is refused stays made, and the person is taken to its boards", async () => {
     // Without submit_data the real route refuses the board (403), after the case was made: the page does not undo the case.
-    const w = await world(["create_case", "investigate"]);
+    const w = await world(["create_case", ...INVESTIGATE_PARTS]);
     const res = await postAs(w, FORM, [["title", "Wing F"], ["dataset_id", QUAY]]);
     expect(res.status).toBe(303);
     expect(String(res.headers["location"])).toBe("/cases/boards?case=c-made-1");

@@ -12,16 +12,23 @@
       "rights": [
         "add_site_plans",
         "create_case",
-        "investigate",
         "manage_strength_influencers",
         "read_alert_queue",
         "read_data_feeds",
-        "read_report_feed",
+        "read_documents",
         "read_reports",
         "remove_case",
         "resolve_entities",
         "run_analysis",
-        "work_cases"
+        "search_records",
+        "watch_in_case",
+        "work_boards",
+        "work_brief",
+        "work_cases",
+        "work_dossiers",
+        "work_graph",
+        "work_matches",
+        "write_case_reports"
       ]
     },
     {
@@ -62,10 +69,14 @@
       "key": "a",
       "sections": [],
       "rights": [
-        "administer_system",
-        "manage_dashboards",
-        "manage_ontology",
+        "manage_appearance",
+        "manage_cases",
+        "manage_connections",
+        "manage_datasets",
+        "manage_markings",
         "manage_people",
+        "manage_private_rules",
+        "manage_system",
         "operate_schedules",
         "read_audit",
         "watch_ask"

@@ -45,7 +45,6 @@ export async function homeConduit(token: string, rights: string[], figures: Figu
     if (/^\/v1\/datasets\/[^/]+\/ontology$/.test(path)) return send(200, { entity_types: [], edge_types: [] });
     if (tail === "/explore/counts") return send(200, { nodes: { Person: 3 } });
     if (path === "/v1/admin/system") return send(200, { components: figures.system ?? [] });
-    if (path === "/v1/admin/dashboards") return send(200, []);
     send(404, { detail: "Not Found" });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

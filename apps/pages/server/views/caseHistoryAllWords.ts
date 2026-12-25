@@ -5,6 +5,7 @@
  * dossier_id, version, never_undone}`, and `counts` by kind, all already as this reader may read them (rules 3 and 7). The page counts
  * nothing else.
  */
+import { rightName } from "./helpWords.js";
 import { dayOf, dossierHref } from "./dossiersWords.js";
 
 export const CASE_HISTORY_PATH = "/cases/case-history";
@@ -39,7 +40,8 @@ export const CASE_HISTORY_WORDS = {
   nothing: "Nothing has happened in this case yet.",
   nothingOfKind: "Nothing of this kind yet.",
   rightTitle: "You cannot see this case's history",
-  rightNeeded: (right: string): string => `You need the right ${right === "investigate" ? "to investigate" : right} to see a case's history.`,
+  // S1-P: the history read asks the graph's part (`work_graph`), named as Admin names it.
+  rightNeeded: (right: string): string => `You need the right “${rightName(right)}” to see a case's history.`,
   rightNext: "Ask your administrator for it if your work needs it.",
   unreadable: "The history could not be read just now. Try again in a few minutes.",
   ended: "Your session has ended. Sign in again.",

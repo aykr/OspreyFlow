@@ -47,6 +47,13 @@ def _may(principal: Principal, layer: str, right: Right) -> bool:
     return right in rights_for(principal.roles) and layer in (principal.datasets or ())
 
 
+def may_record(principal: Principal, layer: str) -> bool:
+    """Whether `record` would keep a decision for `principal` in `layer`: the right and the layer it
+    reads, the same two conditions both stores' `record` refuse on (the Postgres one in its query).
+    Asked by the route before it writes the split (005, point 5), so a refusal writes nothing."""
+    return _may(principal, layer, Right.RESOLVE_ENTITIES)
+
+
 class MatchDecisionStore(Protocol):
     async def record(
         self, layer: str, node_a: str, node_b: str, *, reason: str, score_at: float,
@@ -73,7 +80,7 @@ class InMemoryMatchDecisionStore:
         return kept
 
     async def in_force(self, layer: str, principal: Principal) -> list[KeptDecision]:
-        if not _may(principal, layer, Right.INVESTIGATE):
+        if not _may(principal, layer, Right.WORK_MATCHES):
             return []
         latest: dict[tuple[str, str], KeptDecision] = {}
         for row in self._rows:
@@ -134,7 +141,7 @@ class PostgresMatchDecisionStore:
         return KeptDecision(layer, a, b, "not_same", reason, score_at, principal.id, now)
 
     async def in_force(self, layer: str, principal: Principal) -> list[KeptDecision]:
-        if Right.INVESTIGATE not in rights_for(principal.roles):
+        if Right.WORK_MATCHES not in rights_for(principal.roles):
             return []
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(

@@ -26,7 +26,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buildAssets, drawingAllowed, DRAWING_MODULES } from "../../scripts/assets.mjs";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { CASE_MAP_WORDS } from "../../server/views/caseMapWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";

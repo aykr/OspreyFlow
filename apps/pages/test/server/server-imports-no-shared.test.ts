@@ -63,7 +63,8 @@ export function reachesShared(start: string, read: (path: string) => string = (p
 describe("the pages server reaches no @ospreyflow/glass-shared (INT's UX09e_red.md)", () => {
   it("SI1: no file under server/ reaches the shared package through a browser module it imports", () => {
     const offenders: string[] = [];
-    for (const file of filesUnder(join(PAGES, "server"))) {
+    // ADR-163 step 1: the area folders' server code (the shell's frame files among them) is server code too.
+    for (const file of [join(PAGES, "server"), join(PAGES, "areas")].flatMap(filesUnder)) {
       const text = readFileSync(file, "utf8");
       // Only the imports into `modules/` are the trap; the server's own files never name the package.
       if (!importsOf(text).some((s) => s.includes("/modules/"))) continue;

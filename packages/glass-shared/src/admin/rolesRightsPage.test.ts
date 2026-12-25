@@ -16,9 +16,14 @@ import { groupsFor } from "./roleGroups";
 import { BEGIN, BUILT_IN_TABLE, END, rolesRightsSection, sectionOf } from "./rolesRightsPage";
 import type { RolesRightsTable } from "./rolesRightsPage";
 import TABLE from "./roleTable.json" with { type: "json" };
+import SPLIT from "./splitRights.json" with { type: "json" };
 import { rightName, rightSays } from "../help/roles";
 
 const GUIDE = new URL("../../../../docs/administration-guide.md", import.meta.url);
+
+/** S1: a split whole the table no longer keeps (`investigate`), and how the guide says who holds it. */
+const RETIRED = Object.keys(SPLIT.parts).filter((w) => !SPLIT.kept.includes(w));
+const RETIRED_HELD = "nobody since 0.7.7: a person or custom role given it before holds its parts, listed above";
 
 describe("the administration guide's Roles and rights section", () => {
   it("the guide holds the section the table makes", () => {
@@ -53,18 +58,25 @@ describe("the administration guide's Roles and rights section", () => {
       const cells = (rows[0] ?? "").split(" | ").map((c) => c.replace(/^\| /, "").replace(/ \|$/, ""));
       expect(cells[1]).toBe(rightSays(right));
       const holders = TABLE.roles.filter((r) => right in r.rights).map((r) => r.label);
-      expect(cells[3], right).toBe(holders.length ? holders.join(", ") : "no built-in role: give it singly or in a custom role");
+      expect(cells[3], right).toBe(holders.length ? holders.join(", ") : RETIRED.includes(right) ? RETIRED_HELD : "no built-in role: give it singly or in a custom role");
     }
   });
 
   it("a right no built-in role holds says so", () => {
     const section = rolesRightsSection();
-    const unheld = Object.keys(TABLE.rights).filter((r) => !TABLE.roles.some((role) => r in role.rights));
+    const unheld = Object.keys(TABLE.rights).filter((r) => !TABLE.roles.some((role) => r in role.rights) && !RETIRED.includes(r));
     expect(unheld).toContain("watch_ask"); // held by no built-in role (ADR-112 Amendment 17)
     for (const right of unheld) {
       const row = section.split("\n").find((line) => line.startsWith(`| ${rightName(right)} |`)) ?? "";
       expect(row, right).toContain("no built-in role");
     }
+  });
+
+  it("S1 (0.7.7): investigate, retired, is said to be given to no one, its holders holding its parts", () => {
+    expect(RETIRED).toEqual(["investigate"]);
+    const row = rolesRightsSection().split("\n").find((line) => line.startsWith(`| ${rightName("investigate")} |`)) ?? "";
+    expect(row).toContain(RETIRED_HELD);
+    expect(row).not.toContain("give it singly");
   });
 
   it("capabilities are said in plain words", () => {
@@ -82,7 +94,7 @@ describe("the administration guide's Roles and rights section", () => {
   it("the check sees a holder removed from the table", () => {
     const planted: RolesRightsTable = JSON.parse(JSON.stringify(BUILT_IN_TABLE));
     const analyst = planted.roles.find((r) => r.id === "analyst");
-    delete analyst?.rights["investigate"];
+    delete analyst?.rights["work_graph"]; // S1: the analyst holds investigate's parts, not the whole
     expect(rolesRightsSection(planted)).not.toBe(rolesRightsSection());
     expect(sectionOf(`${BEGIN}\n${rolesRightsSection(planted)}\n${END}`)).not.toBe(rolesRightsSection());
   });

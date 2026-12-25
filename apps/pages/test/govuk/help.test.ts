@@ -51,7 +51,7 @@ import { batchFiles } from "../../server/gathered.js";
 import { PAGES } from "../../server/pageList.js";
 import { treesOf } from "../../server/pages.js";
 import type { PageModule } from "../../server/pages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import type * as Stub from "../../server/types/glassShared.js";
@@ -449,7 +449,7 @@ describe("OSPREY_PAGES_TREE: the GOV.UK tree is the only one and serves every ro
     const home = await getAs(server, who, "/");
     expect(home.status).toBe(200);
     // Home's own heading (v9's search-first Home, adviser 045 item 3).
-    expect(mainOf(home.text)).toContain("<h1>Search your cases</h1>");
+    expect(mainOf(home.text)).toContain("<h1>Search your cases</h1>"); // hand-off 032 (answer 1): no rights read here, so the search of names
     expect(mainOf(home.text)).not.toContain("<h1>OspreyFlow</h1>");
     expect((await getAs(server, who, "/help")).status).toBe(200);
     expect((await request(server).get("/healthz")).body).toEqual({ status: "ok" });
@@ -467,7 +467,7 @@ describe("OSPREY_PAGES_TREE: the GOV.UK tree is the only one and serves every ro
     const { server, who } = await unset();
     const home = await getAs(server, who, "/");
     // Home's own heading (v9's search-first Home, adviser 045 item 3).
-    expect(mainOf(home.text)).toContain("<h1>Search your cases</h1>");
+    expect(mainOf(home.text)).toContain("<h1>Search your cases</h1>"); // hand-off 032 (answer 1): no rights read here, so the search of names
     expect(home.text).toContain('data-tree="govuk"');
     expect((await getAs(server, who, "/help")).status).toBe(200);
   });

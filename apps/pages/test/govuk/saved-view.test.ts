@@ -35,7 +35,7 @@ import { CANVAS_ACTIONS } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import {
   CENSUS,
   MODULE_WORDS,

@@ -49,6 +49,8 @@ export const ADMIN_MODELS_WORDS = {
   notReadyNote: "This model is not offered for Ask until its whole download has finished and it answers.",
   subscriptionsNote: "Models outside this service. A case's data decides whether a question may go to one: never this page.",
   jobsHeading: "Each job's model",
+  wrongMoved: "Looking for answers people marked wrong? They are in",
+  wrongMovedLink: "Audit",
   jobLocal: (job: string, model: string): string => `${job}: ${model} on this service`,
   jobEngine: (job: string, label: string): string => `${job}: ${label}`,
   setToKeyless: (label: string): string => ` (set to ${label}, which has no key, so it runs here)`,

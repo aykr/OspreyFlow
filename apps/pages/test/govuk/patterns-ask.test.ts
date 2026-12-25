@@ -38,7 +38,7 @@ import type { PatternBuilderState } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { NOT_OFFERED_PATTERN_ACTIONS, OFFERED_PATTERN_ACTIONS } from "../../server/views/patternsWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";

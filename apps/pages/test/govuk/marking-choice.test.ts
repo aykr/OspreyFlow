@@ -29,7 +29,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../server/app.js";
 import { DEFAULT_PACK, packTemplateFolders } from "../../server/pack.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ADD_WORDS } from "../../server/views/documentWords.js";
 import { MARKING_CHOICE_WORDS, MARKINGS_PATH, markingChoicesOf } from "../../server/views/markingChoiceWords.js";
 import { FRAME_READS } from "../support/frameRead.js";
@@ -39,6 +39,7 @@ import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor } from "../support/studioWorld.js";
 import { MARKINGS, documentConduit } from "./documentConduit.js";
 import type { DocumentConduit, DocumentConduitOptions, FxMarking, Reader } from "./documentConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const VIEWS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "views");
 const UNIT = "harbour-unit";
@@ -66,7 +67,7 @@ interface World {
 
 async function world(options: { clearance?: string; markings?: FxMarking[]; reads_answer?: DocumentConduitOptions["reads_answer"] } = {}): Promise<World> {
   const token = bearer();
-  const reader: Reader = { token, unit: UNIT, rights: ["investigate", "extract_files"], levels: { [CASE]: "editor" }, clearance: 2, clearance_name: options.clearance ?? "SECRET" };
+  const reader: Reader = { token, unit: UNIT, rights: [...INVESTIGATE_PARTS, "extract_files"], levels: { [CASE]: "editor" }, clearance: 2, clearance_name: options.clearance ?? "SECRET" };
   const fixture: DocumentConduitOptions = { readers: [reader], cases: [{ id: CASE, owning_unit: UNIT }], documents: [], markings: options.markings ?? LIST, ceiling: "TOP SECRET", reads_answer: options.reads_answer };
   const conduit = await documentConduit(fixture);
   stops.push(() => conduit.stop());

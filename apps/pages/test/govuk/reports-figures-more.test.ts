@@ -25,7 +25,7 @@ import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import type { PageModule } from "../../server/pages.js";
 import { functionIdsFromFile } from "../../server/pages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { FRAME_PATHS } from "../support/frameRead.js";
 import { goldenConduit, goldenOf } from "../support/goldenConduit.js";
@@ -309,7 +309,7 @@ describe("the CSV download (the govuk tree)", () => {
     expect(res.text).toBe(goldenOf("report-feed", "main", "official-editor", "format=csv&weeks=4").body);
     expect(res.text.split("\n")[0]).toBe("section,label,typology,week_start,value");
     // One read, the feed's, as the person; never the figures, and never a CSV the page made of them.
-    expect(v.conduit.calls.map((c) => `${c.method} ${c.path}?${c.query.toString()}`)).toEqual([`GET /v1/investigations/${MAIN}/reports/feed?weeks=4&format=csv`]);
+    expect(v.conduit.calls.map((c) => `${c.method} ${c.path}?${c.query.toString()}`)).toEqual([`GET /v1/investigations/${MAIN}/reports?weeks=4&format=csv`]);
     expect(v.conduit.calls.every((c) => c.authorization === `Bearer ${v.token}`)).toBe(true);
   });
 

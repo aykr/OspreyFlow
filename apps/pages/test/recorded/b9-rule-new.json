@@ -9,7 +9,7 @@
     {
       "request": "GET /v1/me/rights",
       "status": 200,
-      "body": { "rights": ["author_rules", "triage_alerts", "read_alert_queue"] }
+      "body": { "rights": ["author_rules", "read_alert_queue", "triage_alerts"] }
     },
     {
       "request": "GET /v1/handling-scheme",

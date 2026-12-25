@@ -165,6 +165,28 @@ export const EDITOR_WORDS = {
   patternTestNote: "Test shows what the pattern matches in this dataset now. A pattern has no preview over a period.",
   /** The pages review's M3: a pattern is matched against what is stored now. */
   patternTestButton: "Test the pattern now",
+  /** W6 (control 4, the owner's 016 and 017): changing a draft's pattern. */
+  changePatternLink: "Change the pattern",
+  /** The link's visible word, and the rest said to a screen reader alone: "Change the pattern". */
+  changePatternLead: "Change",
+  changePatternRest: "the pattern",
+  changePatternTitle: "Change the pattern",
+  changePatternLede: "Choose the saved pattern this draft should use.",
+  changePatternHint: "It uses the pattern's latest version when you save",
+  patternAtLatest: (name: string, version: number): string => `${name}, version ${version}`,
+  patternInUse: "The draft uses this pattern now.",
+  saveDraft: "Save the draft",
+  patternSaved: "Draft saved. Test it again before it can be deployed.",
+  patternSavedTitle: "Saved",
+  patternUnchanged: "Nothing has changed. The draft already uses the latest version of this pattern.",
+  lastTestKey: "Last test",
+  lastTestUntested: "Not tested since the pattern changed",
+  lastTestNever: "Not tested yet",
+  lastTestDone: "Tested",
+  /** Each right as the page names it elsewhere (`rightName`), so a change of a right's words follows here. */
+  changePatternNeeds: (read: string, write: string): string => `Changing a draft's pattern needs the rights “${read}” and “${write}”.`,
+  patternGone: "That pattern is not one of your saved patterns now. Choose another.",
+  patternInvalid: "The draft could not be saved as written. Nothing has changed.",
   patternMatches: (n: number): string => `It matches ${n} ${n === 1 ? "item" : "items"} now.`,
   newPatternRule: "Save a pattern as a rule",
   // Preview, Test and Deploy.
@@ -187,6 +209,12 @@ export const EDITOR_WORDS = {
   deployedTitle: "Deployed",
   deployed: (name: string): string => `“${name}” is deployed. It now runs, and its alerts reach the case's queue.`,
   deployedPrivate: (name: string): string => `“${name}” is deployed. It now runs, and its alerts reach you alone.`,
+  /**
+   * 0.7.7 item 0.19: a rule runs as its owner, who cannot read the pattern its draft names (`rule_owner_cannot_read_pattern`), said at
+   * Change the pattern and at Deploy, with the owner's name where the route gives one.
+   */
+  ownerCannotRead: (name: string | undefined): string =>
+    name ? `The rule runs as its owner, ${name}, who can't read this pattern. Choose a pattern they can read, or ask them to save it.` : "The rule runs as its owner, who can't read this pattern. Choose a pattern they can read, or ask them to save it.",
   deployRefused: "This rule could not be deployed: it changed, or is no longer a tested draft. Open it again.",
   deployFailed: "The rule could not be deployed just now. Nothing has changed. Try again in a few minutes.",
   allRules: "All alert rules",
@@ -490,6 +518,14 @@ export interface DraftVersion {
   /** The version of the pattern the draft pinned when saved (ADR-146 Amendment 9, M-R1): the one Test and Deploy run, and so the
    * one the page describes (the M-R1 review's M1). Absent for a draft saved before pinning, until the next start pins it. */
   patternVersion?: number;
+  /** A pattern draft's own cap on a match (1 to 1000), sent back unchanged when its pattern is changed. */
+  maxMatches?: number;
+  /**
+   * 0.7.7 item 0.20 (ADR-146 Amendment 12): the read's yes or no to this reader's Deploy (`may_deploy`), as Make live decides it, and the
+   * route's code where no (`deploy_refusal`). Never who wrote the draft. Deploy is offered only on a yes; the route still decides.
+   */
+  mayDeploy: boolean;
+  deployRefusal?: string;
 }
 
 /** The rule a draft belongs to, as the rules list gives it: its owner, and its just_me column with its params, which say it private. */
@@ -521,9 +557,17 @@ export function ownerAlone(rule: HeldRule, version: DraftVersion, reader: string
 const versionOf = (value: unknown): { patternVersion: number } | Record<string, never> =>
   typeof value === "number" && Number.isInteger(value) && value >= 1 ? { patternVersion: value } : {};
 
+const maxOf = (value: unknown): { maxMatches: number } | Record<string, never> =>
+  typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 1000 ? { maxMatches: value } : {};
+
+/** 0.7.7 item 0.20: the read's yes or no to this reader's Deploy, and its code where no; anything but a yes is a no. */
+function deployOf(body: Record<string, unknown>): { mayDeploy: boolean; deployRefusal?: string } {
+  return { mayDeploy: body["may_deploy"] === true, ...(isText(body["deploy_refusal"]) ? { deployRefusal: body["deploy_refusal"] } : {}) };
+}
+
 export function readDraftVersion(body: unknown): DraftVersion | undefined {
   if (isObject(body) && isText(body["name"]) && isObject(body["params"]) && body["params"]["typology"] === "pattern" && isText(body["params"]["pattern_id"])) {
-    return { name: body["name"], proposedBy: isText(body["proposed_by"]) ? body["proposed_by"] : "", tested: isText(body["tested_at"]), sentence: {}, patternId: body["params"]["pattern_id"], severity: isText(body["params"]["severity"]) ? body["params"]["severity"] : "medium", ...versionOf(body["params"]["pattern_version"]) };
+    return { name: body["name"], proposedBy: isText(body["proposed_by"]) ? body["proposed_by"] : "", tested: isText(body["tested_at"]), sentence: {}, patternId: body["params"]["pattern_id"], severity: isText(body["params"]["severity"]) ? body["params"]["severity"] : "medium", ...versionOf(body["params"]["pattern_version"]), ...maxOf(body["params"]["max_matches"]), ...deployOf(body) };
   }
   if (!isObject(body) || !isText(body["name"]) || !isObject(body["params"]) || !isObject(body["params"]["sentence"])) return undefined;
   return {
@@ -531,6 +575,7 @@ export function readDraftVersion(body: unknown): DraftVersion | undefined {
     proposedBy: isText(body["proposed_by"]) ? body["proposed_by"] : "",
     tested: isText(body["tested_at"]),
     sentence: body["params"]["sentence"],
+    ...deployOf(body),
     ...(isText(body["params"]["pattern_id"]) ? { drawnPatternId: body["params"]["pattern_id"], ...versionOf(body["params"]["pattern_version"]) } : {}),
   };
 }

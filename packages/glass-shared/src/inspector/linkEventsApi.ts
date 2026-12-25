@@ -2,8 +2,6 @@
 // a time. `GET .../links/{edge}/events` answers only to someone who can see the link, with the one
 // `link_not_found` refusal for a hidden and a missing link alike.
 import type { EventRecord, Node } from "../../../schemas/generated";
-import { modelDeadline, unreachedWords } from "../models/modelDeadline";
-
 export const EVENTS_PAGE_SIZE = 50;
 
 export interface LinkEventPage {
@@ -22,36 +20,6 @@ export class LinkEventsError extends Error {
   }
 }
 
-export async function fetchLinkEvents(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-  edgeId: string,
-  offset = 0,
-  limit = EVENTS_PAGE_SIZE,
-): Promise<LinkEventPage> {
-  const url =
-    `${apiBaseUrl}/v1/investigations/${encodeURIComponent(investigationId)}/links/` +
-    `${encodeURIComponent(edgeId)}/events?offset=${offset}&limit=${limit}`;
-  let response: Response;
-  try {
-    response = await fetch(url, { headers: { Authorization: `Bearer ${bearerToken}` } });
-  } catch {
-    throw new LinkEventsError("failed", "The server could not be reached.");
-  }
-  if (!response.ok) {
-    let body: { error?: string } = {};
-    try {
-      body = (await response.json()) as typeof body;
-    } catch {
-      // no body
-    }
-    if (body.error === "link_not_found") throw new LinkEventsError("link_not_found", "link not found");
-    if (response.status === 403) throw new LinkEventsError("forbidden", "forbidden");
-    throw new LinkEventsError("failed", `request failed: ${response.status}`);
-  }
-  return (await response.json()) as LinkEventPage;
-}
 
 /** What the section is called for this link: emails between two addresses, events otherwise.
  * Reads the ontology's own `Endpoint.endpoint_kind` from the link's source node, here and only
@@ -112,80 +80,6 @@ export interface EmailAccept {
   delta: unknown;
 }
 
-async function post<T>(url: string, bearerToken: string, body: unknown, waitsForModel = false): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${bearerToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      // ADR-135 Amendment 13 (a): a call that waits for a model is never left endless.
-      ...(waitsForModel ? { signal: modelDeadline() } : {}),
-    });
-  } catch (thrown) {
-    throw new LinkEventsError("failed", unreachedWords(thrown, "The server could not be reached."));
-  }
-  if (!response.ok) {
-    let parsed: { error?: string; detail?: string } = {};
-    try {
-      parsed = (await response.json()) as typeof parsed;
-    } catch {
-      // no body
-    }
-    if (parsed.error === "link_not_found") throw new LinkEventsError("link_not_found", "link not found");
-    if (response.status === 403) throw new LinkEventsError("forbidden", "forbidden");
-    throw new LinkEventsError("failed", parsed.detail ?? `request failed: ${response.status}`);
-  }
-  return (await response.json()) as T;
-}
-
-/** Asks for the entities in one email (ADR-089 step 3). The email becomes a Document node and the
- * findings come back pending; `delta` is what the working set gained. */
-export async function extractEmail(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-  edgeId: string,
-  eventId: string,
-  using: ExtractUsing = "recogniser",
-): Promise<EmailExtraction> {
-  const url =
-    `${apiBaseUrl}/v1/investigations/${encodeURIComponent(investigationId)}/links/` +
-    `${encodeURIComponent(edgeId)}/events/${encodeURIComponent(eventId)}/extract`;
-  return post<EmailExtraction>(url, bearerToken, { using }, true);
-}
-
-/** Accepts one finding: an inferred node linked to the email, both into the working set. */
-export async function acceptEmailCandidate(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-  edgeId: string,
-  eventId: string,
-  candidateId: string,
-): Promise<EmailAccept> {
-  const url =
-    `${apiBaseUrl}/v1/investigations/${encodeURIComponent(investigationId)}/links/` +
-    `${encodeURIComponent(edgeId)}/events/${encodeURIComponent(eventId)}/candidates/` +
-    `${encodeURIComponent(candidateId)}/accept`;
-  return post<EmailAccept>(url, bearerToken, {});
-}
-
-/** Rejects one finding (owner, 6 October 2026): marked rejected, nothing written. */
-export async function rejectEmailCandidate(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-  edgeId: string,
-  eventId: string,
-  candidateId: string,
-): Promise<void> {
-  const url =
-    `${apiBaseUrl}/v1/investigations/${encodeURIComponent(investigationId)}/links/` +
-    `${encodeURIComponent(edgeId)}/events/${encodeURIComponent(eventId)}/candidates/` +
-    `${encodeURIComponent(candidateId)}/reject`;
-  await post<unknown>(url, bearerToken, {});
-}
 
 /** ADR-098: the fast recogniser (the default) or the language model on request. */
 export type ExtractUsing = "recogniser" | "model";

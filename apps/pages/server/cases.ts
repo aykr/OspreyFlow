@@ -43,7 +43,7 @@
  * What the page answers (the owner's rulings of 25 November 2026 on GR1a's draft, of 26 November on GR1b's, and of 26 and 28
  * November on GR1d's: every proposal (a)):
  *  - the case's read, the brief's, the history's or the views' refused (any 4xx but a 401: no level, another unit and no such case are the route's
- *    one 404; the brief's 403 for want of the right to investigate is the same to the reader): a 404 with the page of a path nothing
+ *    one 404; the brief's or the history's 403 for want of its part, `work_brief` or `work_graph`, is the same to the reader): a 404 with the page of a path nothing
  *    serves, drawn from the same words and template, with none of the Conduit's words; nothing more is asked after a refusal;
  *  - a `case` (or a `delete`) that is empty, repeated, a dot segment, holding a slash or not a plain value, a `new` other than `1` or
  *    with a `case`, a post to any address but the two above, a New case post choosing neither new nor existing data, and a post to
@@ -76,9 +76,9 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
 import { briefGet, briefPost, isBriefPost } from "./caseBrief.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -143,7 +143,8 @@ import type { SaveForm } from "./views/caseViewsWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { CASE_PARTS_WORDS, casePartLinks } from "./views/casePartsWords.js";
 import { OWNERSHIP_WORDS, mayTrace, ownershipHref } from "./views/ownershipWords.js";
-import { investigates } from "./views/patternsWords.js";
+import { holdsAll, ABOUT_PARTS } from "./views/caseParts.js";
+import { heldOf } from "./mayDo.js";
 import { STUDIO_HOME, refusalWords } from "./views/studioWords.js";
 
 /** What a saved view's form did, said once on the case's page the reader is sent back to (the session's, never the address's: a link
@@ -175,6 +176,9 @@ function context(title: string, view: unknown, extra: Record<string, unknown> = 
 }
 
 /** A call of the Conduit; `undefined` when it gave no answer. */
+/** P1 (0.7.7; ADR-145 Amendment 30 point 4): a case's Author routes, asked as its Author, never guessed. */
+export const AS_AUTHOR = { as: "author" } as const;
+
 export async function ask(conduit: Conduit, call: Call): Promise<Reply | undefined> {
   try {
     return await conduit(call);
@@ -197,13 +201,13 @@ const cannot = (res: Response): void => void res.status(403).render("cases", con
 /** The Conduit, asked as the person; `undefined` when the page has already answered that it cannot ask it. */
 async function conduitAs(req: Request, unreadable: (status?: number) => void): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     unreadable(503);
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: cases: the person's access could not be prepared (502)");
@@ -296,7 +300,7 @@ async function drawingPost(req: Request, res: Response): Promise<void> {
     res.redirect(303, "/cases");
     return;
   }
-  req.session.caseMade = { id: made, newDataset: false };
+  requestContext(req).pageState.set("caseMade", { id: made, newDataset: false });
   // The case's board: one blank board named for what is drawn. A board that is not made leaves the case made, and the person at its boards,
   // where one is made by hand.
   const board = await ask(conduit, { method: "POST", path: v1("investigations", made, "boards"), json: { name: typedTitle, start: "blank" } });
@@ -330,7 +334,7 @@ async function newCasePost(req: Request, res: Response): Promise<void> {
     res.redirect(303, "/cases");
     return;
   }
-  req.session.caseMade = { id: made, newDataset: false };
+  requestContext(req).pageState.set("caseMade", { id: made, newDataset: false });
   res.redirect(303, caseHref(made));
 }
 
@@ -399,17 +403,18 @@ async function drawCase(req: Request, res: Response, conduit: Conduit, caseId: s
   const form = over.form ?? emptyForm();
   const failed = form.problems.length > 0 || over.pageProblem !== undefined;
   // The made case's banner: said once, by that case's page, and only when the page is drawn.
-  const madeHeld = req.method === "GET" && req.session.caseMade?.id === caseId ? req.session.caseMade : undefined;
-  if (madeHeld !== undefined) delete req.session.caseMade;
+  const madeHeld = req.method === "GET" && requestContext(req).pageState.get("caseMade")?.id === caseId ? requestContext(req).pageState.get("caseMade") : undefined;
+  if (madeHeld !== undefined) requestContext(req).pageState.clear("caseMade");
   const made = madeHeld === undefined ? undefined : { studio: madeHeld.newDataset ? STUDIO_HOME : undefined };
   // Home's "Continue:" (ruling R18): the case whose page is drawn whole, for a GET, is the person's last case.
-  if (req.method === "GET" && (over.status ?? 200) === 200) req.session.lastCaseId = caseId;
+  if (req.method === "GET" && (over.status ?? 200) === 200) requestContext(req).pageState.set("lastCaseId", caseId);
   res.status(over.status ?? 200).render(
     "cases",
     // Titled About this case (R54), with the case's name, so a tab or a history entry still says which case.
     context(failed ? `${VIEWS_WORDS.errorPrefix} ${CASES_WORDS.about}: ${view.name}` : `${CASES_WORDS.about}: ${view.name}`, view, {
-      // Drawn only once the brief, which needs `investigate`, was read: the bar's About this case is offered with no read of its own.
-      caseBar: { investigates: true },
+      // Drawn only once the brief (`work_brief`) and the history (`work_graph`) were read: the bar's About this case is offered with no
+      // read of its own.
+      caseBar: { about: true },
       made,
       caseId,
       form,
@@ -484,7 +489,7 @@ async function drawSettings(req: Request, res: Response, conduit: Conduit, caseI
   // The Hand over's choice (the access pages review M1): the people who may be the Author, by account id, from the route.
   let candidates: { value: string; text: string; checked: boolean }[] | undefined;
   if (edit === "author") {
-    const offered = await ask(conduit, { path: v1("investigations", caseId, "author-candidates") });
+    const offered = await ask(conduit, { path: v1("investigations", caseId, "author-candidates"), query: AS_AUTHOR });
     if (offered?.status === 401) return ended(res, title);
     const people = offered?.status === 200 ? authorCandidatesOf(offered.json) : undefined;
     if (people === undefined) return unreadable();
@@ -540,10 +545,10 @@ async function drawSettings(req: Request, res: Response, conduit: Conduit, caseI
   }
   // What a change did, said once, by its own case's settings page, and only when the page is drawn for a GET.
   let notice: string | undefined;
-  const done = req.session.settingsDone;
+  const done = requestContext(req).pageState.get("settingsDone");
   if (over === undefined && edit === undefined && done !== undefined && done.caseId === caseId) {
     notice = done.said;
-    delete req.session.settingsDone;
+    requestContext(req).pageState.clear("settingsDone");
   }
   res.status(over?.status ?? 200).render(
     "cases",
@@ -567,8 +572,9 @@ async function drawSettings(req: Request, res: Response, conduit: Conduit, caseI
       settingsHref: settingsHref(caseId),
       candidates,
       typed: over?.typed,
-      // The settings need the case's level alone; About this case, in the bar, only for a holder of `investigate` (the R54 review's M1).
-      caseBar: { investigates: rights?.status === 200 ? investigates(rights.json) : undefined },
+      // The settings need the case's level and the graph's part; About this case, in the bar, only for a holder of both parts it asks
+      // (the R54 review's M1; S1-P: `ABOUT_PARTS`).
+      caseBar: { about: rights?.status === 200 ? holdsAll(heldOf(rights.json), ABOUT_PARTS) : undefined },
       rightsUnread: view.author && holds === undefined,
       notice,
       problem: over?.problem.text === CANNOT_MARK ? { ...over.problem, text: SETTINGS_WORDS.cannotBeAuthor(view.unit) } : over?.problem,
@@ -597,7 +603,7 @@ async function datasetsPost(req: Request, res: Response, body: Record<string, un
   if (reply.status === 401) return ended(res, SETTINGS_WORDS.title);
   if (reply.status === 200) {
     const name = nowReadsOf(reply.json);
-    req.session.settingsDone = { caseId, said: name === undefined ? SETTINGS_WORDS.changed : SETTINGS_WORDS.nowReads(name) };
+    requestContext(req).pageState.set("settingsDone", { caseId, said: name === undefined ? SETTINGS_WORDS.changed : SETTINGS_WORDS.nowReads(name) });
     res.redirect(303, settingsHref(caseId));
     return;
   }
@@ -634,7 +640,7 @@ async function renamePost(req: Request, res: Response, body: Record<string, unkn
   if (reply === undefined || reply.status >= 500) return writeFailed();
   if (reply.status === 401) return ended(res, SETTINGS_WORDS.renameTitle);
   if (reply.status === 200) {
-    req.session.settingsDone = { caseId, said: SETTINGS_WORDS.nowCalled(typed.trim()) };
+    requestContext(req).pageState.set("settingsDone", { caseId, said: SETTINGS_WORDS.nowCalled(typed.trim()) });
     res.redirect(303, settingsHref(caseId));
     return;
   }
@@ -645,7 +651,7 @@ async function renamePost(req: Request, res: Response, body: Record<string, unkn
 }
 
 /**
- * A Hand over (R90): one `PUT /v1/investigations/{id}/author/{account}`, the account the name typed, and no body; then a `303` back to
+ * A Hand over (R90): one `PUT /v1/investigations/{id}/author/{account}?as=author`, the account the name typed, and no body; then a `303` back to
  * the settings page, which says once who is now the Author. An empty name is said and nothing is sent; the route's refusals (someone
  * who cannot be the Author, a home case, not the Author) are said in the page's words on the Hand over page drawn again.
  */
@@ -661,14 +667,15 @@ async function handPost(req: Request, res: Response, body: Record<string, unknow
   const account = typed.trim();
   if (account === "" || account.includes("/") || account === "." || account === "..") return again(422, SETTINGS_WORDS.enterAuthor);
   // The chosen person's name, for the banner, from the same list the page offered (the access pages review M1).
-  const listed = await ask(conduit, { path: v1("investigations", caseId, "author-candidates") });
+  const listed = await ask(conduit, { path: v1("investigations", caseId, "author-candidates"), query: AS_AUTHOR });
   if (listed?.status === 401) return ended(res, SETTINGS_WORDS.handTitle);
   const named = listed?.status === 200 ? authorCandidatesOf(listed.json)?.find((p) => p.id === account)?.name : undefined;
-  const reply = await ask(conduit, { method: "PUT", path: v1("investigations", caseId, "author", account) });
+  // P1 (0.7.7): the request says as whom (ADR-145 Amendment 30 point 4): the case's Author hands it over.
+  const reply = await ask(conduit, { method: "PUT", path: v1("investigations", caseId, "author", account), query: AS_AUTHOR });
   if (reply === undefined || reply.status >= 500) return writeFailed();
   if (reply.status === 401) return ended(res, SETTINGS_WORDS.handTitle);
   if (reply.status === 200) {
-    req.session.settingsDone = { caseId, said: SETTINGS_WORDS.nowAuthor(named ?? SETTINGS_WORDS.noName) };
+    requestContext(req).pageState.set("settingsDone", { caseId, said: SETTINGS_WORDS.nowAuthor(named ?? SETTINGS_WORDS.noName) });
     res.redirect(303, settingsHref(caseId));
     return;
   }
@@ -725,7 +732,7 @@ async function purposePost(req: Request, res: Response, body: Record<string, unk
       : action === "add-question" ? PURPOSE_WORDS.questionAdded
       : action === "edit-question" ? PURPOSE_WORDS.questionSaved
       : PURPOSE_WORDS.questionRemoved;
-    req.session.settingsDone = { caseId, said };
+    requestContext(req).pageState.set("settingsDone", { caseId, said });
     res.redirect(303, settingsHref(caseId));
     return;
   }
@@ -874,11 +881,12 @@ async function casesGet(req: Request, res: Response): Promise<void> {
     const pager = pagerOf(paged, paged.items.length, (n) => pageHref("/cases", kept, n), CASES_WORDS.pagesLabel);
     if (pager === undefined) return notFound(res);
     const may = rights?.status === 200 ? mayMakeCases(rights.json) : undefined;
-    // The review's M1 (R54): About this case, beside each case, only for a holder of `investigate`, which its page's brief needs (its
-    // refusal is the 404 page: CS7). Without it, or with rights that cannot be read, no Details column, and the list says why.
-    const about = rights?.status === 200 ? investigates(rights.json) : undefined;
+    // The review's M1 (R54): About this case, beside each case, only for a holder of the parts its page's brief and history ask (S1-P:
+    // `ABOUT_PARTS`; its refusal is the 404 page: CS7). Without them, or with rights that cannot be read, no Details column, and the list
+    // says why.
+    const about = rights?.status === 200 ? holdsAll(heldOf(rights.json), ABOUT_PARTS) : undefined;
     // REQ-064 (slice C3): the case this person last opened is marked in words, the list keeping the Conduit's order.
-    const last = req.session.lastCaseId;
+    const last = requestContext(req).pageState.get("lastCaseId");
     const { view: shownView, tabs } = casesTabs(view, show === "author", words, counts);
     // Adviser 048 item 1: the frame's search outside a case searches your cases or the help; the guides the shell's help index finds for
     // the words searched are drawn under the list (S.7's block, as Search results draws it). None for an unsearched list.

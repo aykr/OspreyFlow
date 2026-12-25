@@ -1,0 +1,47 @@
+# Cyber intrusion (DEMO-C, 0.7.7) — the next day's firewall log: each connection a temporal
+# COMMUNICATED_WITH link between two Endpoints (the core's own, as the Ledger's recipe writes TRANSACTED
+# between two accounts). An address the case already holds (the command-and-control servers, the
+# victim's hosts) is found by its value; one it does not (192.0.2.88) is made.
+id: cyber-firewall-log
+version: 1
+label: "Cyber intrusion — Northmere's firewall log, the next day"
+connector:
+  profile: generic-csv
+ontology_version: 18
+pack_versions: {}
+
+defaults:
+  provenance: {state: asserted}
+  handling: {classification: OFFICIAL, handling_code: P, originator: unit-fincrime, owning_unit: verify}
+
+row_template:
+  entities:
+    - ref: source
+      pole_class: object
+      type: Endpoint
+      match_on: value_normalised
+      on_match: reference
+      properties:
+        value_raw: {field: source_ip}
+        value_normalised: {field: source_ip}
+        endpoint_kind: {literal: ip}
+    - ref: destination
+      pole_class: object
+      type: Endpoint
+      match_on: value_normalised
+      on_match: reference
+      properties:
+        value_raw: {field: destination_ip}
+        value_normalised: {field: destination_ip}
+        endpoint_kind: {literal: ip}
+  edges:
+    - type: COMMUNICATED_WITH
+      from: source
+      to: destination
+      temporal:
+        at: {field: seen_at, transform: datetime}
+      properties:
+        duration_s: {field: duration_s}
+        direction: {literal: outbound}
+
+unmapped_fields: []

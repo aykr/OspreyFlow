@@ -22,13 +22,14 @@ import { checkPage } from "../kit/pageRules.js";
 import { builtStylesheet, contrastProblems, saidOf } from "../kit/contrast.js";
 import { follow } from "../kit/scriptsOff.js";
 import { request } from "../support/http.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
 const at = (path: string): URL => new URL(`../../${path}`, import.meta.url);
 const FRAME: Recording = {
   answers: [
-    { request: "GET /v1/me/rights", status: 200, body: { rights: ["investigate"] } },
+    { request: "GET /v1/me/rights", status: 200, body: { rights: [...INVESTIGATE_PARTS] } },
     { request: "GET /v1/handling-scheme", status: 404, body: { detail: "Not Found" } },
   ],
 };

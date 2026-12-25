@@ -371,8 +371,6 @@ async def build_run_resources(config: ApiConfig) -> RunResources:
         config,
         claim_mapping=claim_mapping,
         role_source=people_store,
-        # ADR-148 Amendment 10: the dashboard identities, in the same store.
-        dashboard_source=people_store,
         default_access=access_sources,
         mapping_source=live_sources,
     )

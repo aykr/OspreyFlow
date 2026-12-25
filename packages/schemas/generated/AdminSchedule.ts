@@ -3,6 +3,7 @@
 export type RecipeId = string;
 export type Label = string;
 export type CaseId = string | null;
+export type DatasetId = string | null;
 export type Cron = string | null;
 export type Watch = string | null;
 export type Timezone = string;
@@ -55,6 +56,7 @@ export interface AdminSchedule {
   recipe_id: RecipeId;
   label: Label;
   case_id?: CaseId;
+  dataset_id?: DatasetId;
   cron?: Cron;
   watch?: Watch;
   timezone: Timezone;

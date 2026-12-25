@@ -48,12 +48,16 @@
       "body": {
         "rights": [
           "administer_system",
-          "manage_dashboards",
+          "manage_appearance",
+          "manage_cases",
+          "manage_connections",
+          "manage_datasets",
           "manage_geospatial",
+          "manage_markings",
           "manage_models",
-          "manage_ontology",
           "manage_people",
-          "manage_people",
+          "manage_private_rules",
+          "manage_system",
           "operate_schedules",
           "read_audit",
           "read_export_ledger"

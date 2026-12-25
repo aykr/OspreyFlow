@@ -2,7 +2,7 @@
 // Source: packages/schemas/domain.py, analytics.py, ingest.py, profile.py, model.py and compute.py, via generate_ts.py
 export type NodeA = string;
 export type NodeB = string;
-export type BoardId = string;
+export type BoardId = string | null;
 export type Reason = string | null;
 
 /**
@@ -13,7 +13,7 @@ export type Reason = string | null;
 export interface ConfirmInput {
   node_a: NodeA;
   node_b: NodeB;
-  board_id: BoardId;
+  board_id?: BoardId;
   reason?: Reason;
   [k: string]: unknown;
 }

@@ -7,6 +7,11 @@
 // red first). F02 keeps the sweep's own tightening (it reads the strip only after its reads finish). F09 reads the h2 elements
 // themselves, by text content: its two "empty" headings were a closed fold's, so it is a plain check, not a known fault.
 //
+// 0.7.7 (seat 5, 23 December 2026; `v077/seat5-casewalk`): brought to the frame as it is after P3 (one row of case navigation), ET-S and
+// W-items: the Places navigation holds Analyse networks and Rules and alerts, Load data is at `/studio`, the Board is Field intelligence
+// (Sketches), Reports' title is "Reports", Where to start and Case settings sit in the closed "Case" group of the 'This case'
+// navigation (found with `includeHidden`, followed by their own address), the Timeline's Dates form is named, and F02 passes.
+//
 // The sweep walked the HMP fixture and Operation Ledger, and skipped Fenwick Moor; so do these (prison-intelligence's spec walks its
 // own steps file).
 
@@ -23,10 +28,18 @@ async function openCase(page: Page, name: string): Promise<void> {
 }
 
 async function view(page: Page, nav: "This case" | "Places", link: string): Promise<void> {
-  const a = page.getByRole("navigation", { name: nav }).getByRole("link", { name: link, exact: true });
+  // `includeHidden`: "Where to start", "Case settings" and the rest of the 'This case' navigation sit in a closed "Case" group, which role
+  // locators do not see; their links are in the page all the same, and are followed by their own address.
+  const a = page.getByRole("navigation", { name: nav }).getByRole("link", { name: link, exact: true, includeHidden: true });
   const href = await a.getAttribute("href");
   expect(href, `${nav} has no link "${link}"`).not.toBeNull();
   await page.goto(href ?? ""); // the link's own address: the graph page aborts reads on a click-away
+}
+
+/** Load data is its own place, at `/studio`; the Places navigation no longer carries it (the frame after P3). */
+async function loadData(page: Page): Promise<void> {
+  await page.goto("/studio");
+  await expect(page.getByRole("heading", { level: 1, name: "Load data" })).toBeVisible();
 }
 
 export function walkCase(name: string, options: { narrow?: boolean } = {}): void {
@@ -35,15 +48,15 @@ export function walkCase(name: string, options: { narrow?: boolean } = {}): void
       await openCase(page, name);
       await expect(page.getByRole("region", { name: "Protective marking" })).toContainText("OFFICIAL");
       const places = page.getByRole("navigation", { name: "Places" });
-      for (const l of ["Analyse networks", "Load data", "Rules and alerts"]) {
+      for (const l of ["Analyse networks", "Rules and alerts"]) {
         await expect(places.getByRole("link", { name: l, exact: true })).toBeVisible();
       }
-      await expect(page.getByRole("region", { name: "Service phase" })).toContainText("Beta");
+      await expect(page.getByRole("region", { name: "Service information" })).toContainText("Beta");
       await expect(page.getByRole("region", { name: "Where you are" })).toContainText(name);
       await expect(page.getByRole("contentinfo")).toContainText("Accessibility statement");
     });
 
-    test.fail("F03 'Where you are' carries no stray punctuation", async ({ page }) => {
+    test("F03 'Where you are' carries no stray punctuation", async ({ page }) => {
       await openCase(page, name);
       await view(page, "This case", "Map");
       const where = page.getByRole("region", { name: "Where you are" });
@@ -69,7 +82,7 @@ export function walkCase(name: string, options: { narrow?: boolean } = {}): void
 
     test.fail("F01 an empty graph points to the most-connected item (or Where to start's list)", async ({ page }) => {
       await openCase(page, name);
-      const empty = page.getByText("Nothing is on this case's graph yet");
+      const empty = page.getByText("Nothing is on this case's graph yet").first(); // the text is in two elements since the Metrics group
       await expect(empty).toBeVisible();
       // Wanted: the empty-graph message itself offers the most connected (a link or a button), not only the words "Choose Where
       // to start".
@@ -79,7 +92,7 @@ export function walkCase(name: string, options: { narrow?: boolean } = {}): void
       ).toBeVisible({ timeout: 8000 });
     });
 
-    test.fail("F02 the graph's timeline does not say 'no dated events' beside a count of them", async ({ page }) => {
+    test("F02 the graph's timeline does not say 'no dated events' beside a count of them", async ({ page }) => {
       await openCase(page, name);
       // Wait for the strip to be drawn, then read both sentences it can carry.
       await expect(page.getByText(/Timeline [\d,]+ dated events/)).toBeVisible();
@@ -87,9 +100,9 @@ export function walkCase(name: string, options: { narrow?: boolean } = {}): void
       await expect(page.getByText("This case has no dated events")).toHaveCount(0);
     });
 
-    test.fail("F05 a page's title is its largest heading (Graph, Timeline, Board)", async ({ page }) => {
+    test("F05 a page's title is its largest heading (Graph, Timeline, Field intelligence)", async ({ page }) => {
       await openCase(page, name);
-      for (const [nav, link] of [[null, null], ["This case", "Timeline"], ["This case", "Board"]] as const) {
+      for (const [nav, link] of [[null, null], ["This case", "Timeline"], ["This case", "Field intelligence"]] as const) {
         if (nav) await view(page, nav, link);
         const size = async (loc: ReturnType<Page["locator"]>): Promise<number> =>
           parseFloat(await loc.first().evaluate((e) => getComputedStyle(e).fontSize));
@@ -123,38 +136,38 @@ export function walkCase(name: string, options: { narrow?: boolean } = {}): void
       await view(page, "This case", "Timeline");
       await expect(page.getByRole("heading", { level: 2, name: "The case's timeline" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Play" })).toBeVisible();
-      await expect(page.getByLabel("From")).toBeVisible();
-      await expect(page.getByLabel("To")).toBeVisible();
+      const dates = page.getByRole("form", { name: "Dates" });
+      await expect(dates.getByLabel("From")).toBeVisible();
+      await expect(dates.getByLabel("To")).toBeVisible();
       await expect(page.getByRole("heading", { level: 2, name: "Events over time" })).toBeVisible();
     });
 
-    test("Board: the case's boards and making one", async ({ page }) => {
+    test("Field intelligence: the case's sketches and making one", async ({ page }) => {
       await openCase(page, name);
-      await view(page, "This case", "Board");
-      await expect(page.getByRole("heading", { level: 2, name: "Whiteboards in this case" })).toBeVisible();
-      await expect(page.getByLabel("Board name")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Make the board" })).toBeVisible();
+      await view(page, "This case", "Field intelligence");
+      await expect(page.getByRole("heading", { level: 2, name: "Sketches in this case" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: "New sketch" })).toBeVisible();
     });
 
     test("Reports, Case settings, Rules and alerts, Load data open with their titles", async ({ page }) => {
       await openCase(page, name);
       const caseUrl = page.url();
       const checks: [Parameters<typeof view>[1], string, string | RegExp][] = [
-        ["This case", "Reports", "Figures"],
+        ["This case", "Reports", "Reports"],
         ["This case", "Case settings", "Case settings"],
         ["Places", "Rules and alerts", "Alerts"],
-        ["Places", "Load data", "Load data"],
       ];
       for (const [nav, link, h1] of checks) {
         await page.goto(caseUrl);
         await view(page, nav, link);
         await expect(page.getByRole("heading", { level: 1, name: h1 })).toBeVisible();
       }
+      await loadData(page);
     });
 
     test("F09 Load data's headings all have words (no empty h2)", async ({ page }) => {
       await openCase(page, name);
-      await view(page, "Places", "Load data");
+      await loadData(page);
       // An empty h2 has no accessible name, so getByRole skips it: read the elements themselves. By their text content, not their
       // rendered text: "Your roles" and "Your rights" sit in the closed "Roles, teams and Authors" details (views/studio/frame.njk),
       // where innerText reads "" (B7's measurement, 9 December 2026; the conductor: the sweep's F09 was this, not a fault, so it is
@@ -169,13 +182,15 @@ export function walkCase(name: string, options: { narrow?: boolean } = {}): void
       await openCase(page, name);
       const caseUrl = page.url();
       for (const [nav, link] of [
-        ["This case", "Timeline"], ["This case", "Board"], ["This case", "Where to start"],
-        ["This case", "Reports"], ["This case", "Case settings"], ["Places", "Rules and alerts"], ["Places", "Load data"],
+        ["This case", "Timeline"], ["This case", "Field intelligence"], ["This case", "Where to start"],
+        ["This case", "Reports"], ["This case", "Case settings"], ["Places", "Rules and alerts"],
       ] as const) {
         await page.goto(caseUrl);
         await view(page, nav, link);
         await page.waitForLoadState("networkidle");
       }
+      await loadData(page);
+      await page.waitForLoadState("networkidle");
     });
 
     if (options.narrow) {
@@ -185,10 +200,11 @@ export function walkCase(name: string, options: { narrow?: boolean } = {}): void
           await openCase(page, name);
           const caseUrl = page.url();
           for (const [nav, link] of [
-            [null, null], ["This case", "Map"], ["This case", "Timeline"], ["Places", "Load data"],
+            [null, null], ["This case", "Map"], ["This case", "Timeline"], ["Load data", "Load data"],
           ] as const) {
             await page.goto(caseUrl);
-            if (nav) await view(page, nav, link);
+            if (nav === "Load data") await loadData(page);
+            else if (nav) await view(page, nav, link);
             const sideways = await page.evaluate(
               () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
             );

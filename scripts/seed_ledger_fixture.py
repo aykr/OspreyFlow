@@ -45,7 +45,11 @@ from scripts.case_seed import (
     scope_for,
 )
 from scripts.load_screening_list import parse_list
-from scripts.seed_support import KNOWN_STRAY_ADVICE, report_ids_stored_twice
+from scripts.seed_support import (
+    KNOWN_STRAY_ADVICE,
+    report_ids_stored_twice,
+    say_if_graph_store_lost,
+)
 from services.api.config import PostgresConfig
 from services.api.dataset_scope import stamping
 from services.api.ingest_sources import UPLOAD_SUBDIR, ingest_root
@@ -425,7 +429,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"refused: {refused}", file=sys.stderr)
             return 1
         return 0
-    return asyncio.run(_run(args))
+    try:
+        return asyncio.run(_run(args))
+    except Exception as error:
+        # 0.7.7 item 0.2 (hand-off 008): the graph store going away is said in words.
+        if say_if_graph_store_lost(error, "seed_ledger_fixture"):
+            return 1
+        raise
 
 
 if __name__ == "__main__":

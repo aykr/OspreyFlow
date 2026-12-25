@@ -15,6 +15,7 @@
 {% from "ui/radios.njk" import radios %}
 {% from "ui/select.njk" import select %}
 {% from "ui/sideNav.njk" import sideNav %}
+{% from "ui/summaryList.njk" import summaryList %}
 {% from "ui/table.njk" import table %}
 {% from "ui/tag.njk" import tag %}
 {% from "ui/textarea.njk" import textarea %}
@@ -86,7 +87,7 @@
 <p>{{ words.rule5 }}</p>
 </section>
 <h2 id="dossiers-heading">{{ words.dossiersHeading(view.dossiers.length) }}</h2>
-{% if view.mayChange %}<p>{{ button({ text: words.start, href: view.startHref }) }} {{ words.startHint }}</p>
+{% if view.mayChange %}<p class="app-start-row">{{ button({ text: words.start, href: view.startHref }) }} <span class="app-start-hint">{{ words.startHint }}</span></p>
 {% endif %}
 {% if view.dossiers.length %}
 {% set rows = [] %}
@@ -105,7 +106,7 @@
 {% if view.results.length %}
 {% set rows = [] %}
 {% for r in view.results %}
-{% set resultHtml %}<strong>{{ r.title }}</strong><br>
+{% set resultHtml %}<strong><a href="{{ listHref }}&amp;result={{ r.id | urlencode }}">{{ r.title }}</a></strong><br>
 {{ r.summary }}{% endset %}
 {% set savedHtml %}{{ r.savedBy }}<br>
 {{ r.savedDay }}<br><a href="{{ view.graphHref }}">{{ words.runAgain }}<span class="app-visually-hidden"> {{ r.title }}</span></a>{% endset %}
@@ -175,10 +176,10 @@
 {% set rows = [] %}
 {% for e in s.entries %}
 {#- 090 (D-320; v9): the kind and marking on a line of their own under the item, in the secondary colour (the CSS's display: block). -#}
-{% set itemHtml %}<a href="{{ e.href }}">{{ e.title }}</a> <span class="app-dossier-kind">{{ e.detailLine }}</span>{% endset %}
+{% set itemHtml %}{% if e.withdrawn %}{{ e.title }}{% else %}<a href="{{ e.href }}">{{ e.title }}</a> <span class="app-dossier-kind">{{ e.detailLine }}</span>{% endif %}{% endset %}
 {% set commentHtml %}{{ e.comment }}{% if e.newer %}<br>
 {{ words.newer(e.newer) }}{% endif %}{% endset %}
-{% set actionHtml %}<form data-working-area method="post" action="/cases/dossiers" novalidate>
+{% set actionHtml %}<p class="app-dossier-change-comment"><a href="{{ view.dossierHref }}&amp;comment={{ e.id | urlencode }}">{{ words.changeComment }}<span class="app-visually-hidden"> on {{ e.title }}</span></a></p><form data-working-area method="post" action="/cases/dossiers" novalidate>
 {{ hidden(csrfToken, "dossier-take-out", caseId, view.dossier.id) }}<input type="hidden" name="entry" value="{{ e.id }}">
 {{ button({ text: words.takeOut, kind: "secondary", class: "app-dossier-take-out", attributes: { "aria-label": words.takeOut + ": " + e.title } }) }}
 </form>{% if e.newer %}<form data-working-area method="post" action="/cases/dossiers" novalidate>
@@ -202,8 +203,8 @@
 {% if view.analysis.length %}
 {% set rows = [] %}
 {% for e in view.analysis %}
-{% set resultHtml %}<strong>{{ e.title }}</strong><br>
-{{ e.detail }}{% if e.sourcesLine %}<br>{{ e.sourcesLine }}{% endif %}{% endset %}
+{% set resultHtml %}{% if e.withdrawn %}{{ e.title }}{% else %}<strong>{{ e.title }}</strong><br>
+{{ e.detail }}{% if e.sourcesLine %}<br>{{ e.sourcesLine }}{% endif %}{% endif %}{% endset %}
 {% set actionHtml %}<form data-working-area method="post" action="/cases/dossiers" novalidate>
 {{ hidden(csrfToken, "dossier-take-out", caseId, view.dossier.id) }}<input type="hidden" name="entry" value="{{ e.id }}">
 {{ button({ text: words.takeOut, kind: "secondary", attributes: { "aria-label": words.takeOut + ": " + e.title } }) }}
@@ -342,6 +343,47 @@
 {{ button({ text: words.addButton if view.kind == "add-item" else words.citeButton }) }} <a href="{{ view.dossierHref }}">{{ words.cancel }}</a>
 </form>
 {% endif %}
+{% elif view.kind == "comment" %}
+{{ backLink({ href: view.dossierHref, text: view.dossier.hypothesis }) }}
+<p>{{ view.dossier.hypothesis }}</p>
+<h1>{{ words.commentOn(view.entry.title) }}</h1>
+{% if view.mayChange %}
+<form data-working-area method="post" action="/cases/dossiers" novalidate>
+{{ hidden(csrfToken, "dossier-comment", caseId, view.dossier.id) }}<input type="hidden" name="entry" value="{{ view.entry.id }}">
+{{ textarea({ name: "comment", id: "comment", label: words.commentOn(view.entry.title), hint: words.commentSaveHint, value: view.typedComment, rows: 3, error: (problem.text if (problem and problem.field == "comment") else none) }) }}
+{{ button({ text: words.commentSave }) }} <a href="{{ view.dossierHref }}">{{ words.cancel }}</a>
+</form>
+{% else %}
+<p>{% if view.closed %}{{ words.closed }}{% else %}{{ words.cannotChange }}{% endif %}</p>
+<p><a href="{{ view.dossierHref }}">{{ words.cancel }}</a></p>
+{% endif %}
+{% elif view.kind == "result" %}
+{{ backLink({ href: listHref, text: words.backToList }) }}
+<p class="app-case-caption">{{ words.resultCaption }}</p>
+<h1>{{ view.result.title }}</h1>
+{% set foundHtml %}{{ view.result.found }}{% if view.result.routes.length %}<ul>
+{% for route in view.result.routes %}<li>{{ route }}</li>
+{% endfor %}</ul>{% endif %}{% endset %}
+{{ summaryList({ rows: [
+  { key: words.askedHead, value: view.result.asked },
+  { key: words.foundHead, html: foundHtml },
+  { key: words.savedByHead, value: view.savedBy }
+] }) }}
+{{ inset({ text: words.resultOnTheDay }) }}
+{% if view.mayCite %}
+<form data-working-area method="post" action="/cases/dossiers" novalidate>
+{{ hidden(csrfToken, "result-cite", caseId) }}<input type="hidden" name="result" value="{{ view.result.id }}">
+{{ radios({ name: "dossier", id: "dossier", legend: words.citeInDossierLegend, hint: words.citeInDossierHint, items: view.choices, error: (problem.text if (problem and problem.field == "dossier") else none) }) }}
+{{ radios({ name: "side", id: "side", legend: words.sideLegend, items: view.sides, error: (problem.text if (problem and problem.field == "side") else none) }) }}
+{{ textarea({ name: "comment", id: "comment", label: words.commentLabel, hint: words.commentHint, value: view.typedComment, rows: 3, error: (problem.text if (problem and problem.field == "comment") else none) }) }}
+{{ button({ text: words.citeInDossier }) }}
+</form>
+{% endif %}
+<p>{{ button({ text: words.runAgain, href: view.graphHref, kind: "secondary" }) }}</p>
+{% elif view.kind == "result-gone" %}
+{{ backLink({ href: listHref, text: words.backToList }) }}
+<h1>{{ words.resultGoneTitle }}</h1>
+<p role="alert">{{ view.said }}</p>
 {% elif view.kind == "question" %}
 {{ backLink({ href: view.dossierHref, text: view.dossier.hypothesis }) }}
 <p>{{ view.dossier.hypothesis }}</p>

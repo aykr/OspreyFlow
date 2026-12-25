@@ -27,6 +27,15 @@
 {% if (saidMore and saidMore.length) or (saidList and saidList.length) %}
 {% set saidHtml %}<p>{{ said }}</p>{% for line in saidMore %}<p>{{ line }}</p>{% endfor %}{% if saidList and saidList.length %}<h3>{{ words.leftOutTitle }}</h3><dl>{% for l in saidList %}<dt>{{ l.label }}</dt><dd>{{ l.why }}</dd>{% endfor %}</dl>{% endif %}{% endset %}
 {{ notification({ kind: "success", title: words.bannerTitle, html: saidHtml }) }}
+{% elif saidRefused %}{{ notification({ kind: "info", title: saidTitle or words.expandNotPlaced, text: said }) }}
+{#- 0.7.7 W7 (seat 2 030): after *Show what is linked to it*, what that press placed may be taken off again, while the sketch is unchanged
+    since (`boardsTakeOff.ts`): a plain form, its items kept in the session, never in the page. -#}
+{% elif takeOffAgain and view.own %}
+{% set saidHtml %}<p>{{ said }}</p><form method="post" action="{{ view.own.here }}" class="board-takeoff-again" id="board-takeoff-again" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="action" value="take-off-again">
+{{ button({ text: words.takeOffAgainButton(takeOffAgain.count), kind: "secondary" }) }}
+</form>{% endset %}
+{{ notification({ kind: "success", title: words.bannerTitle, html: saidHtml }) }}
 {% else %}{{ notification({ kind: "success", title: words.bannerTitle, text: said }) }}
 {% endif %}
 {% endif %}
@@ -154,6 +163,28 @@
 <h2 id="board-panel-title">{{ words.panelTitle }}</h2>
 {#- D-322: v9's line, true only once the module runs; it shows it, and hides it once an item is chosen. -#}
 {% if moves %}<p id="board-choose" hidden>{{ words.panelChoose }}</p>
+{% endif %}
+{#- 0.7.7 W7 (control 5): *Show what is linked to it*, for the item chosen: a plain form, one choice of the sketch's items by name (its
+    value is the item's id, so a page that has gone stale can never name a different item) and one button, the same by keyboard, with a script and without.
+    The module chooses the item in it when one is chosen on the picture. Drawn only where the reader may draw on the sketch. -#}
+{% if view.draw and view.nodeNames.length %}<form method="post" action="{{ view.own.here }}" class="board-expand" id="board-expand" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="action" value="expand">
+{% set choices = [] %}{% for n in view.nodeNames %}{% set choices = (choices.push({ value: view.nodeIds[loop.index0], text: n, selected: loop.first }), choices) %}{% endfor %}
+{#- REQ-006: a short choice is radios (as Arrange's), a long one a select. -#}
+{% if choices.length < 7 %}{% set picks = [] %}{% for n in view.nodeNames %}{% set picks = (picks.push({ value: view.nodeIds[loop.index0], text: n, checked: loop.first }), picks) %}{% endfor %}
+{{ segmentedChoice({ name: "node", id: "board-expand-node", legend: words.expandPanel, legendSmall: true, items: picks }) }}
+{% else %}{{ select({ name: "node", id: "board-expand-node", label: words.expandPanel, labelSmall: true, items: choices }) }}{% endif %}
+{{ button({ text: words.expandButton, kind: "secondary" }) }}
+<p class="board-expand__hint">{{ words.expandHint }}</p>
+</form>
+{% endif %}
+{#- 0.7.7 W7 (seat 2 030): *Take off this sketch*, for the item chosen on the picture when it is one from the dataset: hidden until the
+    module shows it, and so never a stop with no script, where each row of *Loaded items on this sketch* carries it. -#}
+{% if moves and view.draw and view.loaded.length %}<form method="post" action="{{ view.own.here }}" class="board-takeoff" id="board-takeoff" hidden novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="action" value="take-off"><input type="hidden" name="node" value="">
+{{ button({ html: (words.takeOffButton | escape) ~ '<span class="visually-hidden" id="board-takeoff-name"></span>', kind: "secondary" }) }}
+<p class="board-takeoff__hint">{{ words.takeOffHint }}</p>
+</form>
 {% endif %}<div class="board-panel__added">
 <h3>{{ words.panelAdded }}</h3>
 {% if view.counts %}<p id="board-counts">{{ words.panelCounts(view.counts) }}</p>
@@ -182,8 +213,9 @@
 {% endif %}
 <h2>{{ words.loadedCaption }}</h2>
 {% if view.loaded.length %}
-{% set rows = [] %}{% for r in view.loaded %}{% set rows = (rows.push([{ html: (r.label | escape) ~ '<p>' ~ (words.loadedNote | escape) ~ '</p>' }, { text: r.type }, { text: r.marking }]), rows) %}{% endfor %}
-{{ boardTable(words.loadedCaption, words.loadedColumns, rows) }}
+{#- 0.7.7 W7 (seat 2 030): each loaded item's *Take off this sketch*, a plain form, for the one who may draw on the sketch. -#}
+{% set rows = [] %}{% for r in view.loaded %}{% set row = [{ html: (r.label | escape) ~ '<p>' ~ (words.loadedNote | escape) ~ '</p>' }, { text: r.type }, { text: r.marking }] %}{% if view.draw %}{% set takeOff %}<form method="post" action="{{ view.own.here }}" class="board-takeoff-row" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="action" value="take-off"><input type="hidden" name="node" value="{{ r.id }}">{{ button({ html: (words.takeOffButton | escape) ~ '<span class="visually-hidden"> ' ~ (r.label | escape) ~ '</span>', kind: "secondary" }) }}</form>{% endset %}{% set row = (row.push({ html: takeOff }), row) %}{% endif %}{% set rows = (rows.push(row), rows) %}{% endfor %}
+{{ boardTable(words.loadedCaption, (words.loadedColumns.concat([words.actionsColumn]) if view.draw else words.loadedColumns), rows) }}
 {% else %}
 <p>{{ words.nothingLoaded }}</p>
 {% endif %}

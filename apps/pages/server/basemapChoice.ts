@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 
 import type { Request, Response } from "express";
 
+import { requestContext } from "./door.js";
 import { DEFAULT_BASEMAP, isBasemap } from "./views/mapsAndSitesWords.js";
 import type { Basemap } from "./views/mapsAndSitesWords.js";
 
@@ -22,7 +23,7 @@ const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 const digestOf = (subject: string): string => createHash("sha256").update(`ofx-map:${subject}`).digest("hex").slice(0, 16);
 
 const subjectOf = (req: Request): string | undefined => {
-  const subject = (req.session as { auth?: { subject?: unknown } } | undefined)?.auth?.subject;
+  const subject: unknown = requestContext(req).subject;
   return typeof subject === "string" && subject !== "" ? subject : undefined;
 };
 

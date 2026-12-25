@@ -4,7 +4,7 @@ import { format, inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 
 import { loadConfig } from "../../server/config.js";
-import { valkeyOptions } from "../../server/valkey.js";
+import { valkeyOptions } from "../../areas/shell/server/valkey.js";
 import { captureOutput } from "../support/capture.js";
 import { generateSecret } from "../support/secret.js";
 

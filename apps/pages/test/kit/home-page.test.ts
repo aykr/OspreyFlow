@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { closeAll, openPage, recording } from "./page.js";
 import type { Recording } from "./page.js";
 import { checkPage } from "./pageRules.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
@@ -39,7 +40,7 @@ describe("Home, through the pack", () => {
   });
 
   it("H2c: with no cases, the next step is offered only to a person who may start a case", async () => {
-    const may = await openPage("/", { recording: withRights(["investigate", "create_case"]) });
+    const may = await openPage("/", { recording: withRights([...INVESTIGATE_PARTS, "create_case"]) });
     expect(may.html).toMatch(/No cases to show yet\.\s*<a[^>]*href="\/cases\?new=1"[^>]*>Start a case<\/a>/);
     const mayNot = await openPage("/", { recording: "home" });
     expect(new JSDOM(mayNot.html).window.document.querySelector("main")?.textContent ?? "").toContain("No cases to show yet.");

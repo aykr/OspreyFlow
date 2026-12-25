@@ -1,5 +1,5 @@
 {#- sideNav (0.7.5 batch 9, part T; ruling R52): label (the navigation's accessible name); title (words over the tree, the walkthrough
-    v0.4's "Rules and alerts"); caption (the page's caption, drawn over its heading); change (R109: { text, href }, a plain Change case under the title, or none); groups [{ heading, items [{ text, href,
+    v0.4's "Rules and alerts"); caption (the page's caption, drawn over its heading); change (R109: { text, href }, a plain Change case under the title, or none); groups [{ heading, note (a line under the heading, said to someone who cannot see where its links lead), items [{ text, href,
     current, mark, line }] }] (`line` (0.7.6 F5, UX foundations 1.14.0): an item's second line, words drawn under its own, in the item (v9's "Today · 2 questions" under a conversation); `mark`, a sign drawn after the leaf's words and hidden from a screen reader: Load data's ↗, FE9). The current leaf is marked with a bar and a grey fill, and a rule stands between the tree and the page (group 4, gap
     row 13). Each group is its name, in bold, and the list of its leaves, which the name labels (aria-labelledby), in the order
     given. A group's name is not a heading: the page's own heading stays the first in the main landmark, and the page's outline its own.
@@ -15,7 +15,8 @@
 {% endif %}{#- R109: with a case chosen, a plain way to another case (`change`: { text, href }), outside the groups' leaves. -#}
 {% if p.change %}<p class="govuk-body-s app-side-nav__change"><a class="govuk-link" href="{{ p.change.href }}">{{ p.change.text }}</a></p>
 {% endif %}{% for group in p.groups %}<div class="app-side-nav__group govuk-!-font-weight-bold govuk-!-margin-bottom-2{% if not loop.first %} govuk-!-margin-top-6{% endif %}" id="side-nav-group-{{ loop.index }}">{% if group.href %}<a class="govuk-link" href="{{ group.href }}">{{ group.heading }}</a>{% elif group.current and not group.items.length %}<span aria-current="page">{{ group.heading }}</span>{% else %}{{ group.heading }}{% endif %}</div>
-{% if group.items.length %}<ul class="govuk-list" aria-labelledby="side-nav-group-{{ loop.index }}">
+{% if group.note %}<p class="govuk-body-s app-side-nav__note" id="side-nav-note-{{ loop.index }}">{{ group.note }}</p>
+{% endif %}{% if group.items.length %}<ul class="govuk-list" aria-labelledby="side-nav-group-{{ loop.index }}">
 {% for item in group.items %}<li>{% if item.current %}<strong class="app-side-nav__current" aria-current="page">{{ item.text }}{% if item.mark %}<span aria-hidden="true"> {{ item.mark }}</span>{% endif %}{% if item.line %} <span class="app-side-nav__line" data-side-nav-line>{{ item.line }}</span>{% endif %}</strong>{% elif item.href %}<a class="govuk-link" href="{{ item.href }}">{{ item.text }}{% if item.mark %}<span aria-hidden="true"> {{ item.mark }}</span>{% endif %}{% if item.line %} <span class="app-side-nav__line" data-side-nav-line>{{ item.line }}</span>{% endif %}</a>{% else %}{{ item.text }}{% if item.line %} <span class="app-side-nav__line" data-side-nav-line>{{ item.line }}</span>{% endif %}{% endif %}</li>
 {% endfor %}</ul>
 {% endif %}{% endfor %}</nav>

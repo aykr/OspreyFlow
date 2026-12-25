@@ -65,7 +65,7 @@ describe("The Studio's screening lists on the GOV.UK tree (Scenario SL)", () => 
     expect(rowsOf(place)[0]?.[5]).toMatch(/^20 Nov 2026,? 09:30$/);
     // The table is the subscriptions read's; the deployment read decides only Manage.
     const reads = w.conduit.calls.filter((c) => c.method === "GET" && c.path.includes("screening"));
-    expect(reads.map((c) => c.path).sort()).toEqual([`/v1/datasets/${DATASET}/screening-subscriptions`, "/v1/studio/screening-lists"]);
+    expect(reads.map((c) => c.path).sort()).toEqual([`/v1/datasets/${DATASET}/screening-subscriptions`, "/v1/screening-lists"]);
     expect(place).toMatch(/value="unsubscribe">Stop reading this list<span class="govuk-visually-hidden">: Sanctions sample A<\/span><\/button>/);
     expect(place).toMatch(/value="subscribe">Subscribe this dataset<span class="govuk-visually-hidden"> to Watch list B<\/span><\/button>/);
     // The Sources page links here.
@@ -121,7 +121,7 @@ describe("The Studio's screening lists on the GOV.UK tree (Scenario SL)", () => 
     expect(rowsOf(managed)[1]?.[5]).toBe(`Failed: ${failure}`);
     // A right held but a deployment read that failed: no Manage, no failure's words, and the failure said.
     const failing = await make();
-    failing.conduit.failing.add("/v1/studio/screening-lists");
+    failing.conduit.failing.add("/v1/screening-lists");
     const failed = placeOf((await failing.get(PAGE)).text);
     expect(headersOf(failed)).not.toContain("Manage");
     expect(failed).not.toContain(failure);
@@ -145,6 +145,21 @@ describe("The Studio's screening lists on the GOV.UK tree (Scenario SL)", () => 
       pages.push([res.status, place]);
     }
     expect(pages[3]).toEqual(pages[2]);
+  });
+
+  it("SL4b (adviser 042): a person with no Load data right, refused the lists, is told once: nothing of the frame's notes stacks above it", async () => {
+    // T.1's picture as the demo analyst showed four refusals in a row: the frame's pipelines note, its two strip problems,
+    // then the page's own sentence. The routes still refuse each read (nothing about access changes); only the page's sentence
+    // is said.
+    const sentence = "Reading the screening lists is not available to you: it needs rights you do not hold, or the dataset is not one of yours.";
+    const analyst = await make({ rights: ["work_graph"] });
+    const res = await analyst.get(PAGE);
+    expect([403, 404]).toContain(res.status);
+    const main = textOf(res.text.slice(res.text.indexOf("<main"), res.text.indexOf("</main>")));
+    expect(main).toContain(sentence);
+    for (const stacked of ["Reading the pipelines needs Edit pipelines", "Sources could not be read.", "Pipelines could not be read."]) {
+      expect(main).not.toContain(stacked);
+    }
   });
 
   it("SL4: a forged subscribe or stop reading, without the right, without the role or on a dataset not theirs, is sent, refused and said in one sentence; nothing changes", async () => {

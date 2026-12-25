@@ -1,0 +1,77 @@
+# Public money: the companies register, one row per director or holder: who directs a company, and who holds
+# what share of it (a person, or another company). The officer's own 40% holding is in the restricted extract
+# (`public_money_register_restricted_recipe.yaml`), marked above this one. The month and year of birth are the first of the month.
+id: public-money-register
+version: 1
+label: "Public money: company register extract"
+connector:
+  profile: public-money-generic
+ontology_version: 18
+pack_versions: {fibo: 1}
+
+defaults:
+  legal_basis: Synthetic demonstration data
+  provenance: {state: asserted}
+  handling: {classification: OFFICIAL, handling_code: P, originator: fennmere-counter-fraud, owning_unit: public-money}
+
+
+row_template:
+  entities:
+    - ref: company
+      pole_class: organisation
+      type: Organisation
+      match_on: name
+      on_match: reference
+      properties:
+        name: {field: company_name}
+        org_ref: {field: company_number}
+    - ref: address
+      pole_class: location
+      type: Location
+      match_on: name
+      on_match: reference
+      properties:
+        name: {field: registered_address}
+    - ref: person
+      pole_class: person
+      type: Person
+      match_on: family_name
+      on_match: reference
+      when: {field: person_family, is: not_null}
+      properties:
+        family_name: {field: person_family}
+        given_names: {field: person_given}
+        date_of_birth: {field: person_dob}
+    - ref: holder_company
+      pole_class: organisation
+      type: Organisation
+      match_on: name
+      on_match: reference
+      when: {field: holder_company, is: not_null}
+      properties:
+        name: {field: holder_company}
+  edges:
+    - type: REGISTERED_AT
+      from: company
+      to: address
+    - type: CONTROLS
+      from: person
+      to: company
+      when: {field: person_role, equals: director}
+      properties:
+        capacity: {literal: director}
+    - type: BENEFICIAL_OWNER_OF
+      from: person
+      to: company
+      when: {field: person_role, equals: holder}
+      properties:
+        percent: {field: percent}
+    - type: BENEFICIAL_OWNER_OF
+      from: holder_company
+      to: company
+      when: {field: holder_company, is: not_null}
+      properties:
+        percent: {field: percent}
+
+unmapped_fields:
+  - {field: incorporated_on, action: ignore, note: "the date of incorporation"}

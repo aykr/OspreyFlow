@@ -1,0 +1,41 @@
+# Public money: the emailed tip-off, loaded as a Document holding its text, and the number it quotes, found again
+# by its normalised form, so the document and the two applications that carry it meet at one phone.
+id: public-money-tip-off
+version: 1
+label: "Public money: the tip-off"
+connector:
+  profile: public-money-generic
+ontology_version: 18
+pack_versions: {fibo: 1}
+
+defaults:
+  legal_basis: Synthetic demonstration data
+  provenance: {state: asserted}
+  handling: {classification: OFFICIAL, handling_code: P, originator: fennmere-counter-fraud, owning_unit: public-money}
+
+
+row_template:
+  entities:
+    - ref: tip
+      pole_class: object
+      type: Document
+      on_match: create
+      properties:
+        title: {field: title}
+        document_kind: {literal: other}
+      content: {kind: document_text, field: tip_text}
+    - ref: phone
+      pole_class: object
+      type: Endpoint
+      match_on: value_normalised
+      on_match: reference
+      properties:
+        value_raw: {field: phone}
+        value_normalised: {field: phone, transform: msisdn}
+        endpoint_kind: {literal: msisdn}
+  edges:
+    - type: MENTIONED_IN
+      from: phone
+      to: tip
+
+unmapped_fields: []

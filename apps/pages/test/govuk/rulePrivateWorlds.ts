@@ -43,6 +43,10 @@ export function privateRule(shape: "sentence" | "column", options: { draftScope?
     ...DRAFT,
     params: scoped(DRAFT["params"], options.draftScope ?? ruleScope),
     ...(options.tested === true ? { tested_at: "2026-12-06T10:00:00Z", tested_by: "sub-writer", tested_days: 30 } : {}),
+    // 0.7.7 item 0.20: the read's answer to the owner, as Make live decides it: a draft that would share the rule first, then untested.
+    ...(options.draftScope !== undefined && options.draftScope !== ruleScope
+      ? { may_deploy: false, deploy_refusal: "private_rule_cannot_be_shared" }
+      : options.tested === true ? { may_deploy: true, deploy_refusal: null } : { may_deploy: false, deploy_refusal: "rule_untested" }),
   };
   return swapped([ok(`GET ${R}`, LISTED.map((r) => (r["id"] === "rule-ed-1" ? row : r))), ok(`GET ${R}/rule-ed-1/draft`, draft)]);
 }

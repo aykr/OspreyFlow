@@ -8,7 +8,7 @@ import { afterEach } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { ALL_PAGES } from "../../server/allPages.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type { OpenedPage, RecordedConduit } from "../kit/page.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";

@@ -110,7 +110,7 @@ export function attachMetrics(deps: MetricsDeps): { changed(): void } {
     } else {
       offered = offeredChoices(rights);
       if (rightSays) {
-        rightSays.textContent = !rights.includes("investigate") ? METRICS_WORDS.noInvestigate : !rights.includes("run_analysis") ? RANK_WORDS.needsRight : "";
+        rightSays.textContent = !rights.includes("work_graph") ? METRICS_WORDS.noGraph : !rights.includes("run_analysis") ? RANK_WORDS.needsRight : "";
         rightSays.hidden = rightSays.textContent === "";
       }
     }

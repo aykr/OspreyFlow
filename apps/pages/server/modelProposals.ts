@@ -24,7 +24,7 @@ import type { Conduit, Reply } from "./conduit.js";
 import type { PageModule } from "./pages.js";
 import { context, loadFrame, one } from "./studio.js";
 import type { Frame } from "./studio.js";
-import { PROPOSAL_WORDS, decidable, endsOf, offered, readProposals, statusOf, titleOf } from "./views/modelProposalsWords.js";
+import { POLE_CLASSES, PROPOSAL_WORDS, classSaid, decidable, endsOf, offered, readProposals, statusOf, titleOf } from "./views/modelProposalsWords.js";
 import type { Basis, Decision, Proposal } from "./views/modelProposalsWords.js";
 import { PLACES, refusalWords } from "./views/studioWords.js";
 import { LIVE_WORDS } from "./views/modelLiveWords.js";
@@ -50,7 +50,10 @@ interface OpenForm {
   decision: Decision;
   reason: string;
   basis: Basis | "";
-  wrong: "basis" | "reason" | null;
+  wrong: "basis" | "reason" | "class" | null;
+  /** ET-S (0.7.7): an entity type's acceptance, with the class the data engineer chose (the proposer's until changed). */
+  kind?: "link" | "entity";
+  poleClass?: string;
   /** 0.7.6 item 8.18: an accept that goes on to the existing Make live page (v9's "Make version N live"). */
   live?: boolean;
 }
@@ -119,12 +122,14 @@ function cardsOf(list: Proposal[], datasetId: string, form: OpenForm | null, rea
       // That it exists and is above the reader's clearance, and nothing else: no id, no word, no action.
       return { anchor: null, title: PROPOSAL_WORDS.withheldTitle, name: null, status: null, lines: [PROPOSAL_WORDS.withheldWhy], ends: null, from: "", impact: "", actions: [], form: null };
     }
-    const title = titleOf(p);
+    const title = p.kind === "entity" ? PROPOSAL_WORDS.newTypeTitle(titleOf(p)) : titleOf(p);
     const href = (decision: Decision): string =>
       `${PATH}?${new URLSearchParams({ dataset: datasetId, proposal: p.id, decide: decision }).toString()}`;
     // 0.7.6 item 8.18p: the link's ends describe the proposal; v8's Impact column is the read's words; From its submission when it has one.
-    const lines = [PROPOSAL_WORDS.means(p.reason)];
-    const ends = `${endsOf(p)}.`;
+    // ET-S (0.7.7): an entity type has no ends: the class it sits under, and why it was proposed (the prototype v1.5's From cell).
+    const entity = p.kind === "entity" && p.pole_class !== null;
+    const lines = [entity ? PROPOSAL_WORDS.whyNew(p.reason) : PROPOSAL_WORDS.means(p.reason)];
+    const ends = entity ? PROPOSAL_WORDS.sitsUnder(classSaid(p.pole_class as string)) : `${endsOf(p)}.`;
     const from = p.submission !== null ? PROPOSAL_WORDS.fromSubmission(p.submission.added_by, p.submission.verified_by) : PROPOSAL_WORDS.proposedBy(p.proposed_by, (p.proposed_at ?? "").slice(0, 10));
     const impact = impacts.get(p.id) ?? PROPOSAL_WORDS.impactUnread;
     if (p.decision_reason && p.status !== "pending") lines.push(PROPOSAL_WORDS.decided(p.decided_by, p.decision_reason));
@@ -149,7 +154,24 @@ function cardsOf(list: Proposal[], datasetId: string, form: OpenForm | null, rea
       from,
       impact,
       actions,
-      form: open === null ? null : { ...open, verb: open.live === true ? PROPOSAL_WORDS.liveVerb : PROPOSAL_WORDS.verb[open.decision], cancel: `${listHref(datasetId)}#proposal-${p.id}` },
+      form:
+        open === null
+          ? null
+          : {
+              ...open,
+              verb: open.live === true ? PROPOSAL_WORDS.liveVerb : PROPOSAL_WORDS.verb[open.decision],
+              cancel: `${listHref(datasetId)}#proposal-${p.id}`,
+              // ET-S (0.7.7): Sits under, the proposer's class chosen until the data engineer changes it, said with who chose it.
+              entity: entity
+                ? {
+                    legend: PROPOSAL_WORDS.sitsUnderLegend(p.name),
+                    hint: p.submission === null
+                      ? PROPOSAL_WORDS.choseItUnnamed(classSaid(p.pole_class as string))
+                      : PROPOSAL_WORDS.choseIt(p.submission.added_by, classSaid(p.pole_class as string)),
+                    classes: POLE_CLASSES.map((value) => ({ value, text: classSaid(value), checked: (open.poleClass || p.pole_class) === value })),
+                  }
+                : null,
+            },
     };
   });
 }
@@ -319,11 +341,18 @@ async function proposalsPost(req: Request, res: Response): Promise<void> {
   }
   const reason = (fields["reason"] ?? "").slice(0, MAX_REASON_CHARS + 1);
   const basis = asBasis(fields["basis"]);
+  // ET-S (0.7.7): an entity type's acceptance takes its class, not a basis (the Conduit refuses a link type sent without one).
+  const kind = fields["kind"] === "entity" ? "entity" : "link";
+  const poleClass = POLE_CLASSES.includes(fields["pole_class"] ?? "") ? (fields["pole_class"] as string) : "";
   // 0.7.6 item 8.18: on to Make live after the accept, for a person Make live is offered to (the right to edit the model).
   const live = decision === "accept" && fields["then"] === "live";
-  const typed: OpenForm = { id, decision, reason, basis, wrong: null, live };
-  // The page's own checks, in the screen's order: the basis, then the reason. Nothing is sent until both are there.
-  if (decision === "accept" && basis === "") {
+  const typed: OpenForm = { id, decision, reason, basis, wrong: null, live, kind, poleClass };
+  // The page's own checks, in the screen's order: the basis (an entity type's class), then the reason. Nothing is sent until both are.
+  if (decision === "accept" && kind === "entity" && poleClass === "") {
+    await show(req, res, frame, { form: { ...typed, wrong: "class" }, problem: PROPOSAL_WORDS.noClass, problemHref: "#decision-class-person", status: 422 });
+    return;
+  }
+  if (decision === "accept" && kind === "link" && basis === "") {
     await show(req, res, frame, { form: { ...typed, wrong: "basis" }, problem: PROPOSAL_WORDS.noBasis, problemHref: "#decision-basis-direct", status: 422 });
     return;
   }
@@ -335,7 +364,7 @@ async function proposalsPost(req: Request, res: Response): Promise<void> {
     await show(req, res, frame);
     return;
   }
-  const body = decision === "accept" ? { basis, reason: reason.trim() } : { reason: reason.trim() };
+  const body = decision !== "accept" ? { reason: reason.trim() } : kind === "entity" ? { reason: reason.trim(), pole_class: poleClass } : { basis, reason: reason.trim() };
   const reply = await ask(frame.conduit, {
     method: "POST",
     path: v1("datasets", frame.datasetId, "model", "proposals", id, decision),
@@ -358,6 +387,11 @@ async function proposalsPost(req: Request, res: Response): Promise<void> {
   }
   if (reply?.status === 404) {
     await show(req, res, frame, { problem: PROPOSAL_WORDS.gone, status: 404 });
+    return;
+  }
+  // ET-S (0.7.7): the draft's own refusal, in its words (a type retired with another class, INT 036 B2), the form kept as typed.
+  if (reply?.status === 409 && said?.error === "model_refused" && detail !== null) {
+    await show(req, res, frame, { form: typed, problem: detail, problemHref: "#decision-reason", status: 409 });
     return;
   }
   if (reply?.status === 409 && said?.error === "composite_read_only" && detail !== null) {

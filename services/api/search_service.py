@@ -362,6 +362,33 @@ async def search_page(
     )
 
 
+def _rows_counted(
+    counts: Mapping[str, int],
+    mentions: int,
+    *,
+    withheld: Sequence[tuple[str, str | None]],
+    folded: Sequence[str],
+) -> tuple[dict[str, int], int, bool]:
+    """045: the index's record counts made counts of rows a reader can open. Each withheld hit
+    (its kind and type, as the index holds them) comes off its group, or off the mentions for a
+    document's text; each record drawn inside another row comes off its type's group. Returns the
+    counts, the mentions and whether every withheld hit could be placed (one the index gives no
+    type cannot be, so the counts are then not exact). Never below nought."""
+    out = dict(counts)
+    placed = True
+    for kind, type_ in withheld:
+        if kind == "text":
+            mentions = max(mentions - 1, 0)
+        elif type_ is not None and type_ in out:
+            out[type_] = max(out[type_] - 1, 0)
+        else:
+            placed = False
+    for type_ in folded:
+        if type_ in out:
+            out[type_] = max(out[type_] - 1, 0)
+    return out, mentions, placed
+
+
 async def _merged(
     graph: GraphPort,
     results: list[SearchResult],
@@ -444,14 +471,25 @@ async def _from_index(
     ]
     shown = len(results)
     results = await _merged(graph, results, visible, principal, grouping)
+    # 045: the counts are of the rows a reader can open. A hit the graph withheld is a record the
+    # reader may not read (rule 3): it comes off its group's count, never said. A record drawn
+    # inside another row (one person's several records) is in that row, not a row of its own.
+    counts, mentions, placed = _rows_counted(
+        found.counts,
+        found.mentions,
+        withheld=[(h.kind, h.type) for h in found.hits if h.node_id not in visible],
+        folded=[visible[i].type for r in results for i in r.node_ids[1:]],
+    )
     groups = [
         SearchGroup(key=k, label=group_label(k), count=c)
-        for k, c in sorted(found.counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        for k, c in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        if c > 0
     ]
-    if found.mentions:
-        groups.append(
-            SearchGroup(key=q.MENTIONS, label="Mentioned in documents", count=found.mentions)
-        )
+    if mentions:
+        groups.append(SearchGroup(key=q.MENTIONS, label="Mentioned in documents", count=mentions))
+    # Rows another page would fold are not known here: with records grouped and more than one
+    # page, the count is said as "about" (rules 2 and 7), as it is when a hit was withheld.
+    spans_pages = found.more or request.page > 1
     return SearchPageResponse(
         strictness=grouping,
         query=request.query,
@@ -461,7 +499,11 @@ async def _from_index(
         total=sum(g.count for g in groups),
         # Not exact when the graph withheld a hit, or when nodes the index has not caught up with
         # were left out (they may belong in a count).
-        counts_exact=found.counts_exact and shown == len(found.hits) and not pending,
+        counts_exact=found.counts_exact
+        and shown == len(found.hits)
+        and placed
+        and not pending
+        and not (grouping != "none" and spans_pages),
         groups=groups,
         filters=OfferedFilters(
             datasets=[
@@ -520,6 +562,17 @@ async def _from_graph(
         found = [n for n in found if n.type in set(request.groups)]
     page = found[start : start + size]
     more = len(found) > start + size
+    merged = await _merged(
+        graph,
+        [_result(n, "identifier", request.query, principal, phonetic_codes, schema) for n in page],
+        {n.id: n for n in page},
+        principal,
+        grouping,
+    )
+    by_id = {n.id: n for n in page}
+    counts, _, _ = _rows_counted(
+        counts, 0, withheld=[], folded=[by_id[i].type for r in merged for i in r.node_ids[1:]]
+    )
     reason = LIMITED_REASONS[why]
     if request.filters.date_from or request.filters.date_to:
         reason += DATES_NOT_APPLIED
@@ -535,6 +588,7 @@ async def _from_graph(
         groups=[
             SearchGroup(key=k, label=group_label(k), count=c)
             for k, c in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+            if c > 0
         ],
         filters=OfferedFilters(
             datasets=[DatasetFilter(id=d, name=n, count=None) for d, n in case_datasets.items()],
@@ -543,16 +597,7 @@ async def _from_graph(
         page=request.page,
         page_size=size,
         more=more,
-        results=await _merged(
-            graph,
-            [
-                _result(n, "identifier", request.query, principal, phonetic_codes, schema)
-                for n in page
-            ],
-            {n.id: n for n in page},
-            principal,
-            grouping,
-        ),
+        results=merged,
         nodes=page,
         strictness=grouping,
     )

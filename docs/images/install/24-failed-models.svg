@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="708" height="468" viewBox="0 0 708 468" role="img" aria-labelledby="t d">
+<title id="t">The install: failed models</title>
+<desc id="d">If the AI models fail to download: the service is running, and the choices to try the step again or stop here. The screen, line by line:
+OspreyFlow install
+
+  Your answers   &gt;   [ Install ]   &gt;   Ready
+  ███████████░░░░░░░░░░░░░░░  Stopped at step 4 of 7
+  ────────────────────────────────────────────────────────────
+
+  done     1  Check this computer            4 s
+  done     2  Build the service              1 min 43 s
+  done     3  Start the service              47 s
+  STOPPED  4  Download the AI models
+  to come  5  Load Prison Intelligence
+  to come  6  Build the map of Berkshire
+  to come  7  Final checks
+  ────────────────────────────────────────────────────────────
+  OspreyFlow is running. You can sign in now.
+  The AI models and the steps after them did not finish.
+
+  What happened   the AI models could not be downloaded
+
+  &gt; Try step 4 again
+    Stop here, and keep what works
+
+  Later: ospreyflow doctor --name lite
+  The full log is in ~/.ospreyflow/deployments/lite-install.log</desc>
+<rect width="708" height="468" fill="#ffffff"/>
+<rect x="1" y="1" width="706" height="466" fill="none" stroke="#e8eced"/>
+<g font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" fill="#191b1c">
+<text x="18" y="31" xml:space="preserve" style="white-space:pre">OspreyFlow install</text>
+<text x="18" y="67" xml:space="preserve" style="white-space:pre">  Your answers   &gt;   [ Install ]   &gt;   Ready</text>
+<text x="18" y="85" xml:space="preserve" style="white-space:pre">  ███████████░░░░░░░░░░░░░░░  Stopped at step 4 of 7</text>
+<text x="18" y="103" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="139" xml:space="preserve" style="white-space:pre">  done     1  Check this computer            4 s</text>
+<text x="18" y="157" xml:space="preserve" style="white-space:pre">  done     2  Build the service              1 min 43 s</text>
+<text x="18" y="175" xml:space="preserve" style="white-space:pre">  done     3  Start the service              47 s</text>
+<text x="18" y="193" xml:space="preserve" style="white-space:pre">  STOPPED  4  Download the AI models</text>
+<text x="18" y="211" xml:space="preserve" style="white-space:pre">  to come  5  Load Prison Intelligence</text>
+<text x="18" y="229" xml:space="preserve" style="white-space:pre">  to come  6  Build the map of Berkshire</text>
+<text x="18" y="247" xml:space="preserve" style="white-space:pre">  to come  7  Final checks</text>
+<text x="18" y="265" xml:space="preserve" style="white-space:pre">  ────────────────────────────────────────────────────────────</text>
+<text x="18" y="283" xml:space="preserve" style="white-space:pre">  OspreyFlow is running. You can sign in now.</text>
+<text x="18" y="301" xml:space="preserve" style="white-space:pre">  The AI models and the steps after them did not finish.</text>
+<text x="18" y="337" xml:space="preserve" style="white-space:pre">  What happened   the AI models could not be downloaded</text>
+<text x="18" y="373" xml:space="preserve" style="white-space:pre">  &gt; Try step 4 again</text>
+<text x="18" y="391" xml:space="preserve" style="white-space:pre">    Stop here, and keep what works</text>
+<text x="18" y="427" xml:space="preserve" style="white-space:pre">  Later: ospreyflow doctor --name lite</text>
+<text x="18" y="445" xml:space="preserve" style="white-space:pre">  The full log is in ~/.ospreyflow/deployments/lite-install.log</text>
+</g>
+</svg>

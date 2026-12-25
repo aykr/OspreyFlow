@@ -51,7 +51,7 @@
 {% if matched.confirm %}
 <p>{{ words.brings(a.concerns.length, matched.links) }}</p>
 <p>{{ words.showWill(a.concerns.length, matched.links) }}</p>
-<form method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="show">
+<form class="app-alert-form" method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="show">
 <button type="submit" class="btn btn--primary">{{ words.show }}</button>
 </form>
 <p><a href="{{ matched.back }}">{{ words.cancel }}</a></p>
@@ -76,17 +76,17 @@
 </table>{% endcall %}
 {% endif %}
 {% if forms.claim %}
-<form method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="claim">
+<form class="app-alert-form" method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="claim">
 <button type="submit" class="btn btn--primary">{{ work.claim }}</button>
 </form>
 {% endif %}
 {% if forms.release %}
-<form method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="release">
+<form class="app-alert-form" method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="release">
 <button type="submit" class="btn">{{ work.release }}</button>
 </form>
 {% endif %}
 {% if forms.giveTo %}
-<form method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="assign">
+<form class="app-alert-form" method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="assign">
 <fieldset class="govuk-fieldset">
 <legend class="govuk-fieldset__legend">{{ forms.giveTo.legend }}</legend>
 <div class="govuk-radios">
@@ -97,7 +97,7 @@
 </form>
 {% endif %}
 {% if forms.close %}
-<form method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="close">
+<form class="app-alert-form" method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="close">
 <fieldset class="govuk-fieldset">
 <legend class="govuk-fieldset__legend">{{ work.closeLegend }}</legend>
 <div class="govuk-radios">
@@ -114,16 +114,16 @@
 <legend class="govuk-fieldset__legend">{{ work.secondPersonLegend }}</legend>
 {% if forms.decide.proposer %}
 <p>{{ work.proposerSays }}</p>
-<form method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="withdraw">
+<form class="app-alert-form" method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="withdraw">
 <label class="govuk-label" for="withdraw-why">{{ work.withdrawWhy }}</label>
 <textarea class="govuk-textarea" id="withdraw-why" name="reason" rows="2" maxlength="1000"></textarea>
 <button type="submit" class="btn">{{ work.withdraw }}</button>
 </form>
 {% else %}
-<form method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="approve">
+<form class="app-alert-form" method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="approve">
 <button type="submit" class="btn btn--primary">{{ work.approve }}</button>
 </form>
-<form method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="send-back">
+<form class="app-alert-form" method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="send-back">
 <label class="govuk-label" for="send-back-why">{{ work.sendBackWhy }}</label>
 <textarea class="govuk-textarea" id="send-back-why" name="reason" rows="2" maxlength="1000"></textarea>
 <button type="submit" class="btn">{{ work.sendBack }}</button>
@@ -132,7 +132,7 @@
 </fieldset>
 {% endif %}
 {% if forms.suppress %}
-<form method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="suppress">
+<form class="app-alert-form" method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="suppress">
 <fieldset class="govuk-fieldset" role="group">
 <legend class="govuk-fieldset__legend">{{ work.suppressLegend }}</legend>
 <div class="govuk-date-input">

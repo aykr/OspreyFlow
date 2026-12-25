@@ -86,6 +86,8 @@ import {
 } from "../views/adminPersonWords.js";
 import type { AccessField, MovePreview, Person } from "../views/adminPersonWords.js";
 import { refusalWords } from "../views/studioWords.js";
+import { moveGet, moveHref, movesAsked } from "./personMove.js";
+import { ADMIN_PERSON_OWNS_WORDS, firstNameOf, ownsViewOf } from "../views/adminPersonOwnsWords.js";
 import { disablePlanGet, lifecyclePost, lifecycleSaid, removeGet } from "./personLifecycle.js";
 import { listParts, resetGet, signInPost } from "./personSignIn.js";
 import { ask, refused } from "./section.js";
@@ -325,6 +327,13 @@ async function personPage(conduit: Conduit, fromRead: Person, status: number, ke
   const reach = reachReply?.status === 200 ? reachRowsOf(reachReply.json, (u) => units.shown(u)) : undefined;
   // The route's 404: a person not of this administrator's unit (the access pages review S2), said so, not as unread.
   const reachNotYours = reachReply?.status === 404;
+  // 0.7.7 W12: what the person owns, the Conduit's counts as sent; a read that fails or is not its answer is said in its place, never as none.
+  const ownsReply = await ask(conduit, v1("admin", "people", person.id, "ownership"));
+  if (ownsReply?.status === 401) return ended(ownsReply.json);
+  const ownsRead = ownsReply?.status === 200 ? ownsViewOf(ownsReply.json) : undefined;
+  const firstName = firstNameOf(person.name);
+  const owns = { heading: ADMIN_PERSON_OWNS_WORDS.heading(firstName), intro: ADMIN_PERSON_OWNS_WORDS.intro(firstName), nothingSaid: ADMIN_PERSON_OWNS_WORDS.nothing, unread: ownsRead === undefined ? ADMIN_PERSON_OWNS_WORDS.unread(firstName) : null, ...(ownsRead ?? {}) };
+  const moveLink = { href: moveHref(person.id), text: ADMIN_PERSON_OWNS_WORDS.linkMove(firstName) };
   // What the page offers besides the forms (slice AD3e2): *Disable…* or *Enable*, and *Remove…* on Keycloak for anyone but a service account.
   const here = `${PEOPLE_HREF}&person=${encodeURIComponent(person.id)}`;
   const lifecycle = {
@@ -343,7 +352,7 @@ async function personPage(conduit: Conduit, fromRead: Person, status: number, ke
   return personOutcome(
     status,
     person,
-    { kind: "person", person, unitsShown: person.units.map((u) => units.shown(u)), codesShown: person.codes.map((c) => codeName(offer.scheme.codeNames, c)), rolesForm, accessForm, unitChoices: unitChoices ?? [], alsoChoices: alsoUnitChoicesOf(unitChoices, accessForm?.also ?? []), offList, reach: reach ?? null, reachNotYours, lifecycle, errors, errorOn, form: kept.form ?? null, said: kept.said ?? null,
+    { kind: "person", person, unitsShown: person.units.map((u) => units.shown(u)), codesShown: person.codes.map((c) => codeName(offer.scheme.codeNames, c)), rolesForm, accessForm, unitChoices: unitChoices ?? [], alsoChoices: alsoUnitChoicesOf(unitChoices, accessForm?.also ?? []), offList, reach: reach ?? null, reachNotYours, owns, moveLink, lifecycle, errors, errorOn, form: kept.form ?? null, said: kept.said ?? null,
       move: kept.move === undefined ? null : { summary: ADMIN_PERSON_WORDS.moveSummary(movedShown(kept.move, (u) => units.shown(u))), answers: kept.access ?? null } },
     true,
     offer.giver,
@@ -432,6 +441,7 @@ async function peopleGet(req: Request, access: Access): Promise<SectionOutcome> 
   const disable = req.query["disable"];
   const remove = req.query["remove"];
   const reset = req.query["reset"];
+  const move = req.query["move"];
   const personAsked = Object.keys(req.query).some((k) => k === "person" || k.startsWith("person["));
   if (invite !== undefined && invite !== "1") return { kind: "not-found" };
   if ((disable !== undefined && disable !== "plan") || (remove !== undefined && remove !== "confirm") || (disable !== undefined && remove !== undefined)) return { kind: "not-found" };
@@ -439,10 +449,19 @@ async function peopleGet(req: Request, access: Access): Promise<SectionOutcome> 
   if (personAsked && (personId === undefined || invite !== undefined)) return { kind: "not-found" };
   if ((disable !== undefined || remove !== undefined || reset !== undefined) && personId === undefined) return { kind: "not-found" };
   if (reset !== undefined && (reset !== "confirm" || disable !== undefined || remove !== undefined)) return { kind: "not-found" };
+  // 0.7.7 W12: the move page is `move=see` alone, with a person, and nothing else but its own `to`s; never with another page's key.
+  if (move !== undefined && (move !== "see" || personId === undefined || invite !== undefined || disable !== undefined || remove !== undefined || reset !== undefined || Object.keys(req.query).some((k) => !["section", "person", "move", "to"].includes(k)))) return { kind: "not-found" };
+  if (move === undefined && req.query["to"] !== undefined) return { kind: "not-found" };
   if ("failed" in access) return unreadable(access.failed);
   if (personId !== undefined && disable !== undefined) return disablePlanGet(access.conduit, personId);
   if (personId !== undefined && remove !== undefined) return removeGet(access.conduit, personId);
   if (personId !== undefined && reset !== undefined) return resetGet(access.conduit, personId);
+  if (personId !== undefined && move !== undefined) {
+    const to = movesAsked(req);
+    if (to === undefined) return { kind: "not-found" };
+    const found = await personFor(access.conduit, personId);
+    return stopsPerson(found) ? found : moveGet(access.conduit, found, to);
+  }
   if (personId !== undefined) return personGet(req, access.conduit, personId);
   return invite === "1" ? inviteForm(access.conduit) : peopleList(req, access.conduit);
 }

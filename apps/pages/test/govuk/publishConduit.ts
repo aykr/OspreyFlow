@@ -32,6 +32,7 @@
 import type { ServerResponse } from "node:http";
 
 import type { CaseRow, Person } from "../support/fakeConduit.js";
+import { refusedTheWay } from "./scheduleConduit.js";
 
 /** A pipeline as `StudioRecipeDraft` serialises it: the fields the page and the fake read, and enough beside them. */
 export interface FakeDraft {
@@ -144,6 +145,8 @@ export interface PublishAsked {
   person: Person;
   has: (...rights: string[]) => boolean;
   visibleCase: (id: string) => CaseRow | undefined;
+  /** The request's `via` (016), read by the run alone: `null` when it names none. */
+  via: string | null;
 }
 
 /** Answers the three routes in their order; false for a path or a method none of them takes. */
@@ -156,8 +159,10 @@ export function answerPublish(res: ServerResponse, asked: PublishAsked): boolean
   // (STU2's merge of the two streams, 29 November 2026).
   if (route === "read" && !HELD.has(person)) return false;
   const right = route === "read" || route === "versions" ? "edit_pipelines" : route === "publish" ? "publish_pipelines" : "run_pipelines";
-  // 1. the right.
-  if (!asked.has(right)) return json(res, 403, { detail: `Missing right: ${right}` });
+  // 1. the right; for the run, first the way it is asked (016, `refusedTheWay`).
+  if (route === "run") {
+    if (refusedTheWay(res, asked.via, asked.has, right, true)) return true;
+  } else if (!asked.has(right)) return json(res, 403, { detail: `Missing right: ${right}` });
   // 2. the dataset's gate; then, for a write, the composite and drawn refusals.
   const opened = asked.visibleCase(asked.caseId);
   if (opened === undefined || (person.casesDenied ?? []).includes(opened.id)) return json(res, 404, { detail: "not_found" });

@@ -1,0 +1,94 @@
+# Cyber intrusion's short guide (docs/demo/cyber-intrusion.md), one picture a step (adviser 049). Played by
+# `scripts/capture_walkthrough.py --shots docs/walkthrough/shots-cyber-intrusion.yaml --case <the case's id> --home <the same>
+# --out docs/images/demo/cyber-intrusion`, on a deployment with Cyber intrusion loaded. {case} is "Cyber intrusion
+# (synthetic demo)". Each shot's id is its picture's file name. The words a callout points at are the ones the pack's walk
+# finds (`apps/pages/test/walkthroughs/steps/cyber-intrusion.json`). Synthetic data only; the marking strip is in every picture.
+
+viewport: {width: 1440, height: 900}
+callout_colour: "#d4351c"
+personas: [analyst]
+
+chapters:
+  - {n: "1", title: "Cyber intrusion: the ten-minute script", parts: [1, 2, 3, 4, 5, 6, 7, 8]}
+
+shots:
+  - id: 01-the-story
+    step: "1.1"
+    title: 'The story'
+    persona: analyst
+    page: /cases?case={case}&settings=1
+    actions: []
+    callouts:
+      - {n: 1, target: {role: banner}, words: "The marking strip"}
+      - {n: 2, target: {text: "Whose servers did the engineering workstation call at 02:14"}, words: "The case's question"}
+    alt: "Cyber intrusion's case settings. 1: the marking strip. 2: the question: whose servers did the workstation call at 02:14."
+
+  - id: 02-the-alert
+    step: "2.1"
+    title: 'The alert'
+    persona: analyst
+    page: /cases/search?case={case}&q=203.0.113.47
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "203.0.113.47"}, words: "The server the workstation called"}
+    alt: "Cyber intrusion: a search for 203.0.113.47. 1: the server called at 02:14."
+
+  - id: 03-whose-is-it
+    step: "3.1"
+    title: 'Whose is it'
+    persona: analyst
+    page: /cases/search?case={case}&q=Harbour%20Kestrel
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Harbour Kestrel"}, words: "The actor behind the server"}
+    alt: "Cyber intrusion: a search for Harbour Kestrel. 1: the threat actor."
+
+  - id: 04-the-campaign
+    step: "4.1"
+    title: 'The campaign'
+    persona: analyst
+    page: /cases/search?case={case}&q=Operation%20Tidewater
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Operation Tidewater"}, words: "Its campaign"}
+    alt: "Cyber intrusion: a search for Operation Tidewater. 1: the campaign."
+
+  - id: 05-how-far
+    step: "5.1"
+    title: 'How far'
+    persona: analyst
+    page: /cases/timeline?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: main}, words: "Every machine it touched, in time"}
+    alt: "Cyber intrusion's timeline. 1: the machines the campaign touched, in order."
+
+  - id: 06-how-it-got-in
+    step: "6.1"
+    title: 'How it got in'
+    persona: analyst
+    page: /cases/search?case={case}&q=Ferrand-Wyke
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Ferrand-Wyke"}, words: "The engineer's workstation"}
+    alt: "Cyber intrusion: a search for Ferrand-Wyke. 1: the engineer whose workstation let it in."
+
+  - id: 07-where-else
+    step: "7.1"
+    title: 'Where else'
+    persona: analyst
+    page: /rules?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: main}, words: "The servers found, watched for the next day"}
+    alt: "Cyber intrusion: Rules and alerts. 1: the rules that watch the servers found."
+
+  - id: 08-for-the-board
+    step: "8.1"
+    title: 'For the board'
+    persona: analyst
+    page: /reports/published?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: main}, words: "The published dossier"}
+    alt: "Cyber intrusion, Reports › Published. 1: the published dossier."

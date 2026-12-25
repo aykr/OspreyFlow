@@ -34,7 +34,58 @@ export const ADMIN_AUDIT_WORDS = {
   dateWrong: "Enter each date as a year, month and day, such as 2026-11-28. Nothing was asked.",
   errorTitle: "There is a problem",
   unreadable: "The audit could not be read just now. Nothing is shown. Try again in a few minutes.",
+  // 0.7.7 W13 and W10 (prototype_admin_077, `R.audit`): two Ask AI parts, each only to a holder of its own right.
+  onThisPage: "On this page",
+  logHeading: "Audit log",
+  wrongHeading: "Ask AI: answers marked wrong",
+  wrongSaid: "In the last 30 days. People press \"Wrong?\" on their own answers. You see how many, never whose they were or what was asked.",
+  wrongCaption: "Answers marked wrong, by model",
+  wrongColumns: ["Model", "Answers given", "Marked wrong"],
+  wrongNone: "No model has given an answer in the last 30 days.",
+  wrongUnreadable: "The answers marked wrong could not be read just now. Try again in a few minutes.",
+  modelsLink: "See or change the models",
+  watchHeading: "Ask AI: who watches it",
+  watchHeld: "Someone who can sign in holds the right to watch Ask AI.",
+  /** 0.7.7 (seat 5 004): how many hold the right, as the route counts them: a number, never a name. */
+  watchHolders: (n: number): string => `${n} ${n === 1 ? "person holds" : "people hold"} the right to watch Ask AI.`,
+  watchNobody: "Nobody can watch Ask AI. Give someone a role that holds the right.",
+  watchUnreadable: "Who watches Ask AI could not be read just now. Try again in a few minutes.",
+  peopleLink: "See people and their roles",
 } as const;
+
+export const WRONG_RIGHT = "manage_models";
+// S1 (0.7.7; the owner, 023, 2 (a)): `GET /v1/admin/system/ask-watch` asks administer_system's part for Admin › System.
+export const WATCH_RIGHT = "manage_system";
+export const MODELS_HREF = "/admin?section=models";
+export const PEOPLE_HREF = "/admin?section=people";
+
+export interface WrongRow {
+  model: string;
+  answers: number;
+  wrong: number;
+}
+
+/** `GET /v1/admin/models/wrong` (`WrongByModel`), read strictly: counts by model, nothing else is read, so no question, answer, case or
+ * person could reach the page. `undefined` when it is not the route's answer. */
+export function wrongRowsOf(body: unknown): WrongRow[] | undefined {
+  if (!isObject(body) || !Array.isArray(body["models"])) return undefined;
+  const rows: WrongRow[] = [];
+  for (const m of body["models"] as unknown[]) {
+    if (!isObject(m) || !isString(m["model"]) || !isCount(m["answers"]) || !isCount(m["marked_wrong"])) return undefined;
+    rows.push({ model: m["model"], answers: m["answers"], wrong: m["marked_wrong"] });
+  }
+  return rows;
+}
+
+/** `GET /v1/admin/system/ask-watch` (`AskWatchHeld`): whether anyone holds the right, a boolean and nothing else. */
+export function watchHeldOf(body: unknown): { held: boolean; holders: number | null } | undefined {
+  if (!isObject(body) || typeof body["held"] !== "boolean") return undefined;
+  const holders = body["holders"];
+  // Absent (an older Conduit): the yes-or-no words. Present: a whole count, the route's own, never the page's.
+  if (holders === undefined) return { held: body["held"], holders: null };
+  if (!isCount(holders)) return undefined;
+  return { held: body["held"] && holders > 0, holders };
+}
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isString = (v: unknown): v is string => typeof v === "string";

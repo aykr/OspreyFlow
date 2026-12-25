@@ -1,13 +1,12 @@
-// Admin's units and a dashboard's cases by keyboard alone (the owner's rulings R89 and R90, ADR-052 Amendment 14; `CLAUDE.md` rule 13):
-// Add a unit, Remove an empty one, and the cases a dashboard pulls ticked by Space and saved by Enter. No `page.mouse`, no `.click()`.
-// Each against the fixture Conduits that refuse what the real routes refuse (`../adminPeopleConduit.ts`, `../adminDashboardsConduit.ts`).
+// Admin's units by keyboard alone (the owner's rulings R89 and R90; `CLAUDE.md` rule 13): Add a unit and Remove an
+// empty one, by Enter. No `page.mouse`, no `.click()`. The cases a dashboard pulled went with dashboard accounts (0.7.7 item 8.3).
+// Each against the fixture Conduit that refuses what the real routes refuse (`../adminPeopleConduit.ts`).
 import { expect, test } from "@playwright/test";
 
-import { MANAGE_DASHBOARDS, dashboardsConduit } from "../adminDashboardsConduit.js";
 import { MANAGE_ORGANISATION, MANAGE_PEOPLE, account, adminConduit } from "../adminPeopleConduit.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { MemorySessionStore } from "../../../server/sessionStore.js";
+import { MemorySessionStore } from "../../../areas/shell/server/sessionStore.js";
 import { main } from "../../../server/start.js";
 import type { Running } from "../../../server/start.js";
 import { generateSecret } from "../../support/secret.js";
@@ -60,7 +59,7 @@ async function withUnits(unit: string, run: (base: string) => Promise<void>): Pr
   }
 }
 
-test.describe("Admin's units and a dashboard's cases with scripts", () => {
+test.describe("Admin's units with scripts", () => {
   test("OK1: Add a unit by keyboard: the name typed, Enter on the button, said once", async ({ page }) => {
     await withUnits("unit-north", async (base) => {
       await page.goto(`${base}/session/sign-in`);
@@ -84,30 +83,5 @@ test.describe("Admin's units and a dashboard's cases with scripts", () => {
       await page.keyboard.press("Enter");
       await expect(page.getByRole("alert").filter({ hasText: "unit-south is removed from the list." })).toHaveCount(1);
     });
-  });
-
-  test("OK3: a dashboard's cases by keyboard: a case ticked by Space, Enter on Save, said once", async ({ page }) => {
-    const token = bearer();
-    const conduit = await dashboardsConduit({
-      readers: [{ token, rights: [MANAGE_DASHBOARDS], clearance: "SECRET" }],
-      dashboards: [{ client_id: "osprey-dashboard-orders", account_id: "svc-1", name: "orders", clearance: "OFFICIAL", org_unit: "unit-north", chosen: ["c-fm"] }],
-      cases: [{ id: "c-fm", name: "Fenwick Moor throw-overs" }, { id: "c-wf", name: "Wing F phones" }],
-    });
-    try {
-      await serve(conduit.url, token, async (base) => {
-        await page.goto(`${base}/session/sign-in`);
-        await page.goto(`${base}/admin?section=dashboards&cases=osprey-dashboard-orders`);
-        const box = page.getByRole("checkbox", { name: "Wing F phones" });
-        await box.focus();
-        await page.keyboard.press("Space");
-        await expect(box).toBeChecked();
-        await page.getByRole("button", { name: "Save", exact: true }).focus();
-        await page.keyboard.press("Enter");
-        await expect(page.getByRole("alert").filter({ hasText: "The cases osprey-dashboard-orders reads are saved." })).toHaveCount(1);
-        await expect(page.getByRole("checkbox", { name: "Wing F phones" })).toBeChecked();
-      });
-    } finally {
-      await conduit.stop();
-    }
   });
 });

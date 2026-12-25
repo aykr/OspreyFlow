@@ -3,12 +3,12 @@
  * refuses what the real one refuses, and a sign-in whose bearer is the fake's person's. Synthetic throughout (rule 9).
  */
 import { PAGES } from "../../server/pageList.js";
-import type { IdentityProvider } from "../../server/identity.js";
+import type { IdentityProvider } from "../../areas/shell/server/identity.js";
 import type { PagesTree } from "../../server/config.js";
 import type { PageModule } from "../../server/pages.js";
-import type { MemorySessionStore, SessionStore } from "../../server/sessionStore.js";
+import type { MemorySessionStore, SessionStore } from "../../areas/shell/server/sessionStore.js";
 import { build } from "./build.js";
-import type { Built } from "./build.js";
+import type { BuildOptions, Built } from "./build.js";
 import { fakeConduit } from "./fakeConduit.js";
 import type { CaseRow, FakeConduit, Person } from "./fakeConduit.js";
 import { csrfFromPage, request, signIn } from "./http.js";
@@ -106,6 +106,8 @@ export interface WorldOptions {
    * page draws no module script, as on a service whose assets were never built.
    */
   assets?: { dir: string; manifest: Record<string, string> };
+  /** The page service's frame settings (`deps.frame`): a single-marking deployment, a phase banner, a marking floor. */
+  frame?: BuildOptions["frame"];
 }
 
 export async function world(me: Person = person(), others: Person[] = [], options: WorldOptions = {}): Promise<World> {
@@ -128,6 +130,7 @@ export async function world(me: Person = person(), others: Person[] = [], option
     ...(options.tree ? { tree: options.tree } : {}),
     ...(options.viewDirs ? { viewDirs: options.viewDirs } : {}),
     ...(options.assets ? { assets: options.assets } : {}),
+    ...(options.frame ? { frame: options.frame } : {}),
     ...(options.sessionStoreWrites
       ? {
           stagedApart: true,

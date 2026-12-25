@@ -131,10 +131,18 @@
       "status": 200,
       "body": {
         "rights": [
-          "investigate",
-          "record_assessment",
           "export",
-          "export_override"
+          "export_override",
+          "read_documents",
+          "record_assessment",
+          "search_records",
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
         ]
       }
     },

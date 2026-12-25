@@ -9,7 +9,9 @@
 //  - the labels thinned and the extent measured in every frame of a drag, not once it rests            -> GQ3
 //  - with an item chosen and Communities pressed, the selection bar over the drawing, the legend under the bar,
 //    two panels of the side column overlapping, or a list that scrolls with nothing to show it            -> GQ4
-//  - the first drag of a session stalling for the best part of half a second (link labels built on first movement) -> GQ5
+//  - a drag stalling for the best part of half a second (link labels built on the first movement), the session's first choice made
+//    before it and the graph at rest                                                                    -> GQ5
+//  - the session's first choice (the first press) freezing the page, past 2 seconds on a software renderer -> GQ5c
 //  - 269 items' discs drawn over one another at the fit (D-299, hand-off 103: the smallest was 67 pixels across)    -> GQ6
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -182,8 +184,42 @@ for (const [width, height] of [[1280, 720], [1280, 900], [1440, 800], [1440, 900
   });
 }
 
-test("GQ5: the first drag of a session has no frame longer than a third of a second (Sigma's link labels, which this graph has none of, were built on the first movement: 467 ms)", async ({ page }) => {
-  test.setTimeout(120000);
+/** The page's own word that the graph is at rest: the work after a frame (`data-post-runs`) runs only once the frames have stopped (and
+ * at most every 400 ms while they go on), so the graph rests once that work has run since `since` and then runs no more for a second. */
+async function untilAtRest(page: Page, since: number): Promise<void> {
+  const runs = (): Promise<number> => canvasOf(page).evaluate((c) => Number(c.getAttribute("data-post-runs") ?? "0"));
+  await expect.poll(runs, { timeout: 30000, message: "the work after a frame runs" }).toBeGreaterThan(since);
+  for (let tries = 0; tries < 30; tries += 1) {
+    const before = await runs();
+    await page.waitForTimeout(1000);
+    if ((await runs()) === before) return;
+  }
+  throw new Error("the graph never came to rest");
+}
+
+/** Every gap between two frames, from now (`__frames`), and the longest of them so far. */
+async function recordFrames(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const frames: number[] = [];
+    let last = performance.now();
+    const tick = (t: number): void => {
+      frames.push(t - last);
+      last = t;
+      (window as unknown as { __frames: number[] }).__frames = frames;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+const resetFrames = (page: Page): Promise<number> => page.evaluate(() => ((window as unknown as { __frames: number[] }).__frames.length = 0));
+const longestFrame = (page: Page): Promise<number> => page.evaluate(() => Math.max(...(window as unknown as { __frames: number[] }).__frames));
+const postRuns = (page: Page): Promise<number> => canvasOf(page).evaluate((c) => Number(c.getAttribute("data-post-runs") ?? "0"));
+
+// The owner's ruling of 24 December 2026 (seat 1's 069): GQ5 measured the session's first drag, whose press was also the session's first
+// choice, so it measured the first choice's drawing on a software renderer (SwiftShader, as on CI's runners), not a drag. The first
+// choice is now made before it, by the keyboard, and the graph left to rest; GQ5c measures the first choice on its own.
+test("GQ5: a drag, the session's first choice made before it and the graph at rest, has no frame longer than a third of a second (Sigma's link labels, which this graph has none of, were built on the first movement: 467 ms)", async ({ page }) => {
+  test.setTimeout(150000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await withLive(
     assets,
@@ -191,30 +227,58 @@ test("GQ5: the first drag of a session has no frame longer than a third of a sec
       await openLive(page, server.base);
       await expect(page.locator(READY)).toHaveCount(1);
       await expect(canvasOf(page)).toHaveAttribute("data-labels-shown", /^\d+\/269$/);
-      await page.waitForTimeout(2500);
-      await page.evaluate(() => {
-        const frames: number[] = [];
-        let last = performance.now();
-        const tick = (t: number): void => {
-          frames.push(t - last);
-          last = t;
-          (window as unknown as { __frames: number[] }).__frames = frames;
-          requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      });
+      await untilAtRest(page, 0);
+      // The session's first choice, by the keyboard: the canvas's first focus chooses its first item.
+      const before = await postRuns(page);
+      await canvasOf(page).focus();
+      await expect(canvasOf(page)).not.toHaveAttribute("data-selected-name", "");
+      await untilAtRest(page, before);
+      await recordFrames(page);
       const box = (await canvasOf(page).boundingBox())!;
       // The pointer is brought onto the canvas and over the items first (the first hover is its own, smaller cost, and is not the drag's);
       // then a drag of an item's neighbourhood of the canvas, the first drag of the session.
+      const hovered = await postRuns(page);
       for (let i = 0; i < 30; i += 1) await page.mouse.move(box.x + 120 + i * 10, box.y + 250 + (i % 5) * 30);
-      await page.waitForTimeout(600);
-      await page.evaluate(() => ((window as unknown as { __frames: number[] }).__frames.length = 0));
+      await untilAtRest(page, hovered - 1);
+      await resetFrames(page);
       await page.mouse.move(box.x + box.width / 2 - 100, box.y + box.height / 2);
       await page.mouse.down();
       for (let i = 0; i < 40; i += 1) await page.mouse.move(box.x + box.width / 2 - 100 + i * 4, box.y + box.height / 2 + i * 2);
       await page.mouse.up();
-      const worst = await page.evaluate(() => Math.max(...(window as unknown as { __frames: number[] }).__frames));
-      expect(worst, "the longest frame of the first drag, in ms").toBeLessThan(320);
+      const worst = await longestFrame(page);
+      test.info().annotations.push({ type: "longest frame (ms)", description: worst.toFixed(1) });
+      expect(worst, "the longest frame of the drag, in ms").toBeLessThan(320);
+    },
+    { snapshots: [caseOf(269)], level: "editor", world: ONTOLOGY },
+  );
+});
+
+// GQ5c's limit is 2,000 ms (the owner's word, 24 December 2026, the adviser's 073): on a software renderer the first choice costs half a
+// second to a second and more as the machine is loaded, so the test catches a freeze and nothing finer; it prints what it measured on
+// every run, so a drift can be seen, and the owner tries the first selection by hand on a Mac with a graphics card before the tag.
+test("GQ5c: the session's first choice, from the press until the graph rests, has no frame longer than 2 seconds on a software renderer (SwiftShader, as on CI's runners): it catches a freeze, nothing finer; the owner tries the first selection by hand on a Mac before the tag", async ({ page }) => {
+  test.setTimeout(150000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withLive(
+    assets,
+    async (server) => {
+      await openLive(page, server.base);
+      await expect(page.locator(READY)).toHaveCount(1);
+      await expect(canvasOf(page)).toHaveAttribute("data-labels-shown", /^\d+\/269$/);
+      await untilAtRest(page, 0);
+      await recordFrames(page);
+      const box = (await canvasOf(page).boundingBox())!;
+      // The first press of the session, where GQ5's drag used to begin: it focuses the canvas, and the focus makes the first choice.
+      const before = await postRuns(page);
+      await resetFrames(page);
+      await page.mouse.click(box.x + box.width / 2 - 100, box.y + box.height / 2);
+      await expect(canvasOf(page)).not.toHaveAttribute("data-selected-name", "");
+      await untilAtRest(page, before);
+      const worst = await longestFrame(page);
+      test.info().annotations.push({ type: "longest frame (ms)", description: worst.toFixed(1) });
+      // Said on every run, pass or fail, so a drift is seen before it is a red.
+      console.log("GQ5c: the first choice's longest frame was " + worst.toFixed(1) + " ms (limit 2000)");
+      expect(worst, "the longest frame from the first press to the graph at rest, in ms").toBeLessThan(2000);
     },
     { snapshots: [caseOf(269)], level: "editor", world: ONTOLOGY },
   );

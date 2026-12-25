@@ -18,7 +18,9 @@ import type { Request } from "express";
 import { AUDIT_KINDS, AUDIT_PAGE, AUDIT_RECORDS, auditQueryOf } from "@ospreyflow/glass-shared";
 import type { AuditForm } from "@ospreyflow/glass-shared";
 import { v1 } from "../conduit.js";
-import { ADMIN_AUDIT_WORDS, auditView } from "../views/adminAuditWords.js";
+import type { Conduit } from "../conduit.js";
+import { ADMIN_AUDIT_WORDS, MODELS_HREF, PEOPLE_HREF, WATCH_RIGHT, WRONG_RIGHT, auditView, watchHeldOf, wrongRowsOf } from "../views/adminAuditWords.js";
+import { mayDo } from "./mayDo.js";
 import { refusalWords } from "../views/studioWords.js";
 import { ask, refused } from "./section.js";
 import type { Access, AdminSection, SectionOutcome } from "./section.js";
@@ -91,6 +93,34 @@ function formPage(status: number, form: AuditForm, extra: Record<string, unknown
 /** Admin › Ask safeguards' address, written here and not imported: the section scan follows an import, and would count that section's routes as Audit's. */
 const ASK_SAFEGUARDS_HREF = "/admin?section=ask-safeguards";
 
+/**
+ * W13 and W10 (0.7.7; prototype_admin_077): the two Ask AI parts below the log, each offered only to a holder of its own right (read from
+ * `GET /v1/me/rights`; an offer, the route decides) and left out, with its link, when the route refuses. They are other sections' routes
+ * (`GET /v1/admin/models/wrong`, Manage models; `GET /v1/admin/system/ask-watch`, Administer the system), called from here under their own
+ * rights (`test_admin_sections.py`'s NARROWER). The page counts nothing: the Conduit's counts by model are drawn, and the watch is a yes or no.
+ */
+async function askParts(conduit: Conduit): Promise<{ parts: Record<string, unknown>; rights: readonly string[] | undefined }> {
+  const mine = await ask(conduit, v1("me", "rights"));
+  const given = (mine?.status === 200 ? (mine.json as { rights?: unknown } | null | undefined)?.rights : undefined) as unknown;
+  const rights = Array.isArray(given) && given.every((r): r is string => typeof r === "string") ? given : undefined;
+  const parts: Record<string, unknown> = {};
+  if (mayDo(rights, WRONG_RIGHT)) {
+    const reply = await ask(conduit, v1("admin", "models", "wrong"));
+    if (reply !== undefined && !refused(reply)) {
+      const rows = reply.status === 200 ? wrongRowsOf(reply.json) : undefined;
+      parts["wrong"] = { rows: rows ?? null };
+    }
+  }
+  if (mayDo(rights, WATCH_RIGHT)) {
+    const reply = await ask(conduit, v1("admin", "system", "ask-watch"));
+    if (reply !== undefined && !refused(reply)) {
+      const held = reply.status === 200 ? watchHeldOf(reply.json) : undefined;
+      parts["watch"] = { held: held === undefined ? null : held.held, holders: held?.holders ?? null, peopleHref: mayDo(rights, "manage_people") ? PEOPLE_HREF : null };
+    }
+  }
+  return { parts: { ...parts, modelsHref: MODELS_HREF }, rights };
+}
+
 async function auditGet(req: Request, access: Access): Promise<SectionOutcome> {
   const asked = formOf(req);
   if (asked === undefined) return { kind: "not-found" };
@@ -114,7 +144,8 @@ async function auditGet(req: Request, access: Access): Promise<SectionOutcome> {
   const view = auditView(reply.json);
   if (view === undefined) return page(502, { kind: "unreadable" }, false);
   const shownTo = view.offset + view.rows.length;
-  return page(200, {
+  const withParts = await askParts(access.conduit);
+  const outcome = page(200, {
     kind: "audit",
     form,
     ...view,
@@ -123,7 +154,10 @@ async function auditGet(req: Request, access: Access): Promise<SectionOutcome> {
     older: shownTo < view.total ? hrefOf(form, view.offset + AUDIT_PAGE) : null,
     sectionHref: SECTION_HREF,
     askHref: form.kind === "ask_safeguards" ? ASK_SAFEGUARDS_HREF : null,
+    parts: withParts.parts,
   }, true);
+  // The rights read for the parts are the frame's too: read once, not twice.
+  return withParts.rights === undefined || outcome.kind !== "page" ? outcome : { ...outcome, rights: withParts.rights };
 }
 
 export const audit: AdminSection = {

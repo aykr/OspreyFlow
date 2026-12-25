@@ -20,6 +20,7 @@
  */
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { rightName } from "@ospreyflow/glass-shared";
 
 import { expectGraphIsTheCasesNotFound } from "./graphNotFound.js";
 import { buildScratchAssets, viaProxy } from "./helpServer.js";
@@ -41,8 +42,8 @@ const LINE = {
   nodes: [nodeOf("a", "Person", { family_name: "Hale", given_names: "Rowan" }), nodeOf("b", "Vessel", { name: "Morning Star" })],
   edges: [{ ...edgeOf("ab", "a", "b"), type: "OWNS" }],
 };
-const EXPAND_RIGHT =
-  "Expanding an item, or showing the links among the view, needs the right to investigate, which your account does not hold. Ask an administrator to give it to you.";
+// The routes' part is `work_graph` since the rights' split (S1-P, d9ef8b80a): the page names it by the registry's own name for it.
+const EXPAND_RIGHT = `Expanding an item, or showing the links among the view, needs the right “${rightName("work_graph")}”, which your account does not hold. Ask an administrator to give it to you.`;
 
 const canvasOf = (page: Page): Locator => page.getByRole("application", { name: "The case's live graph" });
 const prompt = (page: Page): Locator => page.locator("#live-graph-prompt");

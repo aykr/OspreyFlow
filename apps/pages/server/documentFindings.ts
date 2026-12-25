@@ -27,11 +27,11 @@ import type { Request, Response } from "express";
 
 import { MODEL_DEADLINE_MS, MODEL_DEADLINE_WORDS } from "@ospreyflow/glass-shared";
 
-import { SessionEnded } from "./accessToken.js";
 import { refusalOf } from "./boardsDraw.js";
 import type { Kept, Problem } from "./boardsDraw.js";
 import { assertedFields } from "./boardsDraw.js";
-import { ConduitDeadline, ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitDeadline, ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import { BOARDS_WORDS, boardChoices, boardHref, boardRowsOf, boardView, boardsHref, meIdOf } from "./views/boardsWords.js";
@@ -106,13 +106,13 @@ const needsRight = (c: Ctx, right: string, doing: string = FINDINGS_WORDS.rightD
 
 async function conduitAs(req: Request, unable: (status?: number) => void): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     unable(503);
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: findings: the person's access could not be prepared (502)");
@@ -166,8 +166,8 @@ async function load(c: Ctx): Promise<Loaded | undefined> {
 
 /** The findings page, from what was read. A finding the route would not take is `over`'s (a 409), said with what to do. */
 function drawList(c: Ctx, loaded: Loaded, over?: { status: number; problem: string; todo?: string }): void {
-  const done = c.req.session.findingsDone?.document === c.documentId ? c.req.session.findingsDone : undefined;
-  if (done !== undefined && over === undefined) delete c.req.session.findingsDone;
+  const done = requestContext(c.req).pageState.get("findingsDone")?.document === c.documentId ? requestContext(c.req).pageState.get("findingsDone") : undefined;
+  if (done !== undefined && over === undefined) requestContext(c.req).pageState.clear("findingsDone");
   const rows = loaded.rows.map((r) => {
     const open = loaded.act && r.kind === "suggestion";
     return {
@@ -208,7 +208,7 @@ async function placeForm(c: Ctx, loaded: Loaded, finding: FindingRow, kept: Kept
   const rows = list?.status === 200 ? boardRowsOf(c.caseId, list.json) : undefined;
   if (id === undefined || rows === undefined) return draw(c, 502, { kind: "boards-unread" });
   // The person's own boards (only a board's creator draws on it), the one they opened last first, then in the list's order.
-  const last = c.req.session.lastBoard?.[c.caseId];
+  const last = requestContext(c.req).pageState.get("lastBoard")?.[c.caseId];
   const own = rows.filter((b) => b.createdBy === id);
   const ordered = [...own.filter((b) => b.id === last), ...own.filter((b) => b.id !== last)];
   const first = ordered[0];
@@ -330,7 +330,7 @@ async function nameOf(c: Ctx, id: string): Promise<string> {
 }
 
 function done(c: Ctx, said: string): void {
-  c.req.session.findingsDone = { document: c.documentId, said };
+  requestContext(c.req).pageState.set("findingsDone", { document: c.documentId, said });
   c.res.redirect(303, findingsHref(c.caseId, c.documentId));
 }
 

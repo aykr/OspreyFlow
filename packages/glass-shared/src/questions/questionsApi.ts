@@ -5,7 +5,7 @@
 import type { EmailCandidate } from "../inspector/linkEventsApi";
 import type { ReadSummary, UnusableEngine, WillRead } from "../../../schemas/generated";
 import type { GraphCitation, SearchCitation } from "./graphFacts";
-import { modelDeadline, unreachedWords } from "../models/modelDeadline";
+import { unreachedWords } from "../models/modelDeadline";
 
 export type { GraphCitation, SearchCitation };
 
@@ -77,16 +77,6 @@ async function detailOf(response: Response): Promise<Record<string, unknown>> {
   }
 }
 
-export async function listQuestions(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-  viewId?: string | null,
-): Promise<QuestionAnswer[]> {
-  const response = await send(`${questionsUrl(apiBaseUrl, investigationId)}${inView(viewId)}`, bearerToken);
-  if (!response.ok) throw new Error(`The questions could not be loaded (${response.status}).`);
-  return (await response.json()) as QuestionAnswer[];
-}
 
 /** What the question is asked about (ADR-129): the nodes and links selected on the canvas, which the
  * evidence brief is built from with one link around them (none selected: the whole view), and the
@@ -95,7 +85,7 @@ export interface AskScope {
   nodeIds: string[];
   linkIds: string[];
   window?: { validFrom: string; validTo: string | null } | null;
-  /** ADR-135: the engine the analyst chose, from `GET /v1/models/engines`; absent, the role's
+  /** ADR-135: the engine the analyst chose, from `GET /v1/investigations/{id}/models/engines`; absent, the role's
    * default. The Conduit still decides, and a refusal comes back in words (422 `engine_refused`). */
   engine?: string | null;
   /** ADR-144 decision 4: asked in a case view (*Ask the model about these*): the question reads only
@@ -157,45 +147,6 @@ export async function willRead(
   throw new Error(`What will be read could not be worked out (${response.status}).`);
 }
 
-/** What a refused question says, in words: never a bare status. */
-export async function askQuestion(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-  question: string,
-  scope: AskScope = { nodeIds: [], linkIds: [] },
-): Promise<QuestionAnswer> {
-  const response = await send(questionsUrl(apiBaseUrl, investigationId), bearerToken, {
-    method: "POST",
-    body: JSON.stringify({ question, ...scopeBody(scope) }),
-    // ADR-135 Amendment 13 (a): the answer waits for a model, so it is never left endless.
-    signal: modelDeadline(),
-  });
-  if (response.ok) return (await response.json()) as QuestionAnswer;
-  const body = await detailOf(response);
-  if (response.status === 403) throw new Error("Asking needs Editor access to this case.");
-  if (response.status === 409 && body.error === "limit_exceeded") throw new Error(limitWords(body));
-  if (typeof body.detail === "string") throw new Error(body.detail);
-  throw new Error(`The question could not be asked (${response.status}). Try again.`);
-}
-
-export async function acceptProposal(
-  apiBaseUrl: string,
-  bearerToken: string,
-  investigationId: string,
-  candidateId: string,
-  viewId?: string | null,
-): Promise<{ node_id: string; delta: unknown }> {
-  const response = await send(
-    `${questionsUrl(apiBaseUrl, investigationId)}/candidates/${encodeURIComponent(candidateId)}/accept${inView(viewId)}`,
-    bearerToken,
-    { method: "POST", body: "{}" },
-  );
-  if (response.ok) return (await response.json()) as { node_id: string; delta: unknown };
-  if (response.status === 409) throw new Error("The view is full: remove some nodes and try again.");
-  if (response.status === 404) throw new Error("That document is no longer in your view.");
-  throw new Error(`Accepting failed (${response.status}). Try again.`);
-}
 
 export async function rejectProposal(
   apiBaseUrl: string,

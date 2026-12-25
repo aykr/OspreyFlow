@@ -133,14 +133,36 @@ export interface ScheduleAsked {
   person: Person;
   has: (...rights: string[]) => boolean;
   visibleCase: (id: string) => CaseRow | undefined;
+  /** The request's `via` (016): `null` when it names none. */
+  via: string | null;
 }
+
+/** 016 (ADR-145 Amendment 30 point 4): the way a schedule act or a run is asked, refused as `_via_right` refuses it, before
+ * anything else: a `via` that is neither word (403 naming the route's right to a person holding neither right, else 422);
+ * the route's own right; then, with no `via`, a person holding the operator's right too is asked which (422). The Studio's
+ * fakes serve the pipeline's own way only; Admin › Operations' fake serves `via=operations`. True when it answered. */
+export function refusedTheWay(res: ServerResponse, via: string | null, has: (...rights: string[]) => boolean, right: string, saysWhose: boolean): boolean {
+  if (via !== null && via !== "studio" && via !== "operations") {
+    if (!has(right) && !has("operate_schedules")) return json(res, 403, { detail: { error: "right_required", right } });
+    return json(res, 422, { detail: VIA_REQUIRED });
+  }
+  if (!has(right)) return json(res, 403, { detail: `Missing right: ${right}` });
+  if (via === null && saysWhose && has("operate_schedules")) return json(res, 422, { detail: VIA_REQUIRED });
+  return false;
+}
+
+/** `services/api/app.py`'s `VIA_REQUIRED`, word for word. */
+export const VIA_REQUIRED = {
+  error: "via_required",
+  message: "Say which way you act: via=studio (the pipeline's own people) or via=operations (Admin › Operations).",
+};
 
 /** Answers a pipeline's three schedule routes in their order; false for a method none of them takes. */
 export function answerSchedule(res: ServerResponse, asked: ScheduleAsked): boolean {
   const { method, action, person } = asked;
   if (!((method === "PATCH" && action === "") || (method === "POST" && (action === "pause" || action === "resume")))) return false;
-  // 1. the right.
-  if (!asked.has("schedule_pipelines")) return json(res, 403, { detail: "Missing right: schedule_pipelines" });
+  // 1. the way and the right (016).
+  if (refusedTheWay(res, asked.via, asked.has, "schedule_pipelines", true)) return true;
   // 2. the dataset's gate; the composite and drawn refusals.
   const opened = asked.visibleCase(asked.caseId);
   if (opened === undefined || (person.casesDenied ?? []).includes(opened.id)) return json(res, 404, { detail: "not_found" });

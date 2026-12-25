@@ -25,8 +25,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import { findingsHref } from "./documentFindings.js";
@@ -81,13 +81,13 @@ const context = (caseId: string, documentId: string, view: unknown, extra: Recor
 
 async function conduitAs(req: Request, unable: (status?: number) => void): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     unable(503);
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    return await door.conduit({ log: settings.log });
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: document: the person's access could not be prepared (502)");
@@ -133,8 +133,8 @@ async function drawForm(req: Request, res: Response, conduit: Conduit, caseId: s
   if (!edits) return void res.status(403).render("document-mark", context(caseId, documentId, { kind: "cannot" }));
   const problems = kept?.problems ?? [];
   // FC10: said once, on the page the person stayed on, that the words they marked are a suggestion now.
-  const marked = req.session.documentMarked?.document === documentId && kept === undefined ? req.session.documentMarked : undefined;
-  if (marked !== undefined) delete req.session.documentMarked;
+  const marked = requestContext(req).pageState.get("documentMarked")?.document === documentId && kept === undefined ? requestContext(req).pageState.get("documentMarked") : undefined;
+  if (marked !== undefined) requestContext(req).pageState.clear("documentMarked");
   const beside: Record<string, string> = {};
   for (const p of problems) beside[p.field] ??= p.text;
   res.status(kept?.status ?? 200).render(
@@ -208,7 +208,7 @@ async function send(
   if (reply.status === 401) return then.ended();
   if (reply.status >= 200 && reply.status < 300) {
     // FC10 (R94): the person stays on the mark page, told the words are a suggestion now; nothing is marked in the document.
-    req.session.documentMarked = { document: documentId, words: post.words };
+    requestContext(req).pageState.set("documentMarked", { document: documentId, words: post.words });
     res.redirect(303, documentHref(caseId, documentId) + "&mark=1");
     return;
   }

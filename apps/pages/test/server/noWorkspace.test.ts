@@ -14,7 +14,8 @@ import { describe, expect, it } from "vitest";
 
 const PAGES = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CORE = join(PAGES, "..", "..");
-const ROOTS = [join(PAGES, "server"), join(PAGES, "scripts"), join(PAGES, "modules"), join(PAGES, "views"), join(CORE, "packages", "themes")];
+// ADR-163 step 1: the area folders (the shell's frame files among them) are read as `server/` is.
+const ROOTS = [join(PAGES, "server"), join(PAGES, "areas"), join(PAGES, "scripts"), join(PAGES, "modules"), join(PAGES, "views"), join(CORE, "packages", "themes")];
 const CODE = /\.(ts|mts|mjs|js|njk)$/;
 
 function* files(dir: string): Generator<string> {

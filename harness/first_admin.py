@@ -138,10 +138,18 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--deployment", type=Path, required=True, help="the deployment folder")
     parser.add_argument("--username", default=FIRST_ADMIN_USERNAME)
     parser.add_argument("--email")
-    parser.add_argument(
+    handed = parser.add_mutually_exclusive_group()
+    handed.add_argument(
         "--code-file", type=Path,
         help="write the code here (mode 600) for the first boot to hand to the secret store; "
         "without it the code is printed, once",
+    )  # fmt: skip
+    # INS-2 part 3: the install's own channel for the code, a descriptor it reads and keeps in
+    # memory, so the code is never a line of this step's output (which a screen keeps as its log).
+    handed.add_argument(
+        "--code-fd", type=int,
+        help="write the username and the code, tab-separated, to this open descriptor and close "
+        "it; the code is then not printed",
     )  # fmt: skip
     parser.add_argument(
         "--clearance",
@@ -168,6 +176,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     except FirstAdministratorRefused as refused:
         print(str(refused), file=sys.stderr)
         return 1
+    if args.code_fd is not None:
+        with os.fdopen(args.code_fd, "w", encoding="utf-8") as channel:
+            channel.write(f"{args.username}\t{code}\n")
+        print(
+            f"The first administrator is {args.username}. "
+            "Their one-time code is shown once, at the end."
+        )
+        return 0
     if args.code_file is None:
         print(f"The first administrator is {args.username}. Their one-time code: {code}")
         print("They choose their own password at their first sign-in; the code is not kept.")

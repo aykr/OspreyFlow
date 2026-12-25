@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { registerPages } from "../../server/pages.js";
 import type { PageModule } from "../../server/pages.js";
-import { newRecord, randomToken } from "../../server/sessionPolicy.js";
+import { newRecord, randomToken } from "../../areas/shell/server/sessionPolicy.js";
 import {
   MAX_STAGED_VALUE_BYTES,
   MAX_VALUE_BYTES,
@@ -23,9 +23,9 @@ import {
   STAGED_KEY_PREFIX,
   StoreRefusal,
   ValkeySessionStore,
-} from "../../server/sessionStore.js";
-import { MAX_HELD, STAGED_TTL_SECONDS, StagedTooLarge, endStaged, heldBy } from "../../server/staging.js";
-import type { Staged } from "../../server/staging.js";
+} from "../../areas/shell/server/sessionStore.js";
+import { MAX_HELD, STAGED_TTL_SECONDS, StagedTooLarge, endStaged, heldBy } from "../../areas/shell/server/staging.js";
+import type { Staged } from "../../areas/shell/server/staging.js";
 import { testClock } from "../support/clock.js";
 
 const provided = (subject = "sub-a") => ({

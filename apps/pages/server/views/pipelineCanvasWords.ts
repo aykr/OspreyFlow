@@ -440,7 +440,7 @@ export function canvasOf(body: Record<string, unknown>, at: { here: string; data
         if (all.length > MAX_COLUMNS) rows.push({ text: CANVAS_WORDS.moreColumns(all.length - MAX_COLUMNS), dot: false });
         return rows.map((r, i) => ({ ...r, y: rowY(noteTexts.length + i) + 14, cy: rowY(noteTexts.length + i) + ROW / 2 }));
       })(),
-      classes: ["pipeline-canvas__box", `pipeline-canvas__box--${b.kind}`, b.expert ? "pipeline-canvas__box--expert" : "", unchosen ? "pipeline-canvas__box--unchosen" : "", chosen ? "pipeline-canvas__box--chosen" : ""].filter(Boolean).join(" "),
+      classes: ["pipeline-canvas__box", `pipeline-canvas__box--${b.kind}`, nodeKind === "source" ? "pipeline-canvas__box--source" : "", b.expert ? "pipeline-canvas__box--expert" : "", unchosen ? "pipeline-canvas__box--unchosen" : "", chosen ? "pipeline-canvas__box--chosen" : ""].filter(Boolean).join(" "),
       open,
       remove,
       sides: !folded && at.edit !== undefined && b.kind === "step" && (nodeKind === "join" || nodeKind === "fuzzy_match"),

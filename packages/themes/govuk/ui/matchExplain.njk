@@ -14,7 +14,7 @@
 {%- set h = p.headingLevel or 2 -%}
 {%- set s = h + 1 -%}
 {%- set strictness = { strict: ["Strict", 99], balanced: ["Balanced", 95], broad: ["Broad", 80] } -%}
-{%- set agreed = { "exactly": "Exactly the same", "partly": "Partly the same", "not": "Different", "no value": "Not in both records, so not compared" } -%}
+{%- set agreed = { "exactly": "Exactly the same", "partly": "Partly the same", "not": "Different", "no value": "Not in both records, so not compared", "not recorded": "Not recorded when it was made" } -%}
 {%- set scored = m.where != "analyst" and m.score !== null and m.score !== undefined -%}
 <section class="app-match-explain" id="{{ p.id }}" aria-labelledby="{{ p.id }}-title">
 <h{{ h }} class="govuk-heading-m" id="{{ p.id }}-title">Why these records are probably the same person</h{{ h }}>

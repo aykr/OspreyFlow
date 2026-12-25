@@ -38,12 +38,12 @@ import { answerParam, answerSelection } from "../../modules/graph/liveAnswer.js"
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import type * as Stub from "../../server/types/glassShared.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
-import { SAVED_AT, askWorld, savedViewId } from "./askConduit.js";
+import { askWorld } from "./askConduit.js";
 import type { Answer, AskConduit, AskConduitOptions, World } from "./askConduit.js";
 import { askConduits } from "./askServer.js";
 import { withoutCaseBar } from "../support/caseBar.js";
@@ -202,8 +202,9 @@ interface ActionForm {
 function actionForms(html: string): ActionForm[] {
   return [...mainOf(html).matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g)]
     .map(([, attrs, body]) => ({ attrs: attrs as string, body: body as string }))
-    // D-206: the answers' dialogs' forms (`action` `cite`) are the send to a dossier's, held by `ask-send.test.ts`.
-    .filter((f) => /name="answer_id"/.test(f.body) && !/name="action" value="cite"/.test(f.body))
+    // D-206: the answers' dialogs' forms (`action` `cite`) are the send to a dossier's, held by `ask-send.test.ts`; 0.7.7 W3: *Wrong?* and its
+    // *Undo* (`wrong`) are held by `ask-wrong.test.ts`.
+    .filter((f) => /name="answer_id"/.test(f.body) && !/name="action" value="cite"/.test(f.body) && !/name="wrong"/.test(f.body))
     .map((f) => {
       const input = /<input\b[^>]*\sname="name"[^>]*>/.exec(f.body)?.[0];
       const nameId = input === undefined ? undefined : attr(input, "id");
@@ -427,8 +428,8 @@ describe("an answer's actions on the GOV.UK Ask & Chat page (scenario AC, slice 
     expect(mainText(silent.text)).not.toContain(W.put(3));
     const failed = await show(await signedIn({ add_answer: { status: 500, body: { detail: "Internal Server Error" } } }), SHOWN);
     expect(failed.status).toBe(502);
-    // R146: a save is no action of this page, so neither a silent save route nor its refusal is ever reached.
-    expect((await save(await signedIn({ save_no_answer: true }), SHOWN, shownName)).status).toBe(404);
+    // R146: a save is no action of this page, so no route is reached (`POST .../views` itself went in API-3f).
+    expect((await save(await signedIn(), SHOWN, shownName)).status).toBe(404);
     const ended = await show(await signedIn({ add_answer: { status: 401, body: { detail: "Not authenticated" } } }), SHOWN);
     expect(ended.status).toBe(401);
     const gone = await show(await signedIn({ add_answer: WORLD.adding.refusals.no_case }), SHOWN);
@@ -494,6 +495,8 @@ describe("an answer's actions on the GOV.UK Ask & Chat page (scenario AC, slice 
       "Revise",
       // D-206: Cite in a dossier on the quiet line, after Revise (v9's order).
       "Cite in a dossier",
+      // 0.7.7 W3: Wrong? on the quiet line, last (v9's order).
+      "Wrong?",
       "Show [G-1] on the graph",
       // 0.7.6 item 3.10: Choose for a dossier, under the answer, before its actions.
       "Choose for a dossier from the answer to “Who is Vance linked to?”",
@@ -504,7 +507,7 @@ describe("an answer's actions on the GOV.UK Ask & Chat page (scenario AC, slice 
     ]);
     expect(/<script\b(?![^>]*type="application\/json")/.test(editor.text) || /\son[a-z]+\s*=/i.test(editor.text) || /\sstyle\s*=/i.test(editor.text)).toBe(false);
     const viewer = await getAs(await signedIn({ as: "junior" }), conversationPage("q-junior"));
-    expect(stopsOf(viewer.text)).toEqual(["Skip to main content", "Home", "Analyse networks", "Your account", "Sign out", "New conversation", "How Ask AI is kept safe", "Source [G-1]: VANCE, Callum, associate of, MARCHBANK, Lewis", "Back to the case", "Back to Home", "Accessibility statement", "Cookies", "About this service"]);
+    expect(stopsOf(viewer.text)).toEqual(["Skip to main content", "Home", "Analyse networks", "Your account", "Sign out", "New conversation", "How Ask AI is kept safe", "Source [G-1]: VANCE, Callum, associate of, MARCHBANK, Lewis", "Wrong?", "Back to the case", "Back to Home", "Accessibility statement", "Cookies", "About this service"]);
     // With scripts off, Show all lands on the live page's sentence that the graph needs scripts, after the banner.
     const w = await signedIn();
     await show(w, SHOWN);
@@ -536,7 +539,7 @@ describe("an answer's actions on the GOV.UK Ask & Chat page (scenario AC, slice 
     expect(every(sent)).not.toEqual(answerSelection(sent, FOUND, () => true));
   });
 
-  it("AC72: the fixture refuses both writes as the routes do, in their order, and answers each the world holds as the routes answer it", async () => {
+  it("AC72: the fixture refuses the add as the route does, in its order, and answers each add the world holds as the route answers it", async () => {
     const post = async (key: string, path: string, body: unknown, world?: World): Promise<{ status: number; body: unknown }> => {
       const token = bearer();
       const both = await askConduits(token, key, world === undefined ? {} : { world });
@@ -558,17 +561,8 @@ describe("an answer's actions on the GOV.UK Ask & Chat page (scenario AC, slice 
     expect(await post("senior", ADD_PATH, shown)).toEqual({ status: 200, body: WORLD.adding.answers[0]?.body });
     // An add the world holds no answer for is not modelled: never a grant of the fixture's own.
     expect((await post("senior", ADD_PATH, { node_ids: ["n-offview"], link_ids: [] })).status).toBe(500);
-    const name = shownName;
-    expect(await post("no-right", SAVE_PATH, { name, node_ids: shown.node_ids })).toEqual(WORLD.saving.refusals.no_right);
-    expect(await post("unshared", SAVE_PATH, { name, node_ids: shown.node_ids })).toEqual(WORLD.saving.refusals.unshared);
-    expect((await post("junior", SAVE_PATH, { name, node_ids: shown.node_ids })).status).toBe(201);
-    const empty = await post("senior", SAVE_PATH, { name: "", node_ids: shown.node_ids });
-    expect(empty.status).toBe(422);
-    expect((await post("senior", SAVE_PATH, { name: "x".repeat(201), node_ids: shown.node_ids })).status).toBe(422);
-    const saved = await post("senior", SAVE_PATH, { name, node_ids: shown.node_ids });
-    expect(saved).toEqual({ status: 201, body: { ...(WORLD.saving.answers[0]?.body as Record<string, unknown>), id: savedViewId(1), created_at: SAVED_AT, name } });
-    // A layout is not modelled: the page never sends one.
-    expect((await post("senior", SAVE_PATH, { name, node_ids: shown.node_ids, layout: {} })).status).toBe(500);
+    // The views' address answers GET alone now: a post to it is the router's 405, as the real server's (`POST .../views` went in API-3f).
+    expect(await post("senior", SAVE_PATH, { name: shownName, node_ids: shown.node_ids })).toEqual({ status: 405, body: { detail: "Method Not Allowed" } });
     // The plant: a world that lets a Viewer through to the add is told apart from the route's.
     const lax = askWorld();
     lax.adding.refusals.viewer = { status: 200, body: lax.adding.answers[0]?.body };

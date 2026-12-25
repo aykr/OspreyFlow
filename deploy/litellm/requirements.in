@@ -1,0 +1,5 @@
+litellm[proxy,proxy-runtime,extra_proxy,semantic-router,saml,bedrock-realtime]==1.101.3
+litellm-proxy-extras==0.4.94
+# 0.7.7 item 0.15: meteorjson in orjson's place; its `orjson` extra adds meteorjson-orjson, a start-up file that makes
+# `import orjson` load meteorjson. No `orjson` distribution is installed (overrides.txt).
+meteorjson[orjson]==3.13.0

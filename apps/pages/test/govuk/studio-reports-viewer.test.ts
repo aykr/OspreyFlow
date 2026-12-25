@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { ALL_RIGHTS, person, textOf, world } from "../support/studioWorld.js";
 import type { World } from "../support/studioWorld.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const REPORTS_VIEWER = ["read_alert_queue", "read_cases", "read_data_feeds", "read_report_feed", "read_reports"];
 const open: World[] = [];
@@ -39,7 +40,7 @@ describe("What a Reports viewer sees at /studio (8.34)", () => {
       expect(w.conduit.calls.filter((c) => c.path.includes(path)), path).toEqual([]);
     }
     // The same for any reader holding none of Load data's rights: an analyst's case rights open nothing here.
-    const analyst = await make(person({ rights: ["create_case", "work_cases", "read_cases", "investigate"], roles: ["analyst"] }));
+    const analyst = await make(person({ rights: ["create_case", "work_cases", "read_cases", ...INVESTIGATE_PARTS], roles: ["analyst"] }));
     expect((await analyst.get("/studio")).status).toBe(403);
   });
 

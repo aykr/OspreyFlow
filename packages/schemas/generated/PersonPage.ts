@@ -14,6 +14,7 @@ export type Anchor = boolean;
 export type HowSure = number | null;
 export type ThroughAnother = boolean;
 export type LinkId = string | null;
+export type BroughtHere = boolean;
 export type Records = PersonRecord[];
 export type Possible = PersonRecord[];
 export type RecordId = string;
@@ -47,6 +48,7 @@ export interface PersonRecord {
   how_sure?: HowSure;
   through_another?: ThroughAnother;
   link_id?: LinkId;
+  brought_here?: BroughtHere;
   [k: string]: unknown;
 }
 export interface Properties {

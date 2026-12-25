@@ -1,4 +1,4 @@
-import type { CodeFlowProvider } from "../../server/identity.js";
+import type { CodeFlowProvider } from "../../areas/shell/server/identity.js";
 
 /**
  * The three parts of a `CodeFlowProvider` that a hand-written flow in a case about something else does not use (slice PL9b:

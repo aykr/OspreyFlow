@@ -313,39 +313,3 @@ def held_in(node: Node, principal: Principal) -> str | None:
     reads = principal.datasets
     return next((d for d in node.datasets if reads is None or d in reads), None)
 
-
-async def held_document_text(
-    graph: GraphPort,
-    media: MediaStore,
-    analytics: AnalyticsPort,
-    investigation_id: str,
-    document_id: str,
-    principal: Principal,
-) -> tuple[Node, str]:
-    """The review queue's source (the owner's A12 ruling of 5 December 2026): the Document of that
-    id as `principal` reads it in the case, through the graph adapter's access step (rule 3), and
-    its text from the server's own record. An uploaded text file's text is its stored file; an
-    email's is the excerpt of the event it was made from, read in the case. A Document the reader
-    cannot read, an id naming no Document, a file or event no longer there: `DocumentNotFoundError`,
-    the answer for a document that does not exist. An image or a video: `NoTextToExtractError`."""
-    node = await held_document(graph, document_id, principal)
-    event_id = node.properties.get("event_id")
-    if isinstance(event_id, str):
-        event_filter = own_events_only(
-            EventFilter(investigation_scope=investigation_id, event_ids=[event_id])
-        )
-        page = await analytics.list_events(
-            EventListRequest(filter=event_filter, offset=0, limit=1), principal
-        )
-        excerpt = page.events[0].properties.get("excerpt") if page.events else None
-        if not isinstance(excerpt, str):
-            raise DocumentNotFoundError(document_id)
-        return node, excerpt
-    ref = node.properties.get("object_ref")
-    if node.properties.get("media_kind") != "text" or not isinstance(ref, str):
-        raise NoTextToExtractError(document_id)
-    try:
-        data = await media.get(ref)
-    except MediaNotFoundError as error:
-        raise DocumentNotFoundError(document_id) from error
-    return node, data.decode("utf-8", errors="replace")

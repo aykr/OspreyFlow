@@ -388,6 +388,69 @@ test.describe("the board module with scripts", () => {
   });
 });
 
+test.describe("Show what is linked to it, by keyboard (0.7.7 W7)", () => {
+  test("BM14: an item chosen by focus shows its own Show what is linked to it in the panel; Tab and Enter place what is linked, and the sketch says so", async ({ page }) => {
+    const calls: string[] = [];
+    await withBoards(
+      assets,
+      async (base) => {
+        await openBoards(page, base, QUAY_PATH);
+        // An item chosen by focus is chosen in the panel's own control, which a keyboard then reaches by Tab.
+        await item(page, "Evening Tide").focus();
+        const chosen = page.locator("#board-expand input[type='radio'][name='node'][value='k-vessel']");
+        await expect(chosen).toBeChecked();
+        await chosen.focus();
+        await page.keyboard.press("Tab");
+        await expect(page.getByRole("button", { name: "Show what is linked to it", exact: true })).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("heading", { level: 2, name: "Quay sketch", exact: true })).toBeVisible();
+        await expect(page.locator(".govuk-notification-banner")).toContainText("1 linked item placed on this sketch.");
+        expect(calls).toEqual(["k-vessel"]);
+        registerCovered("BOARD_ACTIONS", "show-what-is-linked-to-an-item-by-keyboard");
+      },
+      DRAWS,
+      fresh({ expand: { neighbours: { "k-vessel": ["k-mann"] }, calls } }),
+    );
+  });
+
+  test("BM15: until an item is chosen the panel says to choose one; an item from the dataset chosen by focus shows Take off this sketch, which Tab and Enter press, the confirm step says how many links go, and Enter there takes it off", async ({ page }) => {
+    const calls: unknown[] = [];
+    await withBoards(
+      assets,
+      async (base) => {
+        await openBoards(page, base, QUAY_PATH);
+        // 0.7.7 W7 (seat 2 030): nothing chosen yet: the panel's line, and neither control.
+        await expect(page.locator("#board-choose")).toBeVisible();
+        await expect(page.locator("#board-expand")).toBeHidden();
+        await expect(page.locator("#board-takeoff")).toBeHidden();
+        // A drawn item chosen: Show what is linked to it, never Take off this sketch (it keeps Withdraw).
+        await item(page, "Tall man").focus();
+        await expect(page.locator("#board-expand")).toBeVisible();
+        await expect(page.locator("#board-takeoff")).toBeHidden();
+        // The item from the dataset chosen: its own Take off this sketch, named by it, reached by Tab after Show what is linked to it.
+        await item(page, "Evening Tide").focus();
+        await expect(page.locator("#board-takeoff")).toBeVisible();
+        await page.locator("#board-expand input[type='radio'][name='node'][value='k-vessel']").focus();
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Tab");
+        await expect(page.getByRole("button", { name: "Take off this sketch Evening Tide", exact: true }).first()).toBeFocused();
+        await page.keyboard.press("Enter");
+        // Asked once: the route's own count of the links drawn to it on this sketch.
+        await expect(page.getByRole("heading", { level: 1, name: "Take Evening Tide off this sketch?" })).toBeVisible();
+        await expect(page.locator("main")).toContainText("1 link you drew to it on this sketch will be withdrawn with it.");
+        await page.getByRole("button", { name: "Take it off and withdraw the link", exact: true }).focus();
+        await page.keyboard.press("Enter");
+        await expect(page.locator(".govuk-notification-banner")).toContainText("Evening Tide is taken off this sketch. 1 link drawn to it was withdrawn with it.");
+        await expect(item(page, "Evening Tide")).toHaveCount(0);
+        expect(calls).toEqual([{ node_ids: ["k-vessel"], links_go: false, links_expected: 0 }, { node_ids: ["k-vessel"], links_go: true, links_expected: 1 }]);
+        registerCovered("BOARD_ACTIONS", "take-an-item-off-the-sketch-by-keyboard");
+      },
+      DRAWS,
+      fresh({ takeOff: { calls } }),
+    );
+  });
+});
+
 // I7 for the drawing module's own actions (C-0414): every `BOARD_ACTIONS` id this file proves was proved by a case above, checked here, in
 // this file's own run, so it holds alone or in any order (`boards.spec.ts` BK11 checks its own list; BD113 holds the two together).
 test("BM11: every board action this file proves was proved by a case above", () => {

@@ -77,7 +77,7 @@ const MOVED_070: Record<string, { tables: number; keeps: string[] }> = {
   "views/data-feeds.njk": { tables: 1, keeps: ['"data-feeds"'] },
   "views/ownership.njk": { tables: 2, keeps: ['"ownership-documents"', '"ownership-trace"'] },
   "views/published.njk": { tables: 4, keeps: ['"published-dossiers"', '"published-evidence-" + s.side', '"published-" + b.id + "-points"', '"published-" + b.id + "-rows"'] },
-  "views/report-canvas.njk": { tables: 4, keeps: ['"reports-list"', '"report-" + b.id + "-points"', '"report-" + b.id + "-rows"'] },
+  "views/report-canvas.njk": { tables: 5, keeps: ['"reports-list"', '"report-design-blocks"', '"report-" + b.id + "-points"', '"report-" + b.id + "-rows"'] },
   "views/reports-parts.njk": { tables: 1, keeps: ['id + "-table"'] },
   "views/risk.njk": { tables: 1, keeps: ['"risk"'] },
 };
@@ -113,6 +113,15 @@ describe("the list table's rules", () => {
       const keeps = [...source.matchAll(/listTableFrame\([^%]*?\{ keep: ([^}]+?) \}\)/g)].map((m) => m[1]);
       expect({ file, keeps: [...new Set(keeps)].sort() }).toEqual({ file, keeps: [...want.keeps].sort() });
     }
+  });
+
+  it("RT8: each of the Provenance report's four tables (its atom is imported as pvTable, which RT1 and RT7 do not count) sits in a listTableFrame with its own keep name (0.7.7 COL)", () => {
+    const source = readFileSync(join(PAGES, "views/studio/provenance.njk"), "utf8");
+    const drawn = (source.match(/\{\{\s*pvTable\(/g) ?? []).length;
+    const framed = (source.match(/\{% call listTableFrame\([^%]*%\}\s*\{\{\s*pvTable\(/g) ?? []).length;
+    expect({ drawn, framed }).toEqual({ drawn: 4, framed: 4 });
+    const keeps = [...source.matchAll(/listTableFrame\(none, \{ keep: "([^"]+)" \}\)/g)].map((m) => m[1]);
+    expect(keeps.sort()).toEqual(["provenance-item", "provenance-runs", "provenance-sources", "provenance-submissions"]);
   });
 
   it("RT5: the moved matchExplain part draws its table in a frame that carries the column widths", () => {

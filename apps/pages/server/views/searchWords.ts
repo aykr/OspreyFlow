@@ -45,6 +45,11 @@ export const SEARCH_WORDS = {
   // Slice DS: each result links to its item's documents, the dossier page, when the service serves it.
   documents: "Documents",
   dossier: (name: string): string => `Documents that mention ${name}`,
+  // W2 (0.7.7, hand-off 014): a result that is a person opens the person page, its records across the reader's cases.
+  person: "Records of this person",
+  personLabel: (name: string): string => `Records of ${name}`,
+  // 045: a row that stands for several records (one person's, drawn as one) says how many; the search across every case says it alike.
+  grouped: (n: number): string => `${n} records, probably the same person`,
   errorTitle: "Error: Search results",
   lede: "Search the records this case reads. This page only shows what is found.",
   againFor: (q: string): string => `For “${q}”. To search again, use the search bar at the top of the page.`,
@@ -237,7 +242,7 @@ export function searchHref(caseId: string, chosen: Chosen, page: number): string
 
 // ------------------------------------------------------------------------------------------------ the strict reader
 
-interface ReadNode {
+export interface ReadNode {
   id: string;
   type: string;
   properties: Record<string, unknown>;
@@ -381,7 +386,7 @@ const IDENTIFYING = ["account_number", "imei", "imsi", "e164", "email", "handle"
  * canvas falls back to the record's identifier, this page says it has no name (rule 7). The analyst's own choice of property is kept
  * in their browser by the React workspace, and a page drawn on the server does not see it.
  */
-function nameOf(node: ReadNode): string {
+export function nameOf(node: ReadNode): string {
   const { properties } = node;
   if (node.type === "Alert") {
     const typology = asText(properties["typology"]);
@@ -550,7 +555,7 @@ export function resultsView(caseId: string, chosen: Chosen, response: SearchResp
       name: nameOf(response.nodes.get(result.node_ids[0] as string) as ReadNode),
       type: result.type,
       // The route says the real reason, the property that matched ("Site reference", "Family name, sounds like 'Smyth'").
-      why: result.why,
+      why: result.node_ids.length > 1 ? `${result.why} · ${SEARCH_WORDS.grouped(result.node_ids.length)}` : result.why,
       datasets: datasetNames(result.datasets, names),
       marking: result.marking,
       onGraph: SEARCH_WORDS.onGraph[result.onGraph],

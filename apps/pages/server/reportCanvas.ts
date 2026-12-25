@@ -17,8 +17,8 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
-import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { SessionEnded, requestContext } from "./door.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
 import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import { offers } from "./dossiers.js";
@@ -32,6 +32,9 @@ import type { Said } from "./views/reportCanvasWords.js";
 import { RIGHT_HELP } from "./views/reportsNav.js";
 import { RIGHT_NEEDED_WORDS, rightNeeded, rightRequired } from "./views/rightNeededWords.js";
 import { LIST_PAGE_SIZE, pageAsked } from "./views/listPages.js";
+import { DESIGN_MAX_BYTES, definitionRefusal, plannedIdOf, previewOf } from "./views/reportCanvasWords.js";
+import { MAX_FORM_BYTES } from "./pages.js";
+import { UploadRefusal, drainBody } from "./upload.js";
 
 /**
  * A table block's page link (D-204): the report's address, `edit` kept, every other table block's page kept, and this block's set (left
@@ -82,13 +85,16 @@ async function ask(
 
 async function conduitAs(req: Request, res: Response): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
-  const auth = req.session.auth;
-  if (!auth || !settings.forward) {
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) {
     draw(res, 503, { kind: "unreadable" });
     return undefined;
   }
   try {
-    return await conduitFor(settings.forward, auth, settings.log);
+    const conduit = await door.conduit({ log: settings.log });
+    // Unreachable after the check above (nothing is awaited between them); if it were reached, the page's own 503, not a crash.
+    if (conduit === undefined) draw(res, 503, { kind: "unreadable" });
+    return conduit;
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
     settings.log("pages: report canvas: the person's access could not be prepared (502)");
@@ -113,6 +119,9 @@ interface Where {
   caseId: string;
   reportId: string | undefined;
   edit: boolean;
+  /** 0.7.7 W5: `import=1`, the page that brings in a report's design (no report named); `download=1`, one report's design as a file. */
+  import: boolean;
+  download: boolean;
   /** D-204 (hand-off 043): each table block's page, by its block's id (`<block>_page`), when past the first. */
   pages: Record<string, number>;
   /** Hand-off 071 item 3: the kind a palette Add chose (`source` and `kind`), or the dossier, for the Add form to open with it. */
@@ -122,7 +131,12 @@ interface Where {
 function whereOf(req: Request): Where | undefined {
   const caseId = req.query["case"];
   const reportId = req.query["report"];
-  const known = new Set(["case", "report", "edit", "source", "kind", "dossier"]);
+  const known = new Set(["case", "report", "edit", "source", "kind", "dossier", "import", "download"]);
+  // W5: each is `1` or the address is one nothing serves; the import has no report, the download has one and is not the import.
+  const importing = req.query["import"];
+  const downloading = req.query["download"];
+  if (importing !== undefined && (importing !== "1" || reportId !== undefined)) return undefined;
+  if (downloading !== undefined && (downloading !== "1" || reportId === undefined || importing !== undefined)) return undefined;
   const pages: Record<string, number> = {};
   for (const [key, value] of Object.entries(req.query)) {
     if (known.has(key)) continue;
@@ -147,7 +161,7 @@ function whereOf(req: Request): Where | undefined {
     if (!plain(dossier) || reportId === undefined) return undefined;
     chosen.dossier = dossier;
   }
-  return { caseId, reportId: reportId as string | undefined, edit: req.query["edit"] === "1", pages, chosen };
+  return { caseId, reportId: reportId as string | undefined, edit: req.query["edit"] === "1", import: importing === "1", download: downloading === "1", pages, chosen };
 }
 
 /** Hand-off 090 fix 1: v9's question for one kind (`choose()`): its views in v9's words and order, and, for a kind of item, its properties. */
@@ -195,6 +209,8 @@ async function canvasGet(
   const where = { ...found, edit: found.edit || force.edit === true };
   const conduit = await conduitAs(req, res);
   if (conduit === undefined) return;
+  if (where.import) return importPage(req, res, conduit, where.caseId);
+  if (where.download && where.reportId !== undefined) return downloadDesign(res, conduit, where.caseId, where.reportId);
   if (where.reportId === undefined) {
     const body = await read(res, conduit, v1("investigations", where.caseId, "canvas-reports"));
     if (body === undefined) return;
@@ -207,7 +223,8 @@ async function canvasGet(
     const served = (req.app.locals["pagePaths"] as ReadonlySet<string> | undefined) ?? new Set<string>();
     return draw(res, 200, {
       kind: "list", places: placesFor(served, rights, where.caseId, "canvas", await createOffer(conduit, where.caseId)), mayChange, problem,
-      rows: list.map((r) => ({ ...r, href: reportHref(where.caseId, r.id), editHref: reportHref(where.caseId, r.id, "&edit=1") })),
+      rows: list.map((r) => ({ ...r, href: reportHref(where.caseId, r.id), editHref: reportHref(where.caseId, r.id, "&edit=1"), downloadHref: reportHref(where.caseId, r.id, "&download=1") })),
+      importHref: canvasHref(where.caseId, "&import=1"),
     });
   }
   const body = await read(res, conduit, v1("investigations", where.caseId, "canvas-reports", where.reportId), pagesQuery(where));
@@ -265,6 +282,128 @@ async function canvasGet(
     editHref: reportHref(where.caseId, report.id, "&edit=1"), doneHref: reportHref(where.caseId, report.id), toList: canvasHref(where.caseId),
     problem, typed: problem?.typed ?? {},
   }, report.title, { said });
+}
+
+const importHref = (caseId: string): string => canvasHref(caseId, "&import=1");
+
+/** A person whom the case's reports are not offered to for a change: the list's own read says a right or a case that is not there; else the level's words. */
+async function notOffered(res: Response, conduit: Conduit, caseId: string): Promise<void> {
+  const body = await read(res, conduit, v1("investigations", caseId, "canvas-reports"));
+  if (body === undefined) return;
+  draw(res, 403, { kind: "cannot" });
+}
+
+/** The page that brings in a report's design: the file field, drawn only to one who may change the case's reports (the routes ask as much). */
+async function importPage(req: Request, res: Response, conduit: Conduit, caseId: string, problem?: { status: number; text: string }): Promise<void> {
+  if (!(await offers(conduit, caseId)).change) return notOffered(res, conduit, caseId);
+  // The drawing keeps the Reports frame (its heading, Create a new report and the tab row, Reports current) round the form (0.7.7 W5; C.1).
+  const rightsRead = await ask(conduit, v1("me", "rights"));
+  const rights = rightsRead?.status === 200 ? rightsOf(rightsRead.json) : undefined;
+  const served = (req.app.locals["pagePaths"] as ReadonlySet<string> | undefined) ?? new Set<string>();
+  draw(res, problem?.status ?? 200, {
+    kind: "import", places: placesFor(served, rights, caseId, "canvas", await createOffer(conduit, caseId)), toList: canvasHref(caseId), action: importHref(caseId),
+    problem: problem === undefined ? undefined : { field: "design-file", text: problem.text },
+  }, W.importTitle);
+}
+
+/** What a design's route answered, said as the page says each refusal; `undefined` once the page has answered. */
+async function designRefused(res: Response, reply: Reply | undefined): Promise<{ status: number; text: string } | undefined> {
+  if (reply === undefined || reply.status >= 500) return void draw(res, 502, { kind: "unreadable" });
+  if (reply.status === 401) return void draw(res, 401, { kind: "ended" });
+  const right = rightRequired(reply.status, reply.json);
+  if (right !== undefined) return void rightPage(res, right, W.changeDoing);
+  if (reply.status === 403) return void draw(res, 403, { kind: "cannot" });
+  if (reply.status === 404) return void notFound(res);
+  const refused = definitionRefusal(reply.status, reply.json);
+  if (refused === undefined) return void draw(res, 502, { kind: "unreadable" });
+  return { status: 422, text: refused };
+}
+
+/** One report's design as a file: the route's own text and its own Content-Disposition, never kept. */
+async function downloadDesign(res: Response, conduit: Conduit, caseId: string, reportId: string): Promise<void> {
+  const reply = await ask(conduit, v1("investigations", caseId, "canvas-reports", reportId, "definition"));
+  if (reply === undefined || reply.status >= 500) return draw(res, 502, { kind: "unreadable" });
+  if (reply.status === 401) return draw(res, 401, { kind: "ended" });
+  const right = rightRequired(reply.status, reply.json);
+  if (right !== undefined) return rightPage(res, right, W.changeDoing);
+  if (reply.status === 403) return draw(res, 403, { kind: "cannot" });
+  if (reply.status === 404) return notFound(res);
+  if (reply.status !== 200 || reply.text === "" || reply.disposition === undefined || !/^attachment; filename="[A-Za-z0-9._-]+"$/.test(reply.disposition)) return draw(res, 502, { kind: "unreadable" });
+  res.status(200).set({ "Content-Type": "application/yaml; charset=utf-8", "Content-Disposition": reply.disposition, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }).send(reply.text);
+}
+
+const NOT_OFFERED = "not offered";
+
+/** The file, read as a form (the token its first part), and sent to the route's preview as `ReportDefinitionInput.file`; kept nowhere. */
+async function importPreview(req: Request, res: Response, where: Where): Promise<void> {
+  const settings = req.app.locals["studio"] as Settings & { bodyStallMs: number };
+  const door = requestContext(req);
+  if (!door.signedIn || !settings.forward) return draw(res, 503, { kind: "unreadable" });
+  // The person's token is asked for at the Conduit's first call, which is after the reader has checked the form's token: a renewal held
+  // until then (`accessToken.ts`) is never met here, and a genuine preview is never drawn as unreadable.
+  const conduit = door.conduitWhenAsked({ log: settings.log });
+  if (conduit === undefined) return draw(res, 503, { kind: "unreadable" });
+  let form;
+  try {
+    form = await door.readUploadForm({
+      maxBytes: Math.min(settings.forward.uploadMaxBytes, DESIGN_MAX_BYTES), maxFiles: 1, stallMs: settings.bodyStallMs,
+      tooLarge: W.fileTooLarge, tooMany: W.chooseFile,
+      // Before a byte of the file is read: one the route would refuse is refused, the file unread.
+      beforeFiles: async (fields) => {
+        if (fields["action"] !== "preview") throw new UploadRefusal(422, "");
+        if (!(await offers(conduit, where.caseId)).change) throw new UploadRefusal(403, NOT_OFFERED);
+      },
+    });
+  } catch (error) {
+    if (error instanceof ConduitUnreachable) return draw(res, 502, { kind: "unreadable" });
+    if (!(error instanceof UploadRefusal)) throw error;
+    drainBody(req);
+    if (error.token) {
+      res.status(403).render("error", { title: "Request not carried out", message: "This request could not be checked, so it was not carried out. Go back, reload the page and try again." });
+      return;
+    }
+    if (error.words === "") return notFound(res);
+    if (error.words === NOT_OFFERED) return notOffered(res, conduit, where.caseId);
+    return importPage(req, res, conduit, where.caseId, { status: error.status, text: error.words });
+  }
+  if (form.fields["action"] !== "preview") return notFound(res);
+  const file = form.files[0];
+  if (file === undefined || file.data.length === 0) return importPage(req, res, conduit, where.caseId, { status: 422, text: W.chooseFile });
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(file.data);
+  } catch {
+    return importPage(req, res, conduit, where.caseId, { status: 422, text: W.notText });
+  } finally {
+    form.files.length = 0;
+  }
+  const reply = await ask(conduit, v1("investigations", where.caseId, "canvas-reports", "import", "preview"), "POST", { file: text });
+  if (reply?.status !== 200) {
+    const refused = await designRefused(res, reply);
+    return refused === undefined ? undefined : importPage(req, res, conduit, where.caseId, refused);
+  }
+  const preview = previewOf(reply.json);
+  if (preview === undefined) return draw(res, 502, { kind: "unreadable" });
+  draw(res, 200, { kind: "preview", preview, file: text, toList: canvasHref(where.caseId), action: importHref(where.caseId) }, W.previewTitle);
+}
+
+/** "Make this report": the file again (it is kept nowhere between), one call to the import, then a 303 to the new draft. */
+async function importMake(req: Request, res: Response, where: Where, body: Record<string, unknown>): Promise<void> {
+  const conduit = await conduitAs(req, res);
+  if (conduit === undefined) return;
+  const text = field(body, "file");
+  if (text === "") return importPage(req, res, conduit, where.caseId, { status: 422, text: W.chooseFile });
+  if (Buffer.byteLength(text) > DESIGN_MAX_BYTES) return importPage(req, res, conduit, where.caseId, { status: 422, text: W.fileTooLarge });
+  const reply = await ask(conduit, v1("investigations", where.caseId, "canvas-reports", "import"), "POST", { file: text });
+  if (reply !== undefined && reply.status === 201) {
+    const id = plannedIdOf(reply.json);
+    if (!plain(id)) return draw(res, 502, { kind: "unreadable" });
+    req.session.canvasSaid = { reportId: id, said: "imported" };
+    return res.redirect(303, reportHref(where.caseId, id, "&edit=1"));
+  }
+  const refused = await designRefused(res, reply);
+  if (refused === undefined) return;
+  return importPage(req, res, conduit, where.caseId, refused);
 }
 
 interface Call {
@@ -398,6 +537,18 @@ async function canvasPost(req: Request, res: Response): Promise<void> {
   const where = whereOf(req);
   const body = (req.body ?? {}) as Record<string, unknown>;
   if (where === undefined) return notFound(res);
+  const multipart = /^multipart\/form-data/i.test(req.headers["content-type"] ?? "");
+  if (multipart && !where.import) {
+    // Only the import takes a file. Any other multipart post has no token checked (`csrf.ts` defers it to an upload's reader) and no body
+    // read, so it is refused here, whole, and never reaches `callOf` with an empty body.
+    drainBody(req);
+    return notFound(res);
+  }
+  if (where.import) {
+    if (multipart) return importPreview(req, res, where);
+    return field(body, "action") === "import" ? importMake(req, res, where, body) : notFound(res);
+  }
+  if (where.download) return notFound(res);
   if (field(body, "action") === "cite") return citeBlock(req, res, where, body);
   const call = callOf(where, body);
   if (call === undefined) return notFound(res);
@@ -432,6 +583,14 @@ export const reportCanvasPage: PageModule = {
   path: CANVAS_PATH,
   methods: ["GET", "POST"],
   trees: ["govuk"],
+  // W5: the design brought in is a file (read by `readUploadForm`, the token its first part), and "Make this report" sends its text again as
+  // a form field: the file is kept nowhere between. Said truthfully, that hidden field is not the preview's text to the byte: a browser
+  // sends line breaks as CRLF and a NUL as U+FFFD, so a file just under 256 KB can pass the preview and be refused by the import (said in
+  // the route's own words, "The file is larger than 256 KB.", with nothing written). And URL-encoding costs up to 6 bytes a character
+  // (a line break alone is %0D%0A), so for an extreme file of nothing but line breaks the 1 MB form limit is exceeded before the page's
+  // own check: such a file is refused by the form limit, not by the page.
+  upload: true,
+  formBytes: MAX_FORM_BYTES,
   handler: (req, res, next) => {
     (req.method === "POST" ? canvasPost(req, res) : canvasGet(req, res)).catch(next);
   },

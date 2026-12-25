@@ -17,6 +17,7 @@
  * document. A sentence longer than the window either side of the mention is cut, and the cut is said with an ellipsis. A mention a model
  * suggested says so (rule 5). It draws no id, no type code and no provenance word (REQ-058).
  */
+import { rightName } from "@ospreyflow/glass-shared";
 
 export const DOSSIER_PATH = "/cases/dossier";
 
@@ -36,7 +37,8 @@ export const DOSSIER_WORDS = {
   more: (count: number, label: string): string =>
     count === 1 ? `1 more document mentions ${label} and is not shown here.` : `${count} more documents mention ${label} and are not shown here.`,
   moreNext: "Search the case to find them",
-  rightNeeded: (right: string): string => `You need the right ${RIGHT_WORDS[right] ?? right} to see an item's documents.`,
+  // S1-P: the read asks the graph's part (`work_graph`), named as Admin names it.
+  rightNeeded: (right: string): string => `You need the right “${rightName(right)}” to see an item's documents.`,
   rightNext: "Ask your administrator for it if your work needs it.",
   rightTitle: "You cannot see this item's documents",
   unreadableTitle: "The documents could not be read",
@@ -46,8 +48,6 @@ export const DOSSIER_WORDS = {
   back: "Back to Home",
 } as const;
 
-/** The rights the route can name, in words (`right_required`'s `right` is code). */
-const RIGHT_WORDS: Readonly<Record<string, string>> = { investigate: "to investigate" };
 
 export const dossierHref = (caseId: string, nodeId: string): string => `${DOSSIER_PATH}?case=${encodeURIComponent(caseId)}&node=${encodeURIComponent(nodeId)}`;
 const documentHref = (caseId: string, documentId: string): string => `/cases/document?case=${encodeURIComponent(caseId)}&document=${encodeURIComponent(documentId)}`;

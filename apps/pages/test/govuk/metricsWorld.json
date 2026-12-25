@@ -585,23 +585,31 @@
      "export",
      "export_override",
      "extract_files",
-     "investigate",
      "keep_watches",
      "manage_strength_influencers",
      "propose_types",
      "read_alert_queue",
      "read_data_feeds",
+     "read_documents",
      "read_reports",
      "read_rule_audit",
      "record_assessment",
      "remove_case",
      "resolve_entities",
      "run_analysis",
+     "search_records",
      "submit_data",
      "trace_ownership",
      "triage_alerts",
      "verify_submitted",
-     "work_cases"
+     "watch_in_case",
+     "work_boards",
+     "work_brief",
+     "work_cases",
+     "work_dossiers",
+     "work_graph",
+     "work_matches",
+     "write_case_reports"
     ],
     "place_order": [
      "glass",
@@ -622,23 +630,31 @@
      "export",
      "export_override",
      "extract_files",
-     "investigate",
      "keep_watches",
      "manage_strength_influencers",
      "propose_types",
      "read_alert_queue",
      "read_data_feeds",
+     "read_documents",
      "read_reports",
      "read_rule_audit",
      "record_assessment",
      "remove_case",
      "resolve_entities",
      "run_analysis",
+     "search_records",
      "submit_data",
      "trace_ownership",
      "triage_alerts",
      "verify_submitted",
-     "work_cases"
+     "watch_in_case",
+     "work_boards",
+     "work_brief",
+     "work_cases",
+     "work_dossiers",
+     "work_graph",
+     "work_matches",
+     "write_case_reports"
     ],
     "place_order": [
      "glass",
@@ -659,23 +675,31 @@
      "export",
      "export_override",
      "extract_files",
-     "investigate",
      "keep_watches",
      "manage_strength_influencers",
      "propose_types",
      "read_alert_queue",
      "read_data_feeds",
+     "read_documents",
      "read_reports",
      "read_rule_audit",
      "record_assessment",
      "remove_case",
      "resolve_entities",
      "run_analysis",
+     "search_records",
      "submit_data",
      "trace_ownership",
      "triage_alerts",
      "verify_submitted",
-     "work_cases"
+     "watch_in_case",
+     "work_boards",
+     "work_brief",
+     "work_cases",
+     "work_dossiers",
+     "work_graph",
+     "work_matches",
+     "write_case_reports"
     ],
     "place_order": [
      "glass",
@@ -686,7 +710,15 @@
    },
    "investigator": {
     "rights": [
-     "investigate"
+     "read_documents",
+     "search_records",
+     "watch_in_case",
+     "work_boards",
+     "work_brief",
+     "work_dossiers",
+     "work_graph",
+     "work_matches",
+     "write_case_reports"
     ],
     "place_order": [
      "glass",
@@ -720,23 +752,31 @@
      "export",
      "export_override",
      "extract_files",
-     "investigate",
      "keep_watches",
      "manage_strength_influencers",
      "propose_types",
      "read_alert_queue",
      "read_data_feeds",
+     "read_documents",
      "read_reports",
      "read_rule_audit",
      "record_assessment",
      "remove_case",
      "resolve_entities",
      "run_analysis",
+     "search_records",
      "submit_data",
      "trace_ownership",
      "triage_alerts",
      "verify_submitted",
-     "work_cases"
+     "watch_in_case",
+     "work_boards",
+     "work_brief",
+     "work_cases",
+     "work_dossiers",
+     "work_graph",
+     "work_matches",
+     "write_case_reports"
     ],
     "place_order": [
      "glass",
@@ -757,23 +797,31 @@
      "export",
      "export_override",
      "extract_files",
-     "investigate",
      "keep_watches",
      "manage_strength_influencers",
      "propose_types",
      "read_alert_queue",
      "read_data_feeds",
+     "read_documents",
      "read_reports",
      "read_rule_audit",
      "record_assessment",
      "remove_case",
      "resolve_entities",
      "run_analysis",
+     "search_records",
      "submit_data",
      "trace_ownership",
      "triage_alerts",
      "verify_submitted",
-     "work_cases"
+     "watch_in_case",
+     "work_boards",
+     "work_brief",
+     "work_cases",
+     "work_dossiers",
+     "work_graph",
+     "work_matches",
+     "write_case_reports"
     ],
     "place_order": [
      "glass",
@@ -4925,7 +4973,7 @@
     "body": {
      "detail": {
       "error": "right_required",
-      "right": "investigate"
+      "right": "work_graph"
      }
     }
    },
@@ -4943,7 +4991,7 @@
     "body": {
      "detail": {
       "error": "right_required",
-      "right": "investigate"
+      "right": "work_graph"
      }
     }
    },
@@ -5034,7 +5082,7 @@
     "body": {
      "detail": {
       "error": "right_required",
-      "right": "investigate"
+      "right": "work_graph"
      }
     }
    },

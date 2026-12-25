@@ -29,15 +29,15 @@
  *
  * It reads and writes through the same door a script's call takes (`conduit.ts`), as the person, with their bearer and nothing of the
  * browser's. The Conduit authorises every call (rules 3 and 4): each count, run and find is the principal-filtered answer, and the page
- * filters nothing after an answer, caches nothing and counts nothing of its own (decision 5). The add and the save are offered only when
- * the rights hold `investigate` and the case is the reader's at Editor or Author; the routes refuse a post from anyone else all the same,
+ * filters nothing after an answer, caches nothing and counts nothing of its own (decision 5). The save is offered only when the rights
+ * hold `watch_in_case` and the case is the reader's at Editor or Author, the add only when they hold `work_graph` too (S1-P); the routes refuse a post from anyone else all the same,
  * and the page says it.
  *
  * What the page answers:
  *  - a `case` (or a `pattern`) missing, empty, repeated, a dot segment or holding a slash, any other name in the address, a post that is
  *    not one of the page's steps or whose pattern the page cannot read (a part of a type, or a link of a type, the ontology does not
  *    hold): the 404 page of a path nothing serves, and nothing is sent;
- *  - the rights without `investigate`, the case's gate refusing, a route's 403 for the right, and another's or a missing pattern (the
+ *  - the rights without `watch_in_case`, the case's gate refusing, a route's 403 for the right, and another's or a missing pattern (the
  *    route's 404 `pattern_not_found`): the same 404 page;
  *  - a route's 403 for the level (a Viewer's add or save): the page's words (a 403), nothing written;
  *  - the add past the cap (409 `limit_exceeded`): the canvas's sentence, nothing added, a 409, with the pattern kept to narrow;
@@ -60,13 +60,15 @@
  */
 import type { Request, Response } from "express";
 
-import { SessionEnded } from "./accessToken.js";
+import { SessionEnded } from "../areas/shell/server/accessToken.js";
 import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { askToSearch } from "./patternsAsk.js";
-import { caseHref } from "./views/casesWords.js";
+import { caseGraphHref, caseHref } from "./views/casesWords.js";
+import { heldOf } from "./mayDo.js";
+import { ABOUT_PARTS, holdsAll } from "./views/caseParts.js";
 import { MATCH_MOST } from "./analyse.js";
 import { caseNameOf } from "./views/liveGraphWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
@@ -88,7 +90,7 @@ import {
   emptyPattern,
   fitsOntology,
   foundOf,
-  investigates,
+  watchesInCase,
   loadHref,
   notShownOf,
   ontologyOf,
@@ -159,20 +161,27 @@ interface Frame {
   writes: boolean;
   /** Whether the rights hold `ask_model` (slice GA1f): the ask's form is offered on it alone. */
   asks: boolean;
+  /** S1-P: whether the rights hold the graph's part (`work_graph`), which the add (`POST …/working-set/add-by-ids`) and the graph's
+   * Analyse panel ask; and both parts About this case asks (`ABOUT_PARTS`). The builder's own part (`watch_in_case`) implies neither. */
+  graph: boolean;
+  about: boolean;
   ontology: Ontology;
   saved: SavedRow[];
 }
 
-/** The builder's reads, once each, in order: the rights (the page is not there without `investigate`), the case (its gate), the reader's
+/** The builder's reads, once each, in order: the rights (the page is not there without `watch_in_case`), the case (its gate), the reader's
  * cases (their level), the ontology and their saved patterns. `undefined` when the page has answered. */
 async function frameOf(res: Response, conduit: Conduit, caseId: string): Promise<Frame | undefined> {
   const rights = await ask(conduit, { path: v1("me", "rights") });
   if (rights === undefined) return void unreadable(res);
   if (rights.status === 401) return void ended(res);
-  const may = rights.status === 200 ? investigates(rights.json) : undefined;
+  const may = rights.status === 200 ? watchesInCase(rights.json) : undefined;
   if (may === undefined) return void unreadable(res);
   if (!may) return void notFound(res);
   const asks = asksModel(rights.json);
+  const held = heldOf(rights.json);
+  const graph = held?.has("work_graph") === true;
+  const about = holdsAll(held, ABOUT_PARTS) === true;
   const read = await ask(conduit, { path: v1("investigations", caseId) });
   if (read === undefined) return void unreadable(res);
   if (read.status === 401) return void ended(res);
@@ -195,7 +204,7 @@ async function frameOf(res: Response, conduit: Conduit, caseId: string): Promise
   if (refusedHere(patterns)) return void notFound(res);
   const saved = patterns.status === 200 ? savedRowsOf(patterns.json, caseId) : undefined;
   if (saved === undefined) return void unreadable(res);
-  return { caseId, name, writes, asks, ontology, saved };
+  return { caseId, name, writes, asks, graph, about, ontology, saved };
 }
 
 interface Drawn {
@@ -225,7 +234,7 @@ function draw(res: Response, frame: Frame, d: Drawn): void {
   const result = d.result;
   let add: { ids: string[] } | undefined;
   let tooLargeToAdd = false;
-  if (frame.writes && result !== undefined && result.length > 0) {
+  if (frame.writes && frame.graph && result !== undefined && result.length > 0) {
     const ids = result.map((i) => i.id);
     const fields: [string, string][] = [["_csrf", "x".repeat(64)], ["step", "add"], ["pattern", pattern], ...(d.savedId ? ([["saved", d.savedId]] as [string, string][]) : []), ...ids.map((id): [string, string] => ["id", id])];
     const size = new URLSearchParams(fields).toString().length;
@@ -236,7 +245,7 @@ function draw(res: Response, frame: Frame, d: Drawn): void {
   // the route's order; a read, offered whoever may run it. Past the bound it is said, never cut (rule 2). None found offers none.
   let showOnGraph: string | undefined;
   let tooManyToShow = false;
-  if (result !== undefined && resultCaption(result) !== undefined) {
+  if (frame.graph && result !== undefined && resultCaption(result) !== undefined) {
     if (result.length <= MATCH_MOST) {
       // 065 item 2 (p20): with the pattern it ran, so the panel says it as v9 does and offers Run the query and Save result.
       showOnGraph = `/cases/graph?case=${encodeURIComponent(frame.caseId)}&analyse=query&pattern=${encodeURIComponent(pattern)}&${result.map((i) => `match=${encodeURIComponent(i.id)}`).join("&")}#analyse`;
@@ -281,7 +290,8 @@ function draw(res: Response, frame: Frame, d: Drawn): void {
       proposed: d.proposed,
       previous: d.previous,
       startAgain: builderHref(frame.caseId),
-      toCase: caseHref(frame.caseId),
+      // S1-P: About this case for a holder of its parts, else the case's graph for a holder of that one, else no way to the case.
+      toCase: frame.about ? caseHref(frame.caseId) : frame.graph ? caseGraphHref(frame.caseId) : undefined,
     },
   });
 }

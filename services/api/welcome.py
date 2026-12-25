@@ -2,10 +2,10 @@
 "a Welcome page for a first sign-in, by role, reopened from Help").
 
 One row per person who has seen it, written the first time and never changed, so "when" is the
-first sign-in's. The flag is the person's own: the routes (`GET /v1/me/welcome`, `POST
-/v1/me/welcome/seen`) read and write the caller's row alone, by the principal's id, never by
-anything a request names. Nothing here is a right or a secret, and a lost row only shows the
-Welcome page once more, so it is not audited.
+first sign-in's. The flag is the person's own: the routes (`GET /v1/me`, which carries it
+as `welcome_seen`, and `POST /v1/me/welcome/seen`) read and write the caller's row alone, by the
+principal's id, never by anything a request names. Nothing here is a right or a secret, and a
+lost row only shows the Welcome page once more, so it is not audited.
 """
 
 from __future__ import annotations

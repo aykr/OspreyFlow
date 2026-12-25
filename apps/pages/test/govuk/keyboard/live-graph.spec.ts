@@ -15,6 +15,7 @@ import { limitOf } from "../expandConduit.js";
 import type { ExpandWorld, Recorded } from "../expandConduit.js";
 import { READY, edgeOf, moreTool, nodeOf, openKey, openLive, withLive, openMore } from "../liveGraphServer.js";
 import { RESOLUTION_WORLD } from "../resolutionConduit.js";
+import type { MatchPanelWorld } from "../matchPanelConduit.js";
 import { chooseByTyping, nextValueOf, firstValueLike } from "../chooseByTyping.js";
 
 let assets: Assets;
@@ -1373,7 +1374,7 @@ async function explainByMenu(page: Page): Promise<void> {
   await page.keyboard.press("Enter");
   await expect(page.locator("#live-explain")).toBeVisible();
   await expect(page.locator("#live-explain-heading")).toBeFocused();
-  await expect(page.locator("#live-explain table.live-explain__pairs > tbody > tr")).toHaveCount(2);
+  await expect(page.locator("#live-explain table.live-match__cluster > tbody > tr")).toHaveCount(3);
 }
 
 test("RS16b: Why are these shown as one? from the item's menu by the backslash, End and Enter", async ({ page }) => {
@@ -1468,13 +1469,14 @@ test("LR2: Mark as not the same from the selection's menu by End and Enter; the 
   await page.keyboard.press("Tab");
   await expect(page.locator("#live-graph-resolve").getByRole("button", { name: "Mark as not the same" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect.poll(() => server.manualCalls.map((c) => c.route)).toEqual(["split"]);
+  await expect.poll(() => server.manualCalls.map((c) => c.route)).toEqual(["not-the-same"]);
   registerCovered("CANVAS_ACTIONS", "menu-item-manual-split");
 }));
 
 test("LR3: the backslash on a same-as link reached by L opens its menu, focused on its first entry", pairRun(async (page) => {
   await linkMenuByBackslash(page);
-  await expect(page.locator("#live-graph-link-menu").getByRole("menuitem")).toHaveText(["Confirm as the same", "Mark as not the same"]);
+  // W1 (0.7.7): *Why we think so* opens the match panel, which holds *Confirm*; *Mark as not the same* stays with its reason box.
+  await expect(page.locator("#live-graph-link-menu").getByRole("menuitem")).toHaveText(["Why we think so", "Mark as not the same"]);
   registerCovered("LINK_MENU_ACTIONS", "backslash-opens-the-menu-of-a-selected-same-as-link");
 }));
 
@@ -1490,15 +1492,7 @@ test("LR4: the ContextMenu key and Shift+F10 open the same link's menu too", pai
   registerCovered("LINK_MENU_ACTIONS", "context-menu-key-and-shift-f10-open-a-selected-links-menu");
 }));
 
-test("LR5: Confirm as the same by Enter asks why, and Enter sends the reason with the link", pairRun(async (page, server) => {
-  await linkMenuByBackslash(page);
-  await page.keyboard.press("Enter");
-  await expect(reasonBox(page)).toBeFocused();
-  await page.keyboard.type("Same passport number (synthetic)");
-  await page.keyboard.press("Enter");
-  await expect.poll(() => server.manualCalls.map((c) => [c.route, c.body["reason"]])).toEqual([["link", "Same passport number (synthetic)"]]);
-  registerCovered("LINK_MENU_ACTIONS", "confirm-asks-why-and-sends-the-reason");
-}));
+// LR5 and LR7 (Confirm as the same asking why) went with W1 (0.7.7): *Confirm* is one press in the match panel, LW2.
 
 test("LR6: Mark as not the same by ArrowDown and Enter asks why, and Enter sends the reason with the split", pairRun(async (page, server) => {
   await linkMenuByBackslash(page);
@@ -1507,22 +1501,13 @@ test("LR6: Mark as not the same by ArrowDown and Enter asks why, and Enter sends
   await page.keyboard.press("Enter");
   await page.keyboard.type("Different dates of birth (synthetic)");
   await page.keyboard.press("Enter");
-  await expect.poll(() => server.manualCalls.map((c) => [c.route, c.body["reason"]])).toEqual([["split", "Different dates of birth (synthetic)"]]);
+  await expect.poll(() => server.manualCalls.map((c) => [c.route, c.body["reason"]])).toEqual([["not-the-same", "Different dates of birth (synthetic)"]]);
   registerCovered("LINK_MENU_ACTIONS", "mark-not-same-asks-why-and-sends-the-reason");
-}));
-
-test("LR7: Enter with no reason says it is needed, keeps the box, and sends nothing", pairRun(async (page, server) => {
-  await linkMenuByBackslash(page);
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Enter");
-  await expect(page.locator("#live-graph-resolve-problem")).toHaveText("Say why before linking.");
-  await expect(reasonBox(page)).toBeFocused();
-  expect(server.manualCalls).toEqual([]);
-  registerCovered("LINK_MENU_ACTIONS", "reason-is-required-before-confirming");
 }));
 
 test("LR8: Escape in the reason box puts it away, sends nothing, and gives the focus back to the canvas", pairRun(async (page, server) => {
   await linkMenuByBackslash(page);
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await page.keyboard.type("Same passport number (synthetic)");
   await page.keyboard.press("Escape");
@@ -1531,6 +1516,141 @@ test("LR8: Escape in the reason box puts it away, sends nothing, and gives the f
   expect(server.manualCalls).toEqual([]);
   registerCovered("LINK_MENU_ACTIONS", "escape-cancels-the-reason-box-and-sends-nothing");
 }));
+
+
+// W1 (0.7.7; M1, D-376): the match panel by keyboard. The link's provenance is the match panel fixture's (`matchPanelConduit.ts`), in the
+// real route's order; the two items' values are the page's own (their properties, as the reader sees them).
+const MATCH_WORLD: MatchPanelWorld = {
+  threshold: 0.95,
+  links: {
+    rs: {
+      source: "ra",
+      target: "rb",
+      provenance: {
+        link_id: "rs", where: "resolution_engine", where_words: "Found by the resolution engine, across the store", score: 0.97,
+        fields: [{ name: "name", agreed: "partly", weight: 3.2 }, { name: "date_of_birth", agreed: "no value", weight: 0 }],
+        library: "Splink 4.0.0", weights: "default", trained_version: null, rules: "The ontology's rules", words: "",
+      },
+    },
+  },
+  clusters: {
+    k1: {
+      records: [
+        { number: 1, label: "R-1", node_id: "ra", type: "Person", name: "Dana Whitlock", sources: ["Supplier contacts"], score: 0.97 },
+        { number: 2, label: "R-2", node_id: "rb", type: "Person", name: "D. Whitlock", sources: ["Supplier contacts"], score: 0.97 },
+      ],
+      plain_words: "The strongest match is R-1 with R-2 (score 0.97).",
+    },
+  },
+};
+const GROUPED_WORLD = {
+  ...PAIR_WORLD,
+  nodes: PAIR_WORLD.nodes.map((n) => (n.id === "rc" ? n : { ...n, resolution: { cluster_id: "k1" } })),
+};
+const matchRun = (body: (page: Page, server: import("../liveGraphServer.js").LiveServer) => Promise<void>, rights = ["investigate", "resolve_entities"], world: unknown = PAIR_WORLD, panel: MatchPanelWorld = MATCH_WORLD) => async ({ page }: { page: Page }) =>
+  withLive(
+    assets,
+    async (server) => {
+      await live(page, server.base);
+      await body(page, server);
+    },
+    { snapshots: [world], level: "editor", rights, matchPanel: panel },
+  );
+const matchPanel = (page: Page): Locator => page.locator("#live-explain");
+async function whyByKeyboard(page: Page): Promise<void> {
+  await linkMenuByBackslash(page);
+  await expect(page.getByRole("menuitem", { name: "Why we think so" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#live-explain-heading")).toBeFocused();
+  await expect(page.locator("#live-explain-heading")).toHaveText("Why these records are probably the same person");
+}
+/** Tab from the panel's heading to the named button, never past the panel. */
+async function tabToButton(page: Page, name: string): Promise<void> {
+  const target = matchPanel(page).getByRole("button", { name, exact: true });
+  for (let i = 0; i < 20 && !(await target.evaluate((e) => e === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+  await expect(target).toBeFocused();
+}
+
+test("LW1: Why we think so by Enter opens the match panel: how sure, each field side by side with the page's own values, with what", matchRun(async (page, server) => {
+  await whyByKeyboard(page);
+  await expect(matchPanel(page)).toContainText("97% likely to be the same person. This case shows matches from 95%.");
+  const rows = matchPanel(page).locator("table.live-match__fields > tbody > tr");
+  await expect(rows.first()).toContainText("Name");
+  await expect(rows.first()).toContainText("Dana Whitlock");
+  await expect(rows.first()).toContainText("D. Whitlock");
+  await expect(rows.first()).toContainText("+3.2");
+  await expect(rows.nth(1)).toContainText("Not held");
+  await expect(rows.filter({ hasText: "Total" })).toContainText("which is 97%");
+  await expect(matchPanel(page)).toContainText("Splink 4.0.0");
+  expect(server.matchPanelCalls.map((c) => c.path)).toEqual(expect.arrayContaining(["/v1/investigations/k-harbour/links/rs/match", "/v1/investigations/k-harbour/resolution/threshold", "/v1/investigations/k-harbour/matches/decisions"]));
+  await page.keyboard.press("Escape");
+  await expect(matchPanel(page)).toBeHidden();
+  await expect(canvasOf(page)).toBeFocused();
+  registerCovered("LINK_MENU_ACTIONS", "explain-this-link-shows-the-cluster");
+}));
+
+test("LW2: Confirm by Tab and Enter: one press, one POST of the pair, said in the prototype's words with Open Submitted data", matchRun(async (page, server) => {
+  await whyByKeyboard(page);
+  await tabToButton(page, "Confirm, the same person");
+  await page.keyboard.press("Enter");
+  await expect(matchPanel(page)).toContainText("Sent to Submitted data as Added. Another analyst verifies it.");
+  await expect(matchPanel(page).getByRole("link", { name: "Open Submitted data" })).toBeFocused();
+  expect(server.manualCalls.map((c) => [c.route, c.body, c.status])).toEqual([["confirm", { node_a: "ra", node_b: "rb" }, 201]]);
+}));
+
+test("LW3: Not the same by Tab and Enter asks why; Record it with no reason says so and sends nothing; with one, one POST", matchRun(async (page, server) => {
+  await whyByKeyboard(page);
+  await tabToButton(page, "Not the same");
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Why are they not the same person?")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(matchPanel(page).getByRole("button", { name: "Record it" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(matchPanel(page).locator(".govuk-error-message")).toHaveText("Enter a reason");
+  expect(server.manualCalls).toEqual([]);
+  await page.getByLabel("Why are they not the same person?").fill("Different dates of birth (synthetic)");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(matchPanel(page)).toContainText("Recorded. It is shown again if a later run changes the score.");
+  expect(server.manualCalls.map((c) => [c.route, c.body["reason"], c.status])).toEqual([["not-the-same", "Different dates of birth (synthetic)", 201]]);
+}));
+
+test("LW4: Explain the cluster by Tab and Enter: the records, where each came from and how sure, the plain words; no AI line without ask_model", matchRun(async (page) => {
+  await whyByKeyboard(page);
+  await tabToButton(page, "Explain the cluster");
+  await page.keyboard.press("Enter");
+  const records = matchPanel(page).locator("table.live-match__cluster > tbody > tr");
+  await expect(records.locator(":scope > th")).toHaveText(["Dana Whitlock", "D. Whitlock"]);
+  await expect(records.first()).toContainText("Supplier contacts");
+  await expect(matchPanel(page)).toContainText("In plain words. The strongest match is R-1 with R-2 (score 0.97).");
+  await expect(matchPanel(page)).not.toContainText("Suggested by AI");
+}, ["investigate", "resolve_entities"], GROUPED_WORLD));
+
+test("LW5: a reader who may not resolve is shown why, with no Confirm and no Not the same", matchRun(async (page) => {
+  await whyByKeyboard(page);
+  await expect(matchPanel(page)).toContainText("97%");
+  await expect(matchPanel(page).getByRole("button", { name: "Confirm, the same person" })).toHaveCount(0);
+  await expect(matchPanel(page).getByRole("button", { name: "Not the same" })).toHaveCount(0);
+}, ["investigate"]));
+
+// 008 point 1 (INT 015): "You said:" is the reader's own decision alone; another analyst's is said with their name, never as the
+// reader's. The fixture says `yours` as `read_match_decisions` does: by the decision's `decided_by` against the reader's account.
+const saidBy = (decidedBy: string, name: string): MatchPanelWorld => ({
+  ...MATCH_WORLD,
+  decisions: [{ node_a: "ra", node_b: "rb", decision: "not_same", reason: "Different mothers' names.", score_at: 0.97, decided_by: decidedBy,
+    decided_by_name: name, decided_at: "2026-12-20T10:00:00Z", current_score: 0.97, score_changed: false, kept: true }],
+});
+test("LW6: another analyst's Not the same is said with their name, never as the reader's own", matchRun(async (page) => {
+  await whyByKeyboard(page);
+  const said = matchPanel(page).locator(".govuk-inset-text");
+  await expect(said).toHaveText("Sam Example said: Not the same: Different mothers' names.");
+  await expect(matchPanel(page)).not.toContainText("You said:");
+}, ["investigate", "resolve_entities"], PAIR_WORLD, saidBy("analyst-sam", "Sam Example")));
+
+test("LW7: the reader's own Not the same is said as theirs", matchRun(async (page) => {
+  await whyByKeyboard(page);
+  await expect(matchPanel(page).locator(".govuk-inset-text")).toHaveText("You said: Not the same: Different mothers' names.");
+}, ["investigate", "resolve_entities"], PAIR_WORLD, saidBy("reader-0", "Alex Example")));
 
 test("LK15: every link-menu action the live page offers was proved by a case above", () => {
   assertAllCovered("LINK_MENU_ACTIONS", OFFERED_LINK_MENU_ACTIONS);

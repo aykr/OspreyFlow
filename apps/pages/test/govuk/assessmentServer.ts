@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 
 import { assessmentConduit, assessmentWorld } from "./assessmentConduit.js";
 import type { Assets } from "./helpServer.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";

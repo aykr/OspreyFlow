@@ -16,7 +16,7 @@
  *  - `GET .../sites` — **the amendment's route** (`GG5E1_SITES_ROUTE.diff`, not applied; backlog A11, the security batch's), in the shape
  *    0.7.5 batch 6 wrote first (`[{id, label, marking, calibrated, grid_drawn}]`): modelled only when `listRoute` is set; without
  *    it the path answers GET with 405, as today's Conduit does (the path has a POST and no GET);
- *  - `GET .../sites/{site}` and `.../image`: `investigate`, the site's Viewer gate (`SiteViewerDep`: another unit's or another case's site
+ *  - `GET .../sites/{site}` and `.../image`: `work_graph`, the site's Viewer gate (`SiteViewerDep`: another unit's or another case's site
  *    is the same 404 as none);
  *  - `PATCH .../control-points`: `edit_graph`, the site's Editor gate; exactly four records with `px`, `py`, `lon`, `lat` in range, else
  *    422; **any shape is stored** (the route checks none);
@@ -28,6 +28,7 @@ import { createServer } from "node:http";
 import type { IncomingHttpHeaders, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
+import { withParts } from "@ospreyflow/glass-shared";
 
 import { boundaryOf, readMultipart } from "../../server/multipart.js";
 
@@ -252,7 +253,7 @@ export async function sitesConduit(options: SitesConduitOptions): Promise<SitesC
         const reader = who as SiteReader;
         const canned = options.answers?.[`${method} ${path}`];
         if (canned) return send(res, canned.status, canned.body);
-        if (path === "/v1/me/rights") return send(res, 200, { rights: [...reader.rights].sort() });
+        if (path === "/v1/me/rights") return send(res, 200, { rights: withParts(reader.rights) });
         // The reader's case list (`GET /v1/investigations`), with their level on each case of their unit (batch 7, W3): a case they
         // hold no level on, or another unit's, is not listed, as the real route leaves it out.
         if (path === "/v1/investigations" && method === "GET") {
@@ -273,7 +274,7 @@ export async function sitesConduit(options: SitesConduitOptions): Promise<SitesC
         if (path === "/v1/map/providers") {
           return send(res, 200, {
             default: "synthetic-local",
-            providers: [{ id: "synthetic-local", label: "Synthetic", kind: "vector", style: null, attribution: "Synthetic", licence_id: "synthetic", licence_note: null, client_scope: "open", source: "/v1/map/local-source/synthetic-local" }],
+            providers: [{ id: "synthetic-local", label: "Synthetic", kind: "vector", style: null, attribution: "Synthetic", licence_id: "synthetic", licence_note: null, client_scope: "open", source: "/v1/map/local-source/synthetic-local", built: options.archive !== undefined }],
           });
         }
         if (path === "/v1/map/local-source/synthetic-local") {
@@ -308,7 +309,7 @@ export async function sitesConduit(options: SitesConduitOptions): Promise<SitesC
           const caseId = list[1] as string;
           if (method === "GET") {
             if (!options.listRoute) return send(res, 405, { detail: "Method Not Allowed" });
-            if (!reader.rights.includes("investigate")) return send(res, 403, { detail: { error: "right_required", right: "investigate" } });
+            if (!withParts(reader.rights).includes("work_graph")) return send(res, 403, { detail: { error: "right_required", right: "work_graph" } });
             if (caseGate(caseId) === "none") return send(res, 404, { error: "investigation_not_found" });
             return send(
               res,
@@ -415,8 +416,8 @@ export async function sitesConduit(options: SitesConduitOptions): Promise<SitesC
           const writing = (method === "PATCH" && (part === "/control-points" || part === "/page")) || (method === "POST" && part === "/grid");
           if (!reading && !writing) return send(res, 405, { detail: "Method Not Allowed" });
           // ADR-112 Amendment 11: pinned with Add site plans; the grid writes the graph, so it keeps edit_graph.
-          const right = reading ? "investigate" : part === "/grid" ? "edit_graph" : "add_site_plans";
-          if (!reader.rights.includes(right)) return send(res, 403, { detail: { error: "right_required", right } });
+          const right = reading ? "work_graph" : part === "/grid" ? "edit_graph" : "add_site_plans";
+          if (!withParts(reader.rights).includes(right)) return send(res, 403, { detail: { error: "right_required", right } });
           // A site marked above the reader's clearance is not found, as one of another unit's is (`SiteNotFoundError`, ADR-010 Amendment 2).
           const cleared = (s: SiteRecord): boolean => s.marking === undefined || CLASSIFICATIONS.indexOf(s.marking) <= CLASSIFICATIONS.indexOf(reader.clearance ?? "SECRET");
           const site = options.sites.find((s) => s.id === siteId && s.investigation_id === caseId && s.owning_unit === reader.unit && cleared(s));

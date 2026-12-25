@@ -7,7 +7,8 @@ import { chmodSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
-const PERSONAS = ["admin", "analyst", "engineer"] as const;
+// "senior" and "reportviewer" are given only where a pack made them (Public money; adviser 049): skipped otherwise.
+const PERSONAS = ["admin", "analyst", "engineer", "senior", "reportviewer"] as const;
 
 for (const persona of PERSONAS) {
   test(`sign in as the demo ${persona} for the capture`, async ({ page }) => {

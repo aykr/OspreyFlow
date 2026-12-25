@@ -30,6 +30,8 @@
 import { createServer } from "node:http";
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { withParts } from "@ospreyflow/glass-shared";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 export interface BriefReader {
   id: string;
@@ -89,14 +91,14 @@ const AT = "2026-11-03T08:30:00Z";
 export function briefWorld(): BriefWorld {
   return {
     readers: {
-      author: { id: "acct-author", unit: "u-docks", rights: ["investigate", "work_cases", "run_analysis"], levels: { "c-pier": "author", "c-quay": "author" } },
-      authorNoRight: { id: "acct-author2", unit: "u-docks", rights: ["investigate"], levels: { "c-pier": "author" } },
+      author: { id: "acct-author", unit: "u-docks", rights: [...INVESTIGATE_PARTS, "work_cases", "run_analysis"], levels: { "c-pier": "author", "c-quay": "author" } },
+      authorNoRight: { id: "acct-author2", unit: "u-docks", rights: [...INVESTIGATE_PARTS], levels: { "c-pier": "author" } },
       // R90: an Editor by their role in the case's unit, a Viewer by theirs; an outsider is another unit's (a same-unit holder of
       // work_cases is an Editor of every case of the unit, so the real Conduit has no such outsider).
-      editor: { id: "acct-editor", unit: "u-docks", rights: ["investigate", "work_cases"], levels: {} },
-      viewer: { id: "acct-viewer", unit: "u-docks", rights: ["investigate", "read_cases"], levels: {} },
-      outsider: { id: "acct-outsider", unit: "u-other", rights: ["investigate", "work_cases"], levels: {} },
-      elsewhere: { id: "acct-elsewhere", unit: "u-other", rights: ["investigate", "read_cases"], levels: {} },
+      editor: { id: "acct-editor", unit: "u-docks", rights: [...INVESTIGATE_PARTS, "work_cases"], levels: {} },
+      viewer: { id: "acct-viewer", unit: "u-docks", rights: [...INVESTIGATE_PARTS, "read_cases"], levels: {} },
+      outsider: { id: "acct-outsider", unit: "u-other", rights: [...INVESTIGATE_PARTS, "work_cases"], levels: {} },
+      elsewhere: { id: "acct-elsewhere", unit: "u-other", rights: [...INVESTIGATE_PARTS, "read_cases"], levels: {} },
       noInvestigate: { id: "acct-noinv", unit: "u-docks", rights: ["work_cases"], levels: { "c-pier": "author" } },
     },
     cases: [
@@ -270,7 +272,7 @@ export async function briefConduit(options: BriefConduitOptions): Promise<BriefC
     if (reader === undefined) return send(401, { detail: "token is missing required claim: subject ('sub')" });
     asKey = key as string;
 
-    if (route === "rights") return send(200, { rights: reader.rights });
+    if (route === "rights") return send(200, { rights: withParts(reader.rights) });
     const levelOf = (c: BriefCase): string | undefined => briefLevelOf(reader, c);
     const listKind: Kind | undefined = route === "list" ? "view" : route === "trends" ? "trend" : route === "patterns" ? "pattern" : route === "judgements" ? "assessment" : undefined;
     if (listKind !== undefined && options.listAnswer?.kind === listKind) {
@@ -286,10 +288,13 @@ export async function briefConduit(options: BriefConduitOptions): Promise<BriefC
       return send(options.writeAnswer.status, options.writeAnswer.body);
     }
     // The route's right, before the case's gate.
-    const needs = writing ? "work_cases" : route === "trends" ? "run_analysis" : route === "brief" || route === "patterns" || route === "judgements" ? "investigate" : undefined;
-    if (needs !== undefined && !reader.rights.includes(needs)) return send(403, { detail: { error: "right_required", right: needs } });
-    // A brief write asks `investigate` as well, after `work_cases` (`app.py`'s `_CHANGE_BRIEF`: each answers with the whole brief).
-    if (writing && !reader.rights.includes("investigate")) return send(403, { detail: { error: "right_required", right: "investigate" } });
+    // S1 (0.7.7): each read asks its part of `investigate` (the brief and the judgements `work_brief`, the patterns `watch_in_case`), and a
+    // holder of the whole holds every part (`withParts`); refused in the part's name (rule 15).
+    const held = withParts(reader.rights);
+    const needs = writing ? "work_cases" : route === "trends" ? "run_analysis" : route === "brief" || route === "judgements" ? "work_brief" : route === "patterns" ? "watch_in_case" : undefined;
+    if (needs !== undefined && !held.includes(needs)) return send(403, { detail: { error: "right_required", right: needs } });
+    // A brief write asks the brief's part as well, after `work_cases` (`app.py`'s `_CHANGE_BRIEF`: each answers with the whole brief).
+    if (writing && !held.includes("work_brief")) return send(403, { detail: { error: "right_required", right: "work_brief" } });
     const found = world.cases.find((c) => c.id === caseId);
     const level = found === undefined ? undefined : levelOf(found);
     if (found === undefined || level === undefined) return send(404, { error: "investigation_not_found" });

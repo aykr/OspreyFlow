@@ -30,7 +30,7 @@ interface BoardData {
   case: string;
   board: string;
   surface: { width: number; height: number };
-  items: { id: string; x: number; y: number; picture?: boolean; withdraw?: string | null }[];
+  items: { id: string; x: number; y: number; picture?: boolean; withdraw?: string | null; takeOff?: boolean; said?: string }[];
   links: { from: number; to: number }[];
   linkForm: string | null;
   addForm?: string;
@@ -77,9 +77,28 @@ function start(): void {
       chosenLine.id = "board-chosen";
       panel.querySelector("h2")?.after(chosenLine);
     }
-    chosenLine.textContent = `${MOVE_WORDS.chosen} ${names[i] ?? ""}, ${typeTexts[i]?.textContent ?? ""}`;
+    // ET-S (0.7.7): a line the box cuts is said in full where the page gives it (the item's `said`).
+    chosenLine.textContent = `${MOVE_WORDS.chosen} ${names[i] ?? ""}, ${data.items[i]?.said ?? typeTexts[i]?.textContent ?? ""}`;
     const line = document.getElementById("board-choose");
     if (line) line.hidden = true;
+    // 0.7.7 W7: the page's *Show what is linked to it* has the chosen item chosen in it (by its id).
+    const radio = document.querySelector<HTMLInputElement>(`#board-expand input[type='radio'][name='node'][value='${data.items[i]?.id ?? ""}']`);
+    const pick = document.querySelector<HTMLSelectElement>("#board-expand select[name='node']");
+    if (radio) radio.checked = true;
+    else if (pick) pick.value = data.items[i]?.id ?? "";
+    // 0.7.7 W7 (seat 2 030): the control is shown once an item is chosen; *Take off this sketch* only for an item from the dataset, named by
+    // its id in the form's value and by its label to a screen reader.
+    const expand = document.getElementById("board-expand");
+    if (expand) expand.hidden = false;
+    const takeOff = document.getElementById("board-takeoff");
+    if (takeOff instanceof HTMLFormElement) {
+      const fromDataset = data.items[i]?.takeOff === true;
+      takeOff.hidden = !fromDataset;
+      const node = takeOff.querySelector<HTMLInputElement>("input[name='node']");
+      if (node) node.value = fromDataset ? (data.items[i]?.id ?? "") : "";
+      const name = document.getElementById("board-takeoff-name");
+      if (name) name.textContent = fromDataset ? ` ${names[i] ?? ""}` : "";
+    }
   };
 
   // B5: the add panel beside the board.
@@ -381,6 +400,10 @@ function start(): void {
   // D-322: v9's *Your sketch* line, true only once the module runs (choosing, double-clicking), until an item is chosen.
   const chooseLine = document.getElementById("board-choose");
   if (chooseLine) chooseLine.hidden = false;
+  // 0.7.7 W7 (seat 2 030): while no item is chosen the panel says to choose one, and *Show what is linked to it* waits for the choice (with
+  // no script the control is shown, with its own choice of item).
+  const expandForm = document.getElementById("board-expand");
+  if (expandForm) expandForm.hidden = true;
 }
 
 start();

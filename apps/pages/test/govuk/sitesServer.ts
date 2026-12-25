@@ -12,7 +12,7 @@ import type { Assets } from "./helpServer.js";
 import { sitesConduit } from "./sitesConduit.js";
 import type { SiteRecord, SitesConduitOptions } from "./sitesConduit.js";
 import { ARCHIVE_FILE, solidPng, tokenColour } from "../csp/mapServer.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";

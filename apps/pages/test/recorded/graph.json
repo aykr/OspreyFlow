@@ -2,7 +2,7 @@
   "about": "Batch 2: the graph page for an analyst who is an Editor of the case 'c-harbour' (Harbour inquiry) and holds investigate, edit_graph and trace_ownership; two saved views, the match strictness balanced. Batch 8: the case has no dated events (the timeline's histogram and its events' holders answer so). Synthetic. Group 4 (f): the graph page reads the working set's members for its marking strip (an empty graph here: the strip is the floor).",
   "answers": [
     { "request": "GET /v1/me", "status": 200, "body": { "id": "sub-kit-graph", "clearance": "OFFICIAL", "org_unit": "unit-1", "roles": [], "receivable_handling_codes": [] } },
-    { "request": "GET /v1/me/rights", "status": 200, "body": { "rights": ["investigate", "edit_graph", "trace_ownership"] } },
+    { "request": "GET /v1/me/rights", "status": 200, "body": { "rights": ["edit_graph", "read_documents", "search_records", "trace_ownership", "watch_in_case", "work_boards", "work_brief", "work_dossiers", "work_graph", "work_matches", "write_case_reports"] } },
     { "request": "GET /v1/handling-scheme", "status": 200, "body": { "name": "synthetic", "classification": ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"] } },
     { "request": "GET /v1/investigations", "status": 200, "body": [{ "id": "c-harbour", "name": "Harbour inquiry", "level": "editor" }] },
     { "request": "GET /v1/investigations/c-harbour", "status": 200, "body": { "id": "c-harbour", "name": "Harbour inquiry" } },

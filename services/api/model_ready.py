@@ -2,9 +2,10 @@
 D-157 of 18 December 2026; `06_DECISIONS.md` ADR-135 Amendment 20).
 
 **The rule (accepted).** A model is not shown as an available option until its whole download has
-finished and it answers a health check. Ask's engines (`GET /v1/models/engines` and the case's) and
-*Admin › Models*' list of models for Ask offer only ready models; a model still downloading, or
-not answering, is not offered. Nobody waits on one: a page reads what is already known.
+finished and it answers a health check. Ask's engines
+(`GET /v1/investigations/{id}/models/engines`) and *Admin › Models*' list of models for Ask offer
+only ready models; a model still downloading, or not answering, is not offered. Nobody waits
+on one: a page reads what is already known.
 
 **How it is decided (proposed, ADR-135 Amendment 20).** A model is ready when both hold:
 

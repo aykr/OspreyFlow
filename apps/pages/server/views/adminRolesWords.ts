@@ -9,7 +9,7 @@
  * its lead named or handed over, its cover set until a day or ended. A member is said by their name, else "A member without a name",
  * never by their id (rule 7), which travels in a radio's value only.
  */
-import { ADMINISTRATION_RIGHTS, ROLES, groupsFor, rightName, rightSays } from "@ospreyflow/glass-shared";
+import { ADMINISTRATION_RIGHTS, FORBIDDEN_PAIRS, RETIRED_WHOLES, ROLES, asParts, groupsFor, rightName, rightSays } from "@ospreyflow/glass-shared";
 import { placeNamesOnThePages } from "./adminWords.js";
 
 export const ADMIN_ROLES_WORDS = {
@@ -19,7 +19,8 @@ export const ADMIN_ROLES_WORDS = {
     "A role is a set of rights: what a person may do, never what they may see. Built-in roles are copied, never edited. No role both proposes and approves the same kind of decision, and you cannot give an administration right you do not hold.",
   builtIn: "Built-in roles",
   custom: "Custom roles",
-  builtInColumns: ["Role", "Rights", "Copy"],
+  /** p78 (adviser 047): "Held by" after Rights, as the custom roles' table has it. */
+  builtInColumns: ["Role", "Rights", "Held by", "Copy"],
   customColumns: ["Role", "Version", "Rights", "Held by", "Change"],
   noCustom: "No custom roles yet.",
   // 072: v9's button under the intro, in place of the "New role" link under Custom roles.
@@ -46,6 +47,9 @@ export const ADMIN_ROLES_WORDS = {
   saved: (name: string, version: number): string => `${name} saved as v${version}.`,
   cannotGive: (right: string): string => `You cannot give ${right} here: you do not hold it.`,
   cannotChange: (right: string): string => `You cannot change this role: it gives ${right}, which you do not hold.`,
+  /** S1 (adviser 030 row 1): a copy of the Super user preset, which gives three roles so that no one role holds both halves of a pair. */
+  pairLeftOut: (first: string, second: string): string =>
+    `No role holds both ${first} and ${second}, so ${second} is not ticked. Tick it in place of ${first} if this role is to approve rather than propose.`,
   versionColumns: ["Version", "Name", "Rights", "Date"],
   backToRoles: "Back to Roles",
   errorTitle: "There is a problem",
@@ -158,6 +162,8 @@ export interface BuiltIn {
   label: string;
   rights: string[];
   gives: string[];
+  /** p78 (adviser 047): how many hold it, counted by the Conduit as a custom role's `holders`. */
+  holders: number;
 }
 export interface Custom {
   id: string;
@@ -181,7 +187,9 @@ export function catalogueOf(body: unknown): Catalogue | undefined {
     if (!isObject(r) || typeof r["id"] !== "string" || typeof r["label"] !== "string" || !strings(r["rights"])) return undefined;
     const gives = r["gives"] ?? [];
     if (!strings(gives)) return undefined;
-    builtIn.push({ id: r["id"], label: r["label"], rights: r["rights"], gives });
+    const holders = r["holders"] ?? 0;
+    if (!Number.isInteger(holders)) return undefined;
+    builtIn.push({ id: r["id"], label: r["label"], rights: r["rights"], gives, holders: holders as number });
   }
   const custom: Custom[] = [];
   for (const r of body["custom"]) {
@@ -248,10 +256,20 @@ export interface Box {
   withheld: string | null;
 }
 
-/** The form's fieldsets: every right the built-in roles give, grouped by place, ticked from `chosen`, a right the giver cannot give
- * drawn disabled with its sentence. */
-export function formGroups(catalogue: Catalogue, chosen: readonly string[], giver: ReadonlySet<string>): { label: string; boxes: Box[] }[] {
-  const all = [...new Set(catalogue.builtIn.flatMap((r) => r.rights))].sort();
+const RETIRED = new Set<string>(RETIRED_WHOLES);
+
+/** Rights the form offers although no built-in role holds them, unticked (061, the owner's ruling of 24 December: ADR-112 Amendment 17 says
+ * `watch_ask` may be granted in a custom role). The form drew only the rights a built-in role gives and the role already held, so it could
+ * not be chosen. Others that no built-in role holds (`edit_matching_rules`, `read_store_commands`, `write_sql_transforms`, the single grant
+ * `manage_organisation`) are NOT added: they are listed for the adviser. */
+const OFFERED_THOUGH_NO_BUILT_IN_HOLDS_IT: readonly string[] = ["watch_ask"];
+
+/** The form's fieldsets: every right the built-in roles give and every right the role started from holds (`held`, read from the
+ * catalogue: so a right no built-in role gives, such as `watch_ask`, is drawn and kept by a save unchanged), grouped by place, ticked
+ * from `chosen`, a right the giver cannot give drawn disabled with its sentence. A name posted by hand is never drawn as a box.
+ * S1 (adviser 030 row 1): each read through its parts, and a retired whole (`investigate`) never drawn as a box. */
+export function formGroups(catalogue: Catalogue, chosen: readonly string[], giver: ReadonlySet<string>, held: readonly string[] = []): { label: string; boxes: Box[] }[] {
+  const all = asParts([...catalogue.builtIn.flatMap((r) => r.rights), ...OFFERED_THOUGH_NO_BUILT_IN_HOLDS_IT, ...held]).filter((r) => !RETIRED.has(r));
   return groupsFor(all).map((g) => ({
     // 0.7.5 batch 5: the group's place said by its task name (REQ-050).
     label: placeNamesOnThePages(g.label),
@@ -260,4 +278,15 @@ export function formGroups(catalogue: Catalogue, chosen: readonly string[], give
       return { value: right, label: rightName(right), says: rightSays(right), checked: may && chosen.includes(right), withheld: may ? null : ADMIN_ROLES_WORDS.cannotGive(rightName(right)) };
     }),
   }));
+}
+
+/** S1 (adviser 030 row 1): the rights a role starts with in the form, read through their parts (`asParts`: a role stored before the split
+ * names `investigate`, and is ticked as its nine parts), and, for a copy, without the second of each forbidden pair it holds whole (only
+ * the Super user preset does), so that a copy saved unchanged is saved: those left out, as pairs, for the form to say. */
+export function startRights(rights: readonly string[], copy: boolean): { rights: string[]; leftOut: (readonly [string, string])[] } {
+  const parts = asParts(rights).filter((r) => !RETIRED.has(r));
+  if (!copy) return { rights: parts, leftOut: [] };
+  const leftOut = FORBIDDEN_PAIRS.filter(([a, b]) => parts.includes(a) && parts.includes(b));
+  const dropped = new Set(leftOut.map(([, b]) => b));
+  return { rights: parts.filter((r) => !dropped.has(r)), leftOut };
 }

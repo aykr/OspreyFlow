@@ -10,5 +10,6 @@
   "reopened": ["Reopened the dossier"],
   "closed_not_supported": ["Closed as Not supported"],
   "restored": ["Restored version {restored}"],
+  "commented": ["Changed the comment on {title}"],
   "took_out": ["Took out {title}"]
 }

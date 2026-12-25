@@ -3,7 +3,7 @@
 // last column's right edge (the stray column border), with v9's gaps (h1 20px, the table 14px under its heading).
 //
 // Which test fails if it is broken (rule 12): the model's lines loose -> MS1; one box for entity and link types -> MS2; a grip drawn at rest on a
-// any column at rest, or not shown when its header is pointed at -> MS3; the h1 or caption gaps loose -> MS4; the empty Proposals drawn as a table -> MS5.
+// any column at rest, or not shown when its header is pointed at -> MS3; the h1 or caption gaps loose -> MS4; the empty Proposals drawn as a table -> MS5; the boxes drawn blue, not white (v9), or the type boxes blue -> MS8.
 import { expect, test } from "@playwright/test";
 
 import { DATASET } from "../support/studioWorld.js";
@@ -94,8 +94,8 @@ test("MS5: with no proposal, the library's empty state stands in place of the ta
   }, MODEL_PERSON);
 });
 
-// Hand-off 079 (the owner still sees gaps at the top): v9's model.html measured from its heading to the first box (`~/seat1-scratch/
-// w079_v9_numbers.log`): at 1440 the tags 8px under the heading, the intro 8px, the buttons 10px, the changes band 10px (50px tall), Built on
+// Hand-off 079 (the owner still sees gaps at the top): v9's model.html, measured in the browser from its heading to the first box:
+// at 1440 the tags 8px under the heading, the intro 8px, the buttons 10px, the changes band 10px (50px tall), Built on
 // 12px (one row, the packs beside "Built on:", the hint under them), the first box 12px; the heading's foot to the first box 238px at 1440 and
 // 278px at 1024. What the page draws beyond v9, and is allowed for, no more: the h1's 20px foot (izi 071's, against v9's 8px: 12px), the
 // packs' tick boxes at the GOV.UK pack's 44px touch height (v9's row is 22px: 22px), and the starting point's Save with the pins' disclosure
@@ -132,6 +132,27 @@ for (const width of [1440, 1024]) {
       // "Built on:" and the first pack on one row (their tops within the row's height).
       expect(Math.abs(m.legend - m.firstPack), JSON.stringify(m)).toBeLessThan(m.legendHeight);
       expect(m.footToBox, JSON.stringify(m)).toBeLessThanOrEqual(V9_HEADING_FOOT_TO_FIRST_BOX[width]! + ALLOWED[width]!);
+    }, MODEL_PERSON);
+  });
+}
+
+// 0.7.7 item 0.11 (p44; the owner, 21 December: "white in place of blue"): the boxes of the model page (Entity types, Link types, Reference
+// lists, the diagram, Versions) and the diagram's type boxes are not the theme's pale blue (`--surface-raised`, #f4f8fb); v9 draws the boxes on
+// white and the type boxes in the grey band.
+for (const width of [1440, 1024]) {
+  test(`MS8: the model's boxes are white, not blue, at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await withStudio(assets, async (base, conduit) => {
+      seedModel(conduit);
+      await openStudio(page, base, `/studio/model?dataset=${DATASET}`);
+      const seen = await page.evaluate(() => ({
+        boxes: Array.from(document.querySelectorAll(".studio-model-box")).map((e) => getComputedStyle(e).backgroundColor),
+        nodes: Array.from(document.querySelectorAll(".model-diagram__box")).map((e) => getComputedStyle(e).fill),
+      }));
+      expect(seen.boxes.length).toBeGreaterThan(3);
+      for (const c of seen.boxes) expect(c).toBe("rgb(255, 255, 255)");
+      expect(seen.nodes.length).toBeGreaterThan(0);
+      for (const c of seen.nodes) expect(c).toBe("rgb(243, 242, 241)");
     }, MODEL_PERSON);
   });
 }

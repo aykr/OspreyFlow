@@ -38,7 +38,7 @@ import { createApp } from "../../server/app.js";
 import { conduitFor } from "../../server/conduit.js";
 import type { Call } from "../../server/conduit.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";

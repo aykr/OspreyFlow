@@ -120,6 +120,8 @@ class DeploymentList(BaseModel):
     next_refresh: datetime | None = None
     created_by: str
     created_at: datetime
+    #: D-371 (0.7.7, D1): a Load data list, which a rule reads only when it names it.
+    kind: Literal["named_by_rules"] = "named_by_rules"
 
 
 class ListImport(BaseModel):
@@ -247,3 +249,8 @@ ALL_MODELS: list[type[BaseModel]] = [
     DatasetSubscriptions,
     ListImports,
 ]
+
+# D-371 (0.7.7, D1): the reader's screening-list overview carries Load data lists (`screening.py`).
+from schemas.screening import ScreeningListsOverview as _Overview  # noqa: E402
+
+_Overview.model_rebuild(_types_namespace={"DeploymentList": DeploymentList})

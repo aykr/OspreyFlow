@@ -1,8 +1,8 @@
 {#- segmentedChoice (UX foundations, pattern 9; uxf 004; the full comparison report of 13 December 2026: radios as big circles stacked in rows).
     A short choice, one of a few, drawn as one compact segmented control: the same radios (one name, the arrow keys, sent with the form, no
-    script), each option a segment, the chosen one filled. Parameters as `radios`: name, legend, items [{ value, text, checked }], id, hint,
+    script), each option a segment, the chosen one filled. Parameters as `radios`: name, legend, legendSmall, items [{ value, text, checked }], id, hint,
     error. Use it for up to about five short options with no hint; a longer list, or one whose options need a hint, stays `radios`. -#}
 {% from "ui/radios.njk" import radios %}
 {% macro segmentedChoice(p) -%}
-{{ radios({ name: p.name, id: p.id, legend: p.legend, hint: p.hint, items: p.items, error: p.error, inline: true, classes: "app-segmented" }) }}
+{{ radios({ name: p.name, id: p.id, legend: p.legend, legendSmall: p.legendSmall, hint: p.hint, items: p.items, error: p.error, inline: true, classes: "app-segmented" }) }}
 {%- endmacro %}

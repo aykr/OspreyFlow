@@ -99,7 +99,7 @@ describe("Analyst promotions on the GOV.UK tree (Scenario RP)", () => {
     expect(res.status).toBe(200);
     const body = /<tbody[\s\S]*?<\/tbody>/.exec(placeOf(res.text))?.[0] ?? "";
     const first = /<tr class="govuk-table__row"><td class="govuk-table__cell">([\s\S]*?)<\/td>/.exec(body)?.[1] ?? "";
-    expect(first).toContain('<span class="app-short-id" title="promotion-wing-1"><span aria-hidden="true">promotio</span><span class="govuk-visually-hidden">promotion-wing-1</span></span>');
+    expect(first).toContain('<span class="app-short-id" title="promotion-wing-1"><span aria-hidden="true">wing-1</span><span class="govuk-visually-hidden">promotion-wing-1</span></span>');
     expect(first).not.toContain("<code>");
     expect(placeOf(res.text)).toContain('class="govuk-table studio-promotions-list"');
     const css = readFileSync(new URL("../../../../packages/themes/govuk/plain.css", import.meta.url), "utf8");

@@ -23,13 +23,14 @@ import { openCapturing } from "../batch5/support/capturing.js";
 import { buttonProblems, mainActions } from "../batch5/support/controls.js";
 import { bannerWords, errorSummaryOf } from "../batch5/support/read.js";
 import { rightRefusalProblems } from "../batch5/support/refusal.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
 const SECTION = "/admin?section=menu";
 // An administrator who also works cases, loads data and works alerts, so the frame offers every place (AM6).
 const FRAME = (order = ["glass", "ingest", "rules", "admin"]) => [
-  { request: "GET /v1/me/rights", status: 200, body: { rights: ["administer_system", "manage_people", "investigate", "edit_pipelines", "read_alert_queue", "triage_alerts"], place_order: order } },
+  { request: "GET /v1/me/rights", status: 200, body: { rights: ["administer_system", "manage_people", ...INVESTIGATE_PARTS, "edit_pipelines", "read_alert_queue", "triage_alerts"], place_order: order } },
   { request: "GET /v1/handling-scheme", status: 404, body: { detail: "Not Found" } },
 ];
 const ROWS = [

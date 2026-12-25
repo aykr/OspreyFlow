@@ -85,6 +85,8 @@ HELD: tuple[tuple[str, str], ...] = (
     ("link_changes", "investigation_id = $1"),
     ("investigation_history", "investigation_id = $1"),
     ("trend_definitions", "investigation_id = $1"),
+    # 024 point 1: the records brought into the case, by id (the board store's own claims).
+    ("brought_records", "case_id = $1"),
     ("drawn_watch_matches", "case_id = $1"),
     ("drawn_watches", "case_id = $1"),
     # A view converted from this case into another (`converted_from_case`) is the other case's.

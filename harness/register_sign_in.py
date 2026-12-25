@@ -21,7 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from harness import keycloak_admin
@@ -31,10 +31,12 @@ from harness.realm import (
     DEMO_ANALYST_SUBJECT,
     DEMO_ENGINEER_SUBJECT,
     DEMO_REPORT_VIEWER_SUBJECT,
+    DEMO_SENIOR_ANALYST_SUBJECT,
     GLASS_CLIENT_ID,
     LOGIN_THEME_NAME,
     PAGES_CLIENT_ID,
     PAGES_CLIENT_SECRET_KEY,
+    PUBLIC_MONEY_UNIT_HOLDERS,
     REALM_DISPLAY_NAME,
     RETIRED_CLIENT_IDS,
     WITHDRAWN_DEMO_ROLES,
@@ -57,7 +59,7 @@ from harness.site import (
     deployment_origins,
     trust_the_local_ca_in,
 )
-from schemas.deployment import OspreyConfig, Profile, generated_folder
+from schemas.deployment import PUBLIC_MONEY_UNIT, OspreyConfig, Profile, generated_folder
 
 ADMIN_PASSWORD_KEY = "OSPREY_KEYCLOAK_ADMIN_PASSWORD"
 DEMO_ANALYST_PASSWORD_KEY = "OSPREY_DEMO_ANALYST_PASSWORD"
@@ -75,10 +77,12 @@ TRUST_EMAIL_LINE = (
     'over (the 2023 "nOAuth" account takeovers). Keep it on only with the security officer\'s '
     "sign-off that every address is verified."
 )
-#: ADR-113 decision 8: the two personas added beside the analyst and the admin.
+#: ADR-113 decision 8: the two personas added beside the analyst and the admin; and, since 0.7.7
+#: (the owner's word of 23 December 2026), the senior analyst, made and kept the same way.
 DEMO_PERSONA_PASSWORD_KEYS = {
     DEMO_ENGINEER_SUBJECT: "OSPREY_DEMO_ENGINEER_PASSWORD",
     DEMO_REPORT_VIEWER_SUBJECT: "OSPREY_DEMO_REPORT_VIEWER_PASSWORD",
+    DEMO_SENIOR_ANALYST_SUBJECT: "OSPREY_DEMO_SENIOR_ANALYST_PASSWORD",
 }
 
 
@@ -111,17 +115,18 @@ def _write_env_value(env_path: Path, key: str, value: str) -> None:
     write_private(env_path, "\n".join(lines) + "\n")
 
 
-def register(
-    *,
-    issuer: str,
-    realm: str,
-    env_path: Path,
-    config: OspreyConfig,
-    themes_name: str | None = None,
-) -> list[str]:
-    """Returns one plain-language line per thing done. Raises `RealmConfigurationFailed` naming
-    what Keycloak refused, or that it could not be reached — those are different next steps."""
-    values = _read_env(env_path)
+def _drop_env_value(env_path: Path, key: str) -> None:
+    lines = [
+        line
+        for line in env_path.read_text(encoding="utf-8").splitlines()
+        if line.partition("=")[0].strip() != key
+    ]
+    write_private(env_path, "\n".join(lines) + "\n")
+
+
+def _admin_token(*, issuer: str, env_path: Path, values: Mapping[str, str]) -> str:
+    """The Keycloak administrator's token, from the password `apply` wrote to `env_path`. Raises
+    `RealmConfigurationFailed` naming what Keycloak refused, or that it could not be reached."""
     admin_password = values.get(ADMIN_PASSWORD_KEY)
     if not admin_password:
         raise RealmConfigurationFailed(
@@ -143,8 +148,190 @@ def register(
             "then run this again. Keycloak keeps nothing between recreations, so any account "
             "created after its first start is gone and has to be created again."
         ) from error
+    return token
 
+
+#: INT's read of 046 (B1): asked with the senior analyst's subject, (whether a Public money case is
+#: left, whether any audit row is under that subject, sign-ins included); `ask_the_deployment` asks
+#: the deployment's own stores (`scripts.public_money_state`).
+PublicMoneyAsk = Callable[[str], tuple[bool, bool] | None]
+
+#: Said when the deployment could not be asked: the account is kept (it fails safe).
+PUBLIC_MONEY_UNASKED = (
+    "account {name}: kept; the deployment could not be asked whether a Public money case is left"
+)
+
+
+def ask_the_deployment(
+    env_path: Path, *, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+) -> PublicMoneyAsk:
+    """The deployment's own answer, asked of its Conduit's container as the Themes name is
+    (`services.api.public_money_state --json`); `None` when it cannot be asked (no compose file,
+    the Conduit not running, an answer of another shape)."""
+
+    def ask(subject: str) -> tuple[bool, bool] | None:
+        compose_file = env_path.parent / "compose.yaml"
+        if not compose_file.is_file():
+            return None
+        command = [
+            "docker", "compose", "--env-file", str(env_path), "-f", str(compose_file),
+            "exec", "-T", "api", "python", "-m", "services.api.public_money_state",
+            "--senior-subject", subject, "--json",
+        ]  # fmt: skip
+        try:
+            done = run(command, capture_output=True, text=True, timeout=60, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if done.returncode != 0:
+            return None
+        try:
+            answer = json.loads(done.stdout)
+            left, used = answer["case_left"], answer["senior_used"]
+        except (ValueError, KeyError, TypeError):
+            return None
+        if not isinstance(left, bool) or not isinstance(used, bool):
+            return None
+        return left, used
+
+    return ask
+
+
+#: 044 (the owner's ruling of 24 December 2026): a persona that belongs to one demonstration pack,
+#: made by that pack's load (`make_senior_analyst`), not by registration. Registration keeps it
+#: after Keycloak restarts empty only where the load made it (its password is in `deployment.env`).
+PACK_PERSONAS = frozenset({DEMO_SENIOR_ANALYST_SUBJECT})
+
+
+def make_senior_analyst(
+    *, issuer: str, realm: str, env_path: Path, config: OspreyConfig
+) -> list[str]:
+    """044: Public money's load makes its senior analyst, before the pack's seed reads the
+    deployment's subjects (the account is the case's one Author). On a demonstration deployment
+    only (the analyst's password marks one); elsewhere nothing is made, and that is said. Its
+    password is kept if `deployment.env` already names one, written there only once Keycloak has
+    accepted it, and never printed. Safe to run again. Returns one plain line per thing done."""
+    values = _read_env(env_path)
+    if not values.get(DEMO_ANALYST_PASSWORD_KEY):
+        return [
+            f"account {DEMO_SENIOR_ANALYST_SUBJECT}: not made; this deployment has no demo accounts"
+        ]
+    token = _admin_token(issuer=issuer, env_path=env_path, values=values)
+    rendered = render_realm(config, realm_name=realm, demo_analyst=True, senior_analyst=True)
+    (senior,) = [u for u in rendered["users"] if u["username"] == DEMO_SENIOR_ANALYST_SUBJECT]
+    lines = [
+        f"account {DEMO_SENIOR_ANALYST_SUBJECT}: "
+        + keycloak_admin.ensure_user(issuer=issuer, realm=realm, token=token, user=senior)
+    ]
+    lines += _senior_in_public_money_alone(issuer=issuer, realm=realm, token=token)
+    # INT's second read: an account disabled when its case went is enabled by a new load.
+    enabled = keycloak_admin.enable_user(
+        issuer=issuer, realm=realm, token=token, username=DEMO_SENIOR_ANALYST_SUBJECT
+    )
+    if enabled == "enabled again":
+        lines.append(f"account {DEMO_SENIOR_ANALYST_SUBJECT}: enabled again")
+    key = DEMO_PERSONA_PASSWORD_KEYS[DEMO_SENIOR_ANALYST_SUBJECT]
+    password = values.get(key) or generate_client_secret()
+    keycloak_admin.set_user_password(
+        issuer=issuer, realm=realm, token=token, username=DEMO_SENIOR_ANALYST_SUBJECT,
+        password=password,
+    )  # fmt: skip
+    _write_env_value(env_path, key, password)
+    lines.append(f"password for {DEMO_SENIOR_ANALYST_SUBJECT} set; it is in {env_path.name}")
+    lines += _give_public_money_unit(issuer=issuer, realm=realm, token=token)
+    return lines
+
+
+def retire_senior_analyst(*, issuer: str, realm: str, env_path: Path, used: bool) -> list[str]:
+    """046 and 049 (the owner's rulings of 24 December 2026): where the deployment holds no Public
+    money case, the senior analyst's account goes. `used` is the caller's: whether any audit row is
+    under its subject, a sign-in included. As made (never used) it is removed; used, it is
+    disabled, so it opens nothing, and
+    its work stays under its subject; either way its password is dropped from `deployment.env`
+    last, once Keycloak has done its part, so no registration makes it again. Where the pack never
+    made it, nothing changes. Returns what was done, in plain lines."""
+    values = _read_env(env_path)
+    key = DEMO_PERSONA_PASSWORD_KEYS[DEMO_SENIOR_ANALYST_SUBJECT]
+    token = _admin_token(issuer=issuer, env_path=env_path, values=values)
+    if not values.get(key) and not keycloak_admin.holds_user(
+        issuer=issuer, realm=realm, token=token, username=DEMO_SENIOR_ANALYST_SUBJECT
+    ):
+        # INT's read of 046 (should-fix 3): an account Keycloak holds without its password in the
+        # file (a half-made one) is retired too; only where neither is there is nothing done.
+        return [f"account {DEMO_SENIOR_ANALYST_SUBJECT}: not on this deployment; nothing changed"]
+    if used:
+        done = keycloak_admin.disable_user(
+            issuer=issuer, realm=realm, token=token, username=DEMO_SENIOR_ANALYST_SUBJECT
+        )
+        line = (
+            f"account {DEMO_SENIOR_ANALYST_SUBJECT}: {done}; its access is taken because no "
+            "Public money case is left, and it was used, so its work stays in the stores under "
+            "its subject"
+        )
+    else:
+        done = keycloak_admin.delete_user(
+            issuer=issuer, realm=realm, token=token, username=DEMO_SENIOR_ANALYST_SUBJECT
+        )
+        line = (
+            f"account {DEMO_SENIOR_ANALYST_SUBJECT}: {done}; no Public money case is left and it "
+            "was never used"
+        )
+    _drop_env_value(env_path, key)
+    return [line, f"its password is no longer in {env_path.name}"]
+
+
+def _senior_in_public_money_alone(*, issuer: str, realm: str, token: str) -> list[str]:
+    """INT's read of 046 (B2 b): `ensure_user` fills only what is missing, so an account made before
+    046 kept the demo unit; its units are set to Public money's alone, replacing what it held."""
+    done = keycloak_admin.set_units(
+        issuer=issuer, realm=realm, token=token, username=DEMO_SENIOR_ANALYST_SUBJECT,
+        units=[PUBLIC_MONEY_UNIT],
+    )  # fmt: skip
+    return [f"account {DEMO_SENIOR_ANALYST_SUBJECT}: {done}"]
+
+
+def _give_public_money_unit(*, issuer: str, realm: str, token: str) -> list[str]:
+    """046: Public money's unit beside the demo unit, for the demo accounts that work its case
+    (`PUBLIC_MONEY_UNIT_HOLDERS`), where the pack is loaded; an account not in the realm is
+    skipped (a deployment registered before it existed)."""
+    lines: list[str] = []
+    for username in PUBLIC_MONEY_UNIT_HOLDERS:
+        try:
+            added = keycloak_admin.add_units(
+                issuer=issuer, realm=realm, token=token, username=username,
+                units=[PUBLIC_MONEY_UNIT],
+            )  # fmt: skip
+        except keycloak_admin.AccountAbsent:
+            continue  # INT's read of 046: only an absent account is skipped; a refusal is said
+        if added:
+            lines.append(f"account {username}: given the unit {PUBLIC_MONEY_UNIT}")
+    return lines
+
+
+def register(
+    *,
+    issuer: str,
+    realm: str,
+    env_path: Path,
+    config: OspreyConfig,
+    themes_name: str | None = None,
+    public_money: PublicMoneyAsk | None = None,
+) -> list[str]:
+    """Returns one plain-language line per thing done. Raises `RealmConfigurationFailed` naming
+    what Keycloak refused, or that it could not be reached — those are different next steps."""
+    values = _read_env(env_path)
+    token = _admin_token(issuer=issuer, env_path=env_path, values=values)
+
+    # The accounts as an install renders them; the senior analyst, Public money's own, from the
+    # pack's render (046: its unit and the others' second one are given where the pack is loaded).
     rendered = render_realm(config, realm_name=realm, demo_analyst=True)
+    with_pack = render_realm(config, realm_name=realm, demo_analyst=True, senior_analyst=True)
+    rendered = {
+        **rendered,
+        "users": [
+            *rendered["users"],
+            *[u for u in with_pack["users"] if u["username"] in PACK_PERSONAS],
+        ],
+    }
     (admin,) = [u for u in rendered["users"] if u["username"] == DEMO_ADMIN_SUBJECT]
     lines = ensure_identity(
         issuer=issuer,
@@ -189,8 +376,10 @@ def register(
         )
         lines.append(f"password for {DEMO_ANALYST_SUBJECT} set; it is in {env_path.name}")
         # ADR-113 decision 8, on a demonstration deployment only (the analyst's password marks
-        # one): the two further personas, each with its own password, made once and kept.
+        # one): the further personas, each with its own password, made once and kept.
         for username, key in DEMO_PERSONA_PASSWORD_KEYS.items():
+            if username in PACK_PERSONAS and not values.get(key):
+                continue  # 044: made by its pack's load alone, never here; kept where it made it
             (persona,) = [u for u in rendered["users"] if u["username"] == username]
             lines.append(
                 f"account {username}: "
@@ -206,6 +395,30 @@ def register(
             )
             _write_env_value(env_path, key, persona_password)
             lines.append(f"password for {username} set; it is in {env_path.name}")
+    if values.get(
+        DEMO_PERSONA_PASSWORD_KEYS[DEMO_SENIOR_ANALYST_SUBJECT]
+    ) or keycloak_admin.holds_user(
+        issuer=issuer, realm=realm, token=token, username=DEMO_SENIOR_ANALYST_SUBJECT
+    ):
+        # INT's second read (note): a half-made account (in Keycloak, no password in the file) too.
+        # INT's read of 046 (B1): where the pack made the account, the deployment is asked whether
+        # a Public money case is left and whether the account was used; with no case it goes.
+        left = True
+        if public_money is not None:
+            subject = keycloak_admin.user_id(
+                issuer=issuer, realm=realm, token=token, username=DEMO_SENIOR_ANALYST_SUBJECT
+            )
+            answer = public_money(subject)
+            if answer is None:
+                lines.append(PUBLIC_MONEY_UNASKED.format(name=DEMO_SENIOR_ANALYST_SUBJECT))
+            left, used = answer if answer is not None else (True, True)
+            if not left:
+                lines += retire_senior_analyst(
+                    issuer=issuer, realm=realm, env_path=env_path, used=used
+                )
+        if left:
+            lines += _senior_in_public_money_alone(issuer=issuer, realm=realm, token=token)
+            lines += _give_public_money_unit(issuer=issuer, realm=realm, token=token)
     # Roles a ruling took away from a demo account — the one removal registration makes.
     for username, roles in WITHDRAWN_DEMO_ROLES.items():
         lines.append(
@@ -519,6 +732,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         lines = register(
+            public_money=ask_the_deployment(env_path),
             issuer=args.keycloak_url or deployment_origins(env_path)[1],
             realm=args.realm,
             env_path=env_path,

@@ -81,6 +81,8 @@ for (const row of ROWS) {
 // The real pages: each key reaches `main` from its template, and the graph's panel titles and section headings are the prototype's.
 test("HP3 (C-3360): the graph, Case settings and Load data carry their keys, and the graph's sections are 19px", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  // 0.7.6 item 8.34: Load data (`/studio`) tells a person who holds none of its rights the right it needs, with no `data-page`; the reader here holds
+  // `edit_pipelines` (the fullest row), as every place's page needs.
   await withCases(assets, async (base) => {
     for (const [path, key] of [
       ["/cases/graph?case=k-harbour", "graph"],
@@ -95,12 +97,13 @@ test("HP3 (C-3360): the graph, Case settings and Load data carry their keys, and
       const px = (el: Element): number => Number.parseFloat(getComputedStyle(el).fontSize);
       return {
         titles: Array.from(document.querySelectorAll("main .panel-frames__title")).map((el) => px(el.querySelector("button") ?? el)),
-        sections: Array.from(document.querySelectorAll("main h2:not(.panel-frames__title, .live-metrics > h2, .govuk-visually-hidden, .app-visually-hidden)")).map(px),
+        sections: Array.from(document.querySelectorAll("main h2:not(.panel-frames__title, .live-metrics > h2, .govuk-visually-hidden, .app-visually-hidden, .live-graph__legend h2, .live-graph__welcome h2, .live-graph__start h2)")).map(px),
       };
     });
-    // Held, not drawn (the frame's C4 allows only 16px or a GOV.UK heading size): the prototype's 17px panel titles and 22px sections.
+    // The prototype's 17px panel titles are drawn since 0.7.7 item 0.11 (GO17 in `graph-open.spec.ts` measures them; the frame's C4 allows 17px for a side panel's title
+    // alone). Still held, not drawn: the 22px sections.
     expect(graph.sections).toEqual(graph.sections.map(() => 19));
-  });
+  }, "everywhere");
 });
 
 // The dossiers page as it is drawn (`views/dossiers.njk`): What this case is for is an h2 in a section of its own, Dossiers and Saved results are

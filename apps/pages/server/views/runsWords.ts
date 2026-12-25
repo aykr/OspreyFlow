@@ -34,6 +34,9 @@ export interface RunRow {
   undone_at?: string | null;
   /** 077 (D-284): why it was undone, in the undoer's words; null while it stands, and for a run undone before it was kept. */
   undo_reason?: string | null;
+  /** 0.7.7 W9 (ADR-140 Amendment 31): who allowed a waiting run its size, and when (a person's id, as `run_as` is); null while no one has. */
+  size_allowed_by?: string | null;
+  size_allowed_at?: string | null;
   /** 0.7.6 item 8.12: the run's number within its pipeline (a label, never withheld), and v8's three counts: what it created, what it
    * merged into or marked no longer in the source, and what a full snapshot withdrew. Null for a run from before they were recorded. */
   run_number?: number | null;
@@ -214,6 +217,8 @@ export function readRun(value: unknown): RunRow | undefined {
     undone_by: textOrNull(r["undone_by"]),
     undone_at: textOrNull(r["undone_at"]),
     undo_reason: textOrNull(r["undo_reason"]),
+    size_allowed_by: textOrNull(r["size_allowed_by"]),
+    size_allowed_at: textOrNull(r["size_allowed_at"]),
     run_number: countOrNull(r["run_number"]),
     items_added: countOrNull(r["items_added"]),
     items_changed: countOrNull(r["items_changed"]),
@@ -391,8 +396,42 @@ export const ONE_RUN_WORDS = {
     composite: "This dataset is a composite, which is read-only: a run can't be undone here.",
     moved: "That run is no longer in the list, or has already been undone, so nothing was undone.",
     notConfirmed: "The undo could not be confirmed. Read the run again: if it is not marked Undone, undo it again.",
+    // 0.7.7 W9: what the route can refuse when a stopped run is let carry on, each in the page's own words.
+    sizeRight: "You need the Run pipelines right to allow a run's size.",
+    sizeClearance: "This run read rows marked above your clearance, or restricted to another unit, so it can be started again only by someone who may read all of them.",
+    sizeMoved: "That run is not waiting for its size any more, or is no longer in the list, so nothing was started.",
+    sizeChanged: "The pipeline has changed since this run stopped, or is no longer published, or its source is above your clearance. Run it again from its pipeline.",
+    sizeComposite: "This dataset is a composite or a drawn dataset, which is not loaded: a run can't be started again here.",
+    sizeNotConfirmed: "Starting the run again could not be confirmed. Read the run again: if its size is not marked as allowed, allow it again.",
   } as Readonly<Record<string, string>>,
 } as const;
+
+/** 0.7.7 W9 (the owner's drawing "Let a stopped run carry on"): what a run waiting for its size says, and the control that lets it carry on. */
+export const SIZE_WORDS = {
+  waiting: "Waiting for someone to allow its size",
+  /** The run's own words, with the limit when the run's record gives it. */
+  why: (limit: number | null) => `This run would change more rows than the dataset's load rules allow one run${limit === null ? "" : ` (${limit})`}, so it stopped before anything was saved.`,
+  button: "Allow its size and run it again",
+  rules: "Change the load rules instead",
+  question: "Run it again, allowing its size this once?",
+  explain: (limit: number | null) => `It reads the same file again and starts as a new run, in your name. The limit stays${limit === null ? "" : ` at ${limit}`} for every other run. You can undo the new run from its page.`,
+  go: "Allow it and run",
+  cancel: "Cancel",
+  who: "Only a person who may run pipelines can allow its size.",
+  rightsUnknown: "Your rights could not be read, so letting this run carry on is not offered. Try again in a few minutes.",
+  withheld: "This run read rows marked above your clearance, or restricted to another unit, so it can be started again only by someone who may read all of them.",
+  allowedBy: (who: string, at: string) => `Its size was allowed by ${who}, ${at}`,
+  done: "Its size was allowed, and the run was started again.",
+  startedAs: (n: number) => `Started again as run ${n}`,
+  startedAsNew: "Started again as a new run",
+  heading: "Let this run carry on",
+} as const;
+
+/** The limit a waiting run's record names ("... allow one run (500) ..."); null where it does not. */
+export function sizeLimitOf(run: RunRow): number | null {
+  const found = /allow one run \((\d+)\)/.exec(run.failure ?? "");
+  return found === null ? null : Number(found[1]);
+}
 
 export type Tone = "green" | "red" | "yellow" | "blue" | "grey";
 

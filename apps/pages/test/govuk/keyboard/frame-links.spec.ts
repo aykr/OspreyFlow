@@ -31,7 +31,7 @@ test("FL-K1: the Generic header's home link is the stop after the skip link, and
     await expect(home).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`^${base}/$`));
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find anyone or anything in your cases");
   });
 });
 
@@ -51,8 +51,10 @@ test("FL-K2: on a case's page, Where you are's place link is the context bar's f
 
 test("FL-K3: outside a case, Tab from Sign out reaches the search of your cases; words typed and Enter open the list kept to them", async ({ page }) => {
   await withCases(assets, async (base) => {
-    await openCases(page, base, "/");
-    // v9 (adviser 045 item 2): the search is the row under the navigation's, its first stop on Home (whose crumb is no link).
+    // W15 (seat 1, INT 154): on Home a holder of search_records has the everything search in the page (`homeSearchFor`; `keyboard/home.spec.ts` holds it), so
+    // the row's search of your cases is proved on the case list, a page outside a case whose row keeps it.
+    await openCases(page, base, "/cases");
+    // v9 (adviser 045 item 2): the search is the row under the navigation's, its first stop after Sign out.
     await page.getByRole("button", { name: "Sign out" }).focus();
     await page.keyboard.press("Tab");
     const box = page.getByRole("textbox", { name: "Search your cases" });

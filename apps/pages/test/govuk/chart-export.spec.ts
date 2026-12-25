@@ -14,6 +14,7 @@ import type { Assets } from "./helpServer.js";
 import { exportedAt } from "./chartConduit.js";
 import { CASE, READY, edgeOf, moreTool, nodeOf, openLive, openMore, withLive } from "./liveGraphServer.js";
 import type { LiveServer } from "./liveGraphServer.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -92,13 +93,13 @@ test.describe("exporting the chart from the live graph", () => {
         expect(downloads).toHaveLength(2);
         expect(server.chartLedger).toHaveLength(2);
       },
-      { snapshots: [world], level: "editor", rights: ["investigate", "export"] },
+      { snapshots: [world], level: "editor", rights: [...INVESTIGATE_PARTS, "export"] },
     );
   });
 
   const refusedReaders: [string, { level: "editor" | "viewer"; rights: string[] }][] = [
-    ["a reader without export", { level: "editor", rights: ["investigate"] }],
-    ["a Viewer holding export", { level: "viewer", rights: ["investigate", "export"] }],
+    ["a reader without export", { level: "editor", rights: [...INVESTIGATE_PARTS] }],
+    ["a Viewer holding export", { level: "viewer", rights: [...INVESTIGATE_PARTS, "export"] }],
   ];
   for (const [who, options] of refusedReaders) {
     test(`AS35 (in the browser): ${who} is offered no Export the chart`, async ({ page }) => {
@@ -140,7 +141,7 @@ test.describe("exporting the chart from the live graph", () => {
         await expect(panel(page)).toBeHidden();
         await expect(page.locator("details.live-graph__more summary")).toBeFocused();
       },
-      { snapshots: [world], level: "editor", rights: ["investigate", "export"], chart: { gateHides: ["o1"] } },
+      { snapshots: [world], level: "editor", rights: [...INVESTIGATE_PARTS, "export"], chart: { gateHides: ["o1"] } },
     );
   });
 });

@@ -4,9 +4,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import type { IdentityProvider } from "../../server/identity.js";
-import { COOKIE_NAME } from "../../server/sessionPolicy.js";
-import type { SessionStore } from "../../server/sessionStore.js";
+import type { IdentityProvider } from "../../areas/shell/server/identity.js";
+import { COOKIE_NAME } from "../../areas/shell/server/sessionPolicy.js";
+import type { SessionStore } from "../../areas/shell/server/sessionStore.js";
 import { build } from "../support/build.js";
 import { SENTINEL_SUBJECT, SENTINEL_TOKENS } from "../support/fakeProvider.js";
 import { request, signIn } from "../support/http.js";

@@ -686,26 +686,6 @@ def _text_claim(claims: Mapping[str, Any], name: str) -> str | None:
     return value[:200] if isinstance(value, str) and value else None
 
 
-@dataclass(frozen=True)
-class StoredDashboard:
-    """A dashboard identity as the deployment registered it (ADR-148 Amendment 10): Admin ›
-    Dashboards' clearance, unit and handling codes for one Entra app registration."""
-
-    application_id: str
-    clearance: str
-    org_unit: str
-    receivable_handling_codes: tuple[str, ...]
-    #: Its name, the slug Keycloak's `osprey-dashboard-<slug>` carries. The resolver never reads
-    #: it.
-    name: str = ""
-
-
-class DashboardSource(Protocol):
-    """Where a dashboard identity is read (ADR-148 Amendment 10): the deployment's own store, keyed
-    by tenant and the registration's application id; `None` when it is not registered. It raises on
-    any failure, which the resolver turns into `PrincipalLookupUnavailable`, never a principal."""
-
-    async def dashboard(self, tenant_id: str, application_id: str) -> StoredDashboard | None: ...
 
 
 #: How long a clearance, unit and handling codes read from an Entra token at sign-in are trusted
@@ -1001,8 +981,8 @@ class _Verified:
     token_roles: list[str]
     #: R92: every unit, `org_unit` first; empty where `org_unit` alone is known.
     org_units: tuple[str, ...] = ()
-    #: None for a person's token (every route their rights allow); a dashboard identity's,
-    #: `DASHBOARD_ROUTES`.
+    #: None for a person's token (every route their rights allow); set, the named routes alone. None
+    #: is built since dashboard accounts were removed (0.7.7 item 8.3): `is_application_identity`.
     routes: list[str] | None = None
     #: A guest (B2B) account's token (ADR-148 Amendment 17): admitted only by `resolve_principal`,
     #: which asks the deployment's setting before anything is recorded of them.
@@ -1067,7 +1047,7 @@ def _stored_roles(stored: StoredPerson) -> list[str]:
 def principal_from_claims(
     claims: Mapping[str, Any],
     mapping: ClaimMapping,
-    stored: StoredPerson | StoredDashboard | StoredOwner | None = None,
+    stored: StoredPerson | StoredOwner | None = None,
     *,
     guest_admitted: bool = False,
     default: DefaultAccess | None = None,
@@ -1075,14 +1055,11 @@ def principal_from_claims(
     """The one claims-construction path (ADR-043; ADR-148 decision 9): every `Principal` this
     package builds, from a session's token or an exchanged one, is built here from verified
     claims. An Entra principal's roles are the stored person's (`stored`, read by the resolver
-    from its `RoleSource`), never the token's; one disabled here is refused (401). A dashboard
-    identity's (ADR-148 Amendment 10, `stored` its registration) is its registration's clearance,
-    unit and codes, the role `reports_viewer` alone, admitted to `DASHBOARD_ROUTES` alone. A run's
+    from its `RoleSource`), never the token's; one disabled here is refused (401). A run's
     owner on Entra (Amendment 16, `stored` the owner as held, `claims` naming only their `oid`)
     is their stored roles and the access their last sign-in gave, judged fresh by the resolver. A
-    dashboard identity on Keycloak (its client's own client-credentials token,
-    `_keycloak_dashboard`) is its service account's clearance, unit and codes, `reports_viewer`
-    alone, admitted to `DASHBOARD_ROUTES` alone, as on Entra."""
+    dashboard account's token (Keycloak: its client's own client-credentials token,
+    `_keycloak_dashboard`) is refused: dashboard accounts were removed in 0.7.7 item 8.3."""
     routes: list[str] | None = None
     if isinstance(stored, StoredOwner):
         oid = claims.get("oid")
@@ -1096,14 +1073,6 @@ def principal_from_claims(
         org_units = list(getattr(stored, "org_units", ()) or ()) or [org_unit]
         codes = list(stored.receivable_handling_codes)
         roles = _stored_roles(StoredPerson(roles=stored.roles, disabled=False))
-    elif isinstance(stored, StoredDashboard):
-        principal_id = _verified_dashboard(claims, mapping)
-        if principal_id != stored.application_id:
-            raise PrincipalLookupUnavailable("the store answered another dashboard identity")
-        clearance, org_unit = stored.clearance, stored.org_unit
-        org_units = [org_unit]
-        codes, roles = list(stored.receivable_handling_codes), ["reports_viewer"]
-        routes = sorted(DASHBOARD_ROUTES)
     else:
         verified = _verified_parts(claims, mapping, default)
         if verified.guest and not guest_admitted:
@@ -1129,12 +1098,12 @@ def principal_from_claims(
                 )
             roles = verified.token_roles
             if _keycloak_dashboard(claims) is not None:
-                # ADR-148 Amendment 10 and ADR-052 Amendment 14 on Keycloak, as on Entra: a
-                # dashboard client's own token is `reports_viewer` alone, whatever its `roles`
-                # say, admitted to `DASHBOARD_ROUTES` alone. Its clearance, unit and codes are its
-                # service account's, set at Admin › Dashboards.
-                roles = ["reports_viewer"]
-                verified = dataclasses.replace(verified, routes=sorted(DASHBOARD_ROUTES))
+                # 0.7.7 item 8.3 (D-372, D-380): dashboard accounts are removed. A dashboard
+                # client's own token is still recognised, and refused: never a person (before
+                # 0.7.6 it took the person path, every route its `roles` allowed; ADR-052
+                # Amendment 14). `_keycloak_dashboard` has already refused every other token that
+                # names a dashboard.
+                raise PrincipalResolutionError(REMOVED_DASHBOARD_ACCOUNT_WORDS)
         # Every administrator-sourced value was taken from the stored person above (an Entra mapping
         # alone may name one, `ClaimMapping`'s validator), or refused there.
         held_clearance, held_unit = verified.clearance, verified.org_unit
@@ -1147,7 +1116,6 @@ def principal_from_claims(
         # Entra: the object id, one per person in the (pinned) tenant, which Graph also gives, so
         # Admin › People can assign roles before a first sign-in; Entra's `sub` is pairwise per
         # application. Keycloak: `sub`, required and refused unless a string by PyJWT's decode.
-        # A dashboard identity: its registration's application id.
         id=principal_id,
         clearance=clearance,
         org_unit=org_unit,
@@ -1158,22 +1126,18 @@ def principal_from_claims(
     )
 
 
-#: ADR-148 Amendment 10: the app role a dashboard identity's registration holds on the API's own
-#: (an application permission the client's Entra administrator grants), without which its app-only
-#: token is no dashboard; and the routes alone such a principal is admitted to.
+#: ADR-148 Amendment 10: the app role a dashboard identity's Entra registration held on the API's
+#: own. Dashboard accounts were removed in 0.7.7 item 8.3; a token still holding it is refused
+#: (the run API's `ServiceIdentityVerifier`, and sign-in, which reads no app-only token as a
+#: person).
 DASHBOARD_APP_ROLE = "Dashboard.Read"
-
-DASHBOARD_ROUTES = frozenset(
-    {"GET /v1/investigations", "GET /v1/investigations/{investigation_id}/reports/feed"}
-)
 
 
 def is_application_identity(principal: Principal) -> bool:
-    """True for a dashboard identity (Amendment 10): an application, built from a stored
-    registration (Entra) or its client's own token (Keycloak, `_keycloak_dashboard`) and admitted to
-    `DASHBOARD_ROUTES` alone, with no person behind its token. False
-    for every person."""
-    return principal.routes is not None and frozenset(principal.routes) == DASHBOARD_ROUTES
+    """True for a principal admitted to named routes alone (`routes` set): an application, with no
+    person behind its token. False for every person. None is built since dashboard accounts were
+    removed (0.7.7 item 8.3); the gate on `routes` stays, so one added later is held to its own."""
+    return principal.routes is not None
 
 
 #: ADR-111 decision 7: a dashboard identity on Keycloak is the confidential client
@@ -1181,6 +1145,12 @@ def is_application_identity(principal: Principal) -> bool:
 #: is its service account's, whose username Keycloak makes `service-account-<client id>`.
 KEYCLOAK_DASHBOARD_PREFIX = "osprey-dashboard-"
 KEYCLOAK_SERVICE_ACCOUNT_PREFIX = "service-account-"
+
+#: 0.7.7 item 8.3: what a removed dashboard account's sign-in is told.
+REMOVED_DASHBOARD_ACCOUNT_WORDS = (
+    "the sign-in is a dashboard account's: dashboard accounts were removed in 0.7.7, and one is "
+    "never signed in as a person"
+)
 
 
 def _keycloak_dashboard(claims: Mapping[str, Any]) -> str | None:
@@ -1220,41 +1190,6 @@ def _keycloak_dashboard(claims: Mapping[str, Any]) -> str | None:
 #: registration as an application permission with admin consent; Entra then puts it in the
 #: token's `roles`, and leaves `roles` out when no app role is granted.
 RUN_APP_ROLE = "OspreyFlow.Run"
-
-
-def _verified_dashboard(claims: Mapping[str, Any], mapping: ClaimMapping) -> str:
-    """A dashboard identity's app-only token (ADR-148 Amendment 10), checked before its
-    registration is read: the pinned tenant, one client that is an application id and neither the
-    Glass's nor this API's, and the app role. Answers that client's application id."""
-    if not mapping.is_entra or mapping.tenant_id is None:
-        raise PrincipalResolutionError("a dashboard identity is read only for an Entra mapping")
-    if claims.get("tid") != mapping.tenant_id:
-        raise PrincipalResolutionError("token's tid is missing or names another tenant")
-    # v2.0 names the client in `azp`, v1.0 in `appid`: one client, whichever are present.
-    # A claim of any other shape than a string is no client: refused, never an error.
-    named = [claims[c] for c in ("azp", "appid") if c in claims]
-    texts = all(isinstance(c, str) for c in named)
-    client = named[0] if named and texts and len(set(named)) == 1 else None
-    # The audience a verified token names (one, or a list holding the configured one) is the API's.
-    aud = claims.get("aud")
-    audiences = [aud] if isinstance(aud, str) else aud if isinstance(aud, list) else []
-    own = {mapping.client_id, mapping.api_client_id, *(a for a in audiences if isinstance(a, str))}
-    if not isinstance(client, str) or not _GUID.match(client) or client in own:
-        raise PrincipalResolutionError(
-            "token is app-only and its client is no dashboard identity's application"
-        )
-    roles = claims.get("roles")
-    if not isinstance(roles, list) or DASHBOARD_APP_ROLE not in roles:
-        raise PrincipalResolutionError(
-            f"token is app-only without the app role {DASHBOARD_APP_ROLE}: no dashboard identity"
-        )
-    return client
-
-
-def _is_app_only(claims: Mapping[str, Any]) -> bool:
-    """An Entra token with no person behind it: `idtyp: app`, or no delegated `scp`."""
-    scope = claims.get("scp")
-    return claims.get("idtyp") == "app" or not isinstance(scope, str) or not scope
 
 
 def _verified_access_token(claims: Mapping[str, Any], settings: AccessTokenSignIn) -> None:
@@ -1635,7 +1570,6 @@ class PrincipalResolver:
         *,
         claim_mapping: ClaimMapping | None = None,
         role_source: RoleSource | None = None,
-        dashboard_source: DashboardSource | None = None,
         default_access: DefaultAccessSource | None = None,
         mapping_source: MappingSource | None = None,
         role_lookup_timeout_seconds: float = ROLE_LOOKUP_TIMEOUT_SECONDS,
@@ -1678,13 +1612,9 @@ class PrincipalResolver:
                 raise ValueError("access-token sign-in needs the deployment's people store")
         elif role_source is not None:
             raise ValueError("a people store is read only for an Entra ID claim mapping")
-        elif dashboard_source is not None:
-            raise ValueError("a dashboard store is read only for an Entra ID claim mapping")
         if role_lookup_timeout_seconds <= 0:
             raise ValueError("the role lookup's timeout must be positive")
         self._role_source = role_source
-        # Dashboard identities are Entra ID's alone (Amendment 10): none under access-token sign-in.
-        self._dashboard_source = dashboard_source if mapping.is_entra else None
         self._default_source = default_access
         self._mapping_source = mapping_source
         self._role_lookup_timeout = role_lookup_timeout_seconds
@@ -2089,7 +2019,16 @@ class PrincipalResolver:
         return principal_from_claims(self._verified_claims(token), self._claim_mapping)
 
     async def resolve_principal(self, token: str) -> Principal:
-        """Every session's principal, as the Conduit asks for it. For an Entra mapping the token is
+        """Every session's principal, as the Conduit asks for it (`resolve_checked`, without the
+        claims): every caller that does not need the token's claims."""
+        principal, _claims = await self.resolve_checked(token)
+        return principal
+
+    async def resolve_checked(self, token: str) -> tuple[Principal, dict[str, Any]]:
+        """The principal and the claims this resolver checked to make it (ADR-163 step 5, Q5): the
+        token's signature, issuer, audience and life verified here and nowhere else, so a caller
+        that needs a claim the principal does not carry (the session, the client) reads it from
+        these and never decodes the token again. For an Entra mapping the token is
         checked in full first (a token refused by its own checks records nobody), then the person
         is read from the store, within the timeout (ADR-148 Amendment 15: a person whose values
         the administrator sets, not yet set, is recorded at that first sign-in, so People lists
@@ -2100,9 +2039,7 @@ class PrincipalResolver:
         # and is a 503 in words, never "token rejected" (ADR-148 Amendment 8).
         claims = await in_keys_thread(self._verified_claims, token)
         if not self._claim_mapping.holds_people:
-            return await self._keycloak_principal(claims)
-        if self._dashboard_source is not None and _is_app_only(claims):
-            return await self._dashboard_principal(claims)
+            return await self._keycloak_principal(claims), claims
         mapping = await self._live_mapping()
         verified, default = await self._verified_with_default(claims, mapping)
         namespace = mapping.people_namespace
@@ -2152,32 +2089,7 @@ class PrincipalResolver:
             default = await self._default()
         return principal_from_claims(
             claims, mapping, stored, guest_admitted=verified.guest, default=default
-        )
-
-    async def _dashboard_principal(self, claims: Mapping[str, Any]) -> Principal:
-        """ADR-148 Amendment 10: a dashboard identity's app-only token, checked in full before the
-        store is read (`_verified_dashboard`); its principal built as every other is."""
-        mapping = self._claim_mapping
-        assert mapping.tenant_id is not None and self._dashboard_source is not None
-        # The API's own audience is refused there: a verified token's `aud` is, or holds, the
-        # configured one.
-        application_id = _verified_dashboard(claims, mapping)
-        try:
-            stored = await asyncio.wait_for(
-                self._dashboard_source.dashboard(mapping.tenant_id, application_id),
-                timeout=self._role_lookup_timeout,
-            )
-        except Exception as exc:  # noqa: BLE001 - every failure of the read is the one 503
-            raise PrincipalLookupUnavailable(
-                f"the dashboard identity could not be read: {type(exc).__name__}"
-            ) from exc
-        if stored is None:
-            raise PrincipalResolutionError(
-                "token is app-only and its client is not a registered dashboard identity"
-            )
-        if not isinstance(stored, StoredDashboard):
-            raise PrincipalLookupUnavailable("the store answered something not a dashboard")
-        return principal_from_claims(claims, mapping, stored)
+        ), claims
 
     def _version_mismatch(self, token: str, signing_key: Any) -> TokenVersionMismatch | None:
         """ADR-148 Amendment 18: why a refused Entra token was refused, when the reason is its

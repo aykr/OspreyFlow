@@ -10,7 +10,8 @@ export const RESOLVE_WORDS = {
   needWhy: { link: "Say why before linking.", split: "Say why before marking them as not the same." },
   tooLong: "Say why in 1,000 characters or fewer.",
   done: {
-    link: (a: string, b: string): string => `Linked ${a} and ${b} as the same. The graph is brought up to date from the case.`,
+    // M1 (0.7.7; D-376): *Confirm* is verified by a second analyst before it takes effect; the prototype's words.
+    link: (_a: string, _b: string): string => "Sent to Submitted data as Added. Another analyst verifies it.",
     split: (a: string, b: string): string => `Marked ${a} and ${b} as not the same. The graph is brought up to date from the case.`,
   },
   refused: "You need the right to resolve entities, at the Editor level, to do this.",

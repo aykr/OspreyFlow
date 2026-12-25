@@ -34,7 +34,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ASSESSMENT_WORDS, CENSUS } from "../../server/views/assessmentWords.js";
 import { RIGHT_NEEDED_WORDS } from "../../server/views/rightNeededWords.js";
 import { testClock } from "../support/clock.js";
@@ -269,7 +269,7 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
     const refused = await getAs(unrighted, THE_PAGE);
     expect(said(unrighted.conduit)).toEqual([`GET /v1/investigations/${CASE}/judgements`, "GET /v1/me/rights"]);
     expect(refused.status).toBe(403);
-    expect(textOf(refused.text)).toContain(RIGHT_NEEDED_WORDS.happened("investigate", ASSESSMENT_WORDS.rightDoing.investigate));
+    expect(textOf(refused.text)).toContain(RIGHT_NEEDED_WORDS.happened("work_brief", ASSESSMENT_WORDS.rightDoing.work_brief));
     for (const as of ["outsider", "elsewhere"]) {
       const w = await signedIn({ as });
       const page = await getAs(w, THE_PAGE);

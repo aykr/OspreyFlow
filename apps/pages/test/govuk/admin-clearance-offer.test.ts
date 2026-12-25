@@ -1,6 +1,6 @@
 /**
- * A clearance is given from the deployment's markings list (0.7.6 item UX19 M6, its page part; ADR-157 decision 6): Invite, a person's
- * access and Register a dashboard offer the clearances `GET /v1/markings` offers the giver (the list's markings not retired, at or below
+ * A clearance is given from the deployment's markings list (0.7.6 item UX19 M6, its page part; ADR-157 decision 6): Invite and a person's
+ * access offer the clearances `GET /v1/markings` offers the giver (the list's markings not retired, at or below
  * their own by the list's order), each shown by its label and sent by its code, and no longer the handling scheme's levels. The Conduit
  * refuses any other (`MarkingsView.given_refusal` and `above`, rule 3, held by `test_clearances_from_markings_route_store.py`); the
  * fixtures refuse what it refuses (a retired clearance, one on no list: rule 15).
@@ -10,8 +10,8 @@
  *  - a marking only the list holds not given when chosen                                                              -> CO1;
  *  - the markings unread drawing a guessed form                                                                       -> CO2;
  *  - a person's access offering the scheme's levels, or codes for labels                                              -> CO3;
- *  - Register a dashboard offering the scheme's levels, a retired marking, or one above                               -> CO4;
- *  - a dashboard giver whose clearance is on no list drawn a form of guesses                                          -> CO5;
+ *  - the invite's offer read from the handling scheme rather than the list                                         -> CO4;
+ *  - an inviter whose clearance is on no list drawn a form of guesses                                                 -> CO5;
  *  - D-192: a held retired clearance not offered as "<marking> (retired): keep as it is", or kept without the choice being
  *    said to the Conduit, so a unit-only change cannot save                                                          -> CO6;
  *  - the choice offered for a clearance that is not retired, or sent when another clearance is chosen                  -> CO7.
@@ -22,16 +22,13 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
-import { ADMIN_DASHBOARDS_WORDS } from "../../server/views/adminDashboardsWords.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ADMIN_INVITE_WORDS } from "../../server/views/adminInviteWords.js";
 import { choicesOf } from "../batch5/support/read.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
-import { MANAGE_DASHBOARDS, dashboardsConduit } from "./adminDashboardsConduit.js";
-import type { DashboardsConduitOptions } from "./adminDashboardsConduit.js";
 import { MANAGE_PEOPLE, account, adminConduit } from "./adminPeopleConduit.js";
 import type { AdminConduitOptions } from "./adminPeopleConduit.js";
 
@@ -68,24 +65,15 @@ async function signedIn(token: string, conduitUrl: string) {
   return { app, cookie, csrf: csrfFromPage(home.text) };
 }
 
-async function peopleWorld(options: Partial<Omit<AdminConduitOptions, "readers">> = {}) {
+async function peopleWorld({ readerClearance = "OFFICIAL-SENSITIVE", ...options }: Partial<Omit<AdminConduitOptions, "readers">> & { readerClearance?: string } = {}) {
   const token = bearer();
   const conduit = await adminConduit({
-    readers: [{ token, rights: [MANAGE_PEOPLE], clearance: "OFFICIAL-SENSITIVE", codes: ["OPEN"] }],
+    readers: [{ token, rights: [MANAGE_PEOPLE], clearance: readerClearance, codes: ["OPEN"] }],
     people: [account({ id: "p-blake", username: "blake.sample", name: "Blake Sample", roles: ["analyst"], clearance: "OFFICIAL", org_unit: "unit-north" })],
     units: ["unit-north", "unit-south"],
     markings: MARKINGS,
     ...options,
   });
-  stops.push(() => conduit.stop());
-  const session = await signedIn(token, conduit.url);
-  conduit.calls.splice(0);
-  return { conduit, ...session };
-}
-
-async function dashboardsWorld(clearance: string, options: Partial<Omit<DashboardsConduitOptions, "readers" | "dashboards">> = {}) {
-  const token = bearer();
-  const conduit = await dashboardsConduit({ readers: [{ token, rights: [MANAGE_DASHBOARDS], clearance, unit: "North unit" }], dashboards: [], markings: MARKINGS, ...options });
   stops.push(() => conduit.stop());
   const session = await signedIn(token, conduit.url);
   conduit.calls.splice(0);
@@ -126,22 +114,21 @@ describe("a clearance is given from the markings list (UX19 M6, the page part)",
     expect(choicesOf(page.text, "clearance").filter((c) => c.checked).map((c) => c.value)).toEqual(["OFFICIAL"]);
   });
 
-  it("CO4: Register a dashboard offers the same, by label: not the retired one, none above the giver's", async () => {
-    const w = await dashboardsWorld("OFFICIAL-SENSITIVE");
-    const form = await request(w.app).get("/admin?section=dashboards&new=1").set("Cookie", w.cookie);
+  it("CO4: Invite's offer reads the list, not the scheme: the scheme is read once, by the frame's marking strip alone", async () => {
+    const w = await peopleWorld();
+    const form = await request(w.app).get("/admin?section=people&invite=1").set("Cookie", w.cookie);
     expect(form.status).toBe(200);
     expect(offered(form.text)).toEqual(OFFERED);
-    // The form reads the list; the scheme is read once, by the frame's marking strip alone.
     const reads = w.conduit.calls.map((c) => `${c.method} ${c.url}`);
     expect(reads).toContain("GET /v1/markings");
     expect(reads.filter((r) => r === "GET /v1/handling-scheme")).toHaveLength(1);
   });
 
-  it("CO5: a dashboard giver whose clearance is on no list is told so, and offered nothing", async () => {
-    const w = await dashboardsWorld("TOP-NOWHERE");
-    const form = await request(w.app).get("/admin?section=dashboards&new=1").set("Cookie", w.cookie);
+  it("CO5: an inviter whose clearance is on no list is told so, and offered nothing", async () => {
+    const w = await peopleWorld({ readerClearance: "TOP-NOWHERE" });
+    const form = await request(w.app).get("/admin?section=people&invite=1").set("Cookie", w.cookie);
     expect(choicesOf(form.text, "clearance")).toEqual([]);
-    expect(textOf(form.text)).toContain(ADMIN_DASHBOARDS_WORDS.noClearance);
+    expect(textOf(form.text)).toContain(ADMIN_INVITE_WORDS.cannotGiveAny("TOP-NOWHERE"));
   });
 
   it("CO6: a held retired clearance is offered first as '(retired): keep as it is'; chosen, a unit-only change saves and says the choice", async () => {

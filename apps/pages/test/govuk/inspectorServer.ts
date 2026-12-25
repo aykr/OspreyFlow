@@ -11,7 +11,7 @@ import type { Express } from "express";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { noSessionEvents } from "../support/noSessionEvents.js";
@@ -21,6 +21,7 @@ import { byRole, casesConduit } from "./casesConduit.js";
 import type { Case, CasesConduit, Reader } from "./casesConduit.js";
 import { inspectorFixture } from "./inspectorConduit.js";
 import type { InspectorReader, InspectorWorld, Recorded, Written } from "./inspectorConduit.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 export const CASE = "c-depot";
 const UNIT = "depot-unit";
@@ -45,9 +46,9 @@ export async function stopAll(): Promise<void> {
   while (stops.length > 0) await stops.pop()?.();
 }
 
-export async function signedIn(world: InspectorWorld, specs: ReaderSpec[] = [{ level: "editor", rights: ["investigate", "edit_graph"] }]): Promise<Signed[]> {
+export async function signedIn(world: InspectorWorld, specs: ReaderSpec[] = [{ level: "editor", rights: [...INVESTIGATE_PARTS, "edit_graph"] }]): Promise<Signed[]> {
   const tokens = specs.map(() => bearer());
-  const readers: InspectorReader[] = specs.map((s, i) => ({ token: tokens[i] as string, ...(s.level === null ? {} : { level: s.level ?? "editor" }), rights: s.rights ?? ["investigate", "edit_graph"] }));
+  const readers: InspectorReader[] = specs.map((s, i) => ({ token: tokens[i] as string, ...(s.level === null ? {} : { level: s.level ?? "editor" }), rights: s.rights ?? [...INVESTIGATE_PARTS, "edit_graph"] }));
   const caseReaders: Reader[] = readers.map((r) => ({ token: r.token, unit: UNIT, rights: r.rights ?? [], levels: (r.level ? { [CASE]: r.level } : {}) as Reader["levels"] }));
   const conduit: CasesConduit = await casesConduit(byRole({ readers: caseReaders, cases: CASES, views: [] }));
   const fixture = inspectorFixture({ caseId: CASE, readers, world });

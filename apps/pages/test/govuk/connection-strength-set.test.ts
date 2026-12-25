@@ -25,7 +25,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { readHistory } from "../../server/views/strengthWords.js";
 import { testClock } from "../support/clock.js";
 import { goldenConduit, goldenReaders } from "../support/goldenConduit.js";

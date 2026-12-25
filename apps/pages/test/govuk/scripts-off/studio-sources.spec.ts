@@ -53,7 +53,7 @@ test.describe("A source's governance and default marking on the GOV.UK tree by p
     withStudio(assets, (base, conduit) => declaresTheDefaultMarking(page, base, conduit), governancePerson()));
   test("SN32 (hand-off 088, v9): Markings and handling codes is one short form, the marking for items from the source and Save, with scripts off", async ({ page }) =>
     withStudio(assets, (base, conduit) => setsTheMarkingFromTheLeaf(page, base, conduit, false), governancePerson()));
-  test("SN32 (hand-off 088, D-219): under one marking the leaf draws no marking select, and Save sends the single marking, with scripts off", async ({ page }) =>
+  test("SN32 (hand-off 088, D-219): under one marking the leaf draws no marking select and no Save, and says there is none to choose (062), with scripts off", async ({ page }) =>
     withStudio(assets, (base, conduit) => setsTheMarkingFromTheLeaf(page, base, conduit, true), governancePerson(), { OSPREY_PAGES_MARKINGS_MODE: "off" }));
 });
 

@@ -25,11 +25,11 @@
 //   admin/personWords        `removalWords` and `clearsMarking`, a person's account in words (slice AD3e2)
 //   admin/roleOffer          the role-offer rule: `ROLES`, `rightsOf`, `withheldRights`, `withheldWords` (slice AD3d)
 //   admin/roleGroups         the rights grouped by the places they work in: `RIGHT_GROUPS`, `groupsFor` (slice AD3f1)
+//   admin/splitRights        a person's rights with each split whole read as its parts: `withParts` (S1, 0.7.7)
 //   admin/layerWords         a layer's size in words and where its merge or delete is done: `sizeWords`, `doneWhere` (slice AD3j)
 //   admin/connectionWords    a connection's kinds, where it reads and its secret's name: `CONNECTION_KINDS`, `connectionWhere`,
 //                             `connectionSecretOf` (slice AD3k1)
 //   admin/connectionForm     naming a connection: its fields, `connectionBody` and `notYet`, the secret's name only (slice AD3k2)
-//   admin/dashboardWords     a dashboard's figures' freshness and the Entra ID words: `feedFreshness`, `entraRegistered` (slice AD3g)
 //   admin/inviter             what an inviter may give: the types and `givableLevels`, `givableCodes` (the context and
 //                             `useInviter` stay in the workspace)
 //   ingest/api, ingest/sources/api, ingest/releases/releasesApi
@@ -51,8 +51,8 @@
 //                             the Conduit clients of the export, the alert queue and rules, the patterns and the reports,
 //                             and the words they and the print document share (PL4 slice D3a: each calls `fetch` and takes
 //                             the bearer token as an argument; `WITHHELD_SENTENCE` came out of the status bar's React file)
-//   inspector/emailDocuments, linkChangeApi, linkEventsApi, linkNotesApi, linktypes/http, linkTypesApi,
-//   modelProposalsApi, questions/questionsApi, graphFacts, reader/readerApi, dossier/api, models,
+//   inspector/linkChangeApi, linkEventsApi, linkNotesApi, linktypes/http, linkTypesApi,
+//   modelProposalsApi, questions/questionsApi, graphFacts, reader/readerApi, models,
 //   views/viewsApi, workingset/batchExpansionApi, boards/promotionsApi, analytics/api
 //                             the Conduit clients of the link inspector and its notes, the link types and their model
 //                             proposals, the questions and the reader, the saved views, the batch expansion, the boards'
@@ -71,7 +71,7 @@
 //                             assessment's `listJudgements` is `listAssessmentJudgements` (the report clients keep
 //                             `listJudgements`) and the boards' `Answer` is `BoardAnswer` (the promotions keep `Answer`)
 //   investigation/cases, time/utcStamp, admin/needsYou/needsYouApi, admin/needsYou/openings, ingest/studio/datasets,
-//   ingest/studio/packs, ingest/runs/externalOrchestrationApi
+//   ingest/studio/packs
 //                             the cases client (the types, the pack list, the labels and the requests: list, create,
 //                             rename, remove on the server, the datasets a case reads), the moment's words it uses, the
 //                             reader's *Needs you* read and the request that waits for the place that takes it, the Studio's
@@ -101,10 +101,6 @@
 //                             strength rests on, each item's strongest link: moved whole from the workspace's
 //                             `strength/` folder, only its two imports changed, slice GG4i2) and the ranking's pure part
 //                             (the measures offered by right, the order, the pages of 20, the dropped ids, Mentions)
-//   resolution/explainView
-//                             a resolution group's explanation at the rendering boundary: the pairs both the answer and
-//                             this store hold, and a pair's basis in the React overlay's words (moved whole from the
-//                             workspace's `resolution/` folder, only its imports changed, slice GG4i3)
 //   questions/answerActions
 //                             an Ask & Chat answer's items and the saved view's name offered for them (`answerIds`,
 //                             `answerViewName`, moved from the workspace's `questions/AnswerActions.tsx` with no change of
@@ -124,8 +120,8 @@ export * from "./workingset/store";
 export * from "./workingset/models";
 export * from "./workingset/deltaClient";
 export * from "./color/textContrast";
-export * from "./map/contrast";
 export * from "./map/conduitRequest";
+export * from "./map/contrast";
 export * from "./map/mapSigmaSettings";
 export * from "./theme/theme";
 export * from "./brand/brand";
@@ -144,11 +140,11 @@ export * from "./layout/containInnerScroll";
 export * from "./admin/inviter";
 export * from "./admin/roleOffer";
 export * from "./admin/roleGroups";
+export * from "./admin/splitRights";
 export * from "./admin/personWords";
 export * from "./admin/layerWords";
 export * from "./admin/connectionWords";
 export * from "./admin/connectionForm";
-export * from "./admin/dashboardWords";
 export * from "./ingest/api";
 export * from "./ingest/sources/api";
 export * from "./ingest/releases/releasesApi";
@@ -180,8 +176,6 @@ export * from "./reports/caseHttp";
 export * from "./reports/trendsApi";
 export * from "./reports/packText";
 export * from "./dossier/models";
-export * from "./dossier/api";
-export * from "./inspector/emailDocuments";
 export * from "./inspector/linkChangeApi";
 export * from "./inspector/linkEventsApi";
 export * from "./inspector/linkNotesApi";
@@ -210,9 +204,6 @@ export {
   type UnusableEngine,
   type WillRead,
   type WillReadScope,
-  acceptProposal,
-  askQuestion,
-  listQuestions,
   rejectProposal as rejectQuestionProposal,
   willRead,
 } from "./questions/questionsApi";
@@ -241,10 +232,6 @@ export {
 export * from "./analytics/api";
 export * from "./analytics/eventsElsewhere";
 export {
-  getYardstick,
-  listAssumptions,
-  listGaps,
-  listJudgements as listAssessmentJudgements,
   saveAssumption,
   type SaveAssumptionRequest,
   saveGap,
@@ -260,31 +247,18 @@ export {
   type Asserted,
   type Board,
   type BoardOpened,
-  boardPictures,
   type BoardPictures,
   choosePicture,
-  decideMatch,
-  declareItem,
   drawLink,
   type DrawnItemMade,
   type DrawnWatch,
-  drawnWatches,
-  editItem,
   type Grading,
   type ItemToDraw,
   type LinkToDraw,
-  listBoards,
-  makeBoard,
-  matchSuggestions,
   type MatchSuggestions,
-  moveItems,
   type NewDrawing,
-  openBoard,
   pictureUrl,
-  shareBoard,
-  startDrawing,
   uploadPicture,
-  withdrawItem,
   type Withdrawn,
 } from "./boards/boardsApi";
 export * from "./connections/connectionsApi";
@@ -304,18 +278,14 @@ export * from "./site/bilinear";
 export * from "./site/planBearing";
 export * from "./strength/api";
 export * from "./strength/words";
-export * from "./resolution/explainView";
 export * from "./watches/api";
 export * from "./time/utcStamp";
 export {
   type AccessLevel,
-  caseDatasets,
   type CaseData,
-  caseIsOpenable,
   caseLabel,
   type CaseListing,
   caseUrl as caseOpenUrl,
-  createCase,
   type Dataset,
   datasetChoiceLabel,
   datasetLabel,
@@ -323,14 +293,10 @@ export {
   domainLabels,
   FROM_THE_DATASET,
   type DomainPack,
-  listCases,
   listDatasets,
   orderCases,
   POLE_LABEL,
-  removeCaseOnServer,
-  renameCase,
   scopeBadge,
-  setCaseDatasets,
   sortedDomains,
   UNTITLED_CASE,
 } from "./investigation/cases";
@@ -338,7 +304,6 @@ export * from "./admin/needsYou/needsYouApi";
 export * from "./admin/needsYou/openings";
 export * from "./ingest/studio/datasets";
 export * from "./ingest/studio/packs";
-export * from "./ingest/runs/externalOrchestrationApi";
 export * from "./help/roles";
 export { default as PLACES_BY_ROLE } from "./shell/placesByRole.json" with { type: "json" };
 export * from "./auth/refusals";
@@ -352,7 +317,6 @@ export {
   changeRole,
   changeSchedule,
   createRole,
-  dashboardsSignInKind,
   datasetAuthors,
   datasetCases,
   datasetOwnerSetting,
@@ -365,7 +329,6 @@ export {
   layerDryRun,
   linkOrganisation,
   listArrivals,
-  listDashboards,
   listDatasets as listAdminDatasets,
   listDemoPacks,
   listPeople,
@@ -378,8 +341,6 @@ export {
   peopleRows,
   personOwnership,
   readAudit,
-  registerDashboard,
-  removeDashboard,
   removePerson,
   resetSignIn,
   resumeSchedule,

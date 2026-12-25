@@ -183,6 +183,7 @@
         "entity_types": [
           {
             "channel": "cat-1",
+            "hidden": false,
             "icon": null,
             "icon_by_value": null,
             "identifiers": [],
@@ -203,6 +204,7 @@
           },
           {
             "channel": "cat-1",
+            "hidden": false,
             "icon": null,
             "icon_by_value": null,
             "identifiers": [],

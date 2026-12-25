@@ -136,6 +136,7 @@
       "body": [
         {
           "recipe_id": "pl-harbour",
+          "dataset_id": "ds-harbour",
           "label": "Harbour nightly",
           "case_id": "case-estuary",
           "cron": "0 6 * * 1-5",
@@ -171,7 +172,7 @@
       ]
     },
     {
-      "request": "GET /v1/admin/schedules/pl-harbour/runs",
+      "request": "GET /v1/datasets/ds-harbour/ingest/recipes/pl-harbour/runs?via=operations",
       "status": 200,
       "body": [
         {
@@ -229,12 +230,16 @@
       "body": {
         "rights": [
           "administer_system",
-          "manage_dashboards",
+          "manage_appearance",
+          "manage_cases",
+          "manage_connections",
+          "manage_datasets",
           "manage_geospatial",
+          "manage_markings",
           "manage_models",
-          "manage_ontology",
           "manage_people",
-          "manage_people",
+          "manage_private_rules",
+          "manage_system",
           "operate_schedules",
           "read_audit",
           "read_export_ledger"

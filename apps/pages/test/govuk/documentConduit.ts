@@ -9,8 +9,8 @@
  *    500, recorded, never a 404 the real router would not give;
  *  - then who the bearer is: none is 401 `{"detail": "Not authenticated"}` (FastAPI's `HTTPBearer`; a token in the query is ignored);
  *    one it does not know is 401 with the resolver's own reason as the detail (`get_principal`: `detail=str(exc)`);
- *  - then the route-level right (`dependencies=[Depends(require_right(Right.INVESTIGATE))]`, run before the case's gate): without it,
- *    403 `{"detail": {"error": "right_required", "right": "investigate"}}`;
+ *  - then the route-level right (`dependencies=[Depends(require_right(Right.READ_DOCUMENTS))]`, run before the case's gate): without it,
+ *    403 `{"detail": {"error": "right_required", "right": "read_documents"}}` (S1: the part the routes ask);
  *  - then the case's gate (`InvestigationViewerDep`): a case that does not exist, one of another unit and one the reader holds no level
  *    on are the same 404 `{"error": "investigation_not_found"}` (Viewer is the lowest level, so no level is too low for a read);
  *  - then the Document (`DocumentReaderService.read`, `DocumentContentService.file`): one not in this case, one above the reader's
@@ -87,6 +87,7 @@ import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } fro
 import type { AddressInfo } from "node:net";
 
 import { GRADES_5X5X5, NOT_CREATOR, NOT_FOUND_BOARD, drawingRefused } from "./boardsConduit.js";
+import { withParts } from "@ospreyflow/glass-shared";
 
 export type Level = "viewer" | "editor" | "author";
 export type Provenance = "asserted" | "inferred" | "unresolved";
@@ -305,7 +306,9 @@ export const NOT_FOUND_CASE = { error: "investigation_not_found" };
 export const NOT_FOUND_DOCUMENT = { error: "document_not_found" };
 /** The resolver's reason for a bearer it does not know: one of its own sentences (`packages/principal_auth`), standing for all. */
 export const UNKNOWN_BEARER = "token is missing required claim: subject ('sub')";
-export const RIGHT_REFUSAL = { detail: { error: "right_required", right: "investigate" } };
+export const RIGHT_REFUSAL = { detail: { error: "right_required", right: "read_documents" } };
+/** S1 (0.7.7): a reader holding `right`, a holder of the whole holding every part, as the Conduit reads it (`withParts`). */
+const has = (reader: { rights: string[] }, right: string): boolean => withParts(reader.rights).includes(right);
 
 /** What the Conduit sends for a document to this reader (`DocumentReaderView`): a span whose node they may not see is left out. */
 /** The text this reader is sent. */
@@ -513,7 +516,7 @@ export async function documentConduit(options: DocumentConduitOptions): Promise<
       if (token === undefined) return send(401, { detail: "Not authenticated" });
       const reader = options.readers.find((r) => r.token === token);
       if (!reader) return send(401, { detail: UNKNOWN_BEARER });
-      if (!reader.rights.includes("investigate")) return send(403, RIGHT_REFUSAL);
+      if (!has(reader, "read_documents")) return send(403, RIGHT_REFUSAL);
       const found = options.cases.find((c) => c.id === decodeURIComponent(listed[1] as string));
       if (!found || found.owning_unit !== reader.unit || reader.levels[found.id] === undefined) return send(404, NOT_FOUND_CASE);
       if (options.list_no_answer === true) return void req.socket.destroy();
@@ -540,7 +543,7 @@ export async function documentConduit(options: DocumentConduitOptions): Promise<
     const reader = options.readers.find((r) => r.token === token);
     if (!reader) return send(401, { detail: UNKNOWN_BEARER });
     // The route-level right, before the case's gate.
-    if (!reader.rights.includes("investigate")) return send(403, RIGHT_REFUSAL);
+    if (!has(reader, "read_documents")) return send(403, RIGHT_REFUSAL);
     // The case's gate: no such case, another unit, no level: one 404.
     const found = options.cases.find((c) => c.id === caseId);
     if (!found || found.owning_unit !== reader.unit || reader.levels[found.id] === undefined) return send(404, NOT_FOUND_CASE);
@@ -583,7 +586,7 @@ export async function documentConduit(options: DocumentConduitOptions): Promise<
     if (method !== "GET") return json(res, 405, { detail: "Method Not Allowed" });
     const reader = bearerOf(req, res);
     if (!reader) return;
-    if (!reader.rights.includes("investigate")) return json(res, 403, RIGHT_REFUSAL);
+    if (!has(reader, "work_boards")) return json(res, 403, { detail: { error: "right_required", right: "work_boards" } });
     const found = options.cases.find((c) => c.id === caseId);
     if (!found || found.owning_unit !== reader.unit || reader.levels[found.id] === undefined) return json(res, 404, NOT_FOUND_CASE);
     const me = reader.id ?? "acct-reader";
@@ -595,7 +598,7 @@ export async function documentConduit(options: DocumentConduitOptions): Promise<
     const ceilingRank = scheme.indexOf(options.case_ceiling ?? ceiling);
     const within = scheme.filter((_m, i) => i <= reader.clearance && i <= ceilingRank);
     json(res, 200, {
-      board: wire(board), nodes: [], edges: [], drawn: [], items: {}, layout: {}, missing: 0, node_types: ["Person", "Organisation", "Location", "Endpoint"], link_types: [],
+      board: wire(board), nodes: [], edges: [], drawn: [], items: {}, layout: {}, missing: 0, node_types: ["Person", "Organisation", "Location", "Endpoint"], proposed_node_types: {}, link_types: [],
       markings: within, ceiling: within.at(-1) ?? null, grading_scheme: GRADES_5X5X5.scheme, grading_grades: GRADES_5X5X5,
       may_draw: board.created_by === me && reader.rights.includes("submit_data"),
     });
@@ -612,7 +615,7 @@ export async function documentConduit(options: DocumentConduitOptions): Promise<
     const placing = match?.[5] === "place";
     // `_DRAWS`: the place route's rights are `submit_data` then `investigate`, not `extract_files`.
     if (placing) {
-      for (const right of ["submit_data", "investigate"]) if (!reader.rights.includes(right)) return json(res, 403, { detail: { error: "right_required", right } });
+      for (const right of ["submit_data", "read_documents"]) if (!has(reader, right)) return json(res, 403, { detail: { error: "right_required", right } });
     } else if (!reader.rights.includes("extract_files")) return json(res, 403, EXTRACT_REFUSAL);
     const caseId = decodeURIComponent((listing ?? match)?.[1] as string);
     const found = options.cases.find((c) => c.id === caseId);
@@ -738,7 +741,7 @@ export async function documentConduit(options: DocumentConduitOptions): Promise<
       return json(res, 422, { error: "designation_refused", detail: `${String(entity_type)} cannot be marked by hand` });
     }
     const doc = options.documents.find((d) => d.case_id === caseId && d.id === documentId);
-    if (!doc || (doc.marking ?? 0) > reader.clearance || (doc.type ?? "Document") !== "Document" || !reader.rights.includes("investigate")) return json(res, 404, NOT_FOUND_DOCUMENT);
+    if (!doc || (doc.marking ?? 0) > reader.clearance || (doc.type ?? "Document") !== "Document" || !has(reader, "read_documents")) return json(res, 404, NOT_FOUND_DOCUMENT);
     // Python's slice: code points, of the text this reader is sent.
     const points = Array.from(textOf(doc, reader));
     if (points.slice(start as number, end as number).join("") !== words) return json(res, 422, { error: "designation_refused", detail: "the words are not at that place in the text" });

@@ -18,7 +18,7 @@ import type { AddressInfo } from "node:net";
 import type { Request, Response } from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { RenewalHeld, accessTokenFor } from "../../server/accessToken.js";
+import { RenewalHeld, accessTokenFor } from "../../areas/shell/server/accessToken.js";
 import type { PageModule } from "../../server/pages.js";
 import { UploadRefusal, readUploadForm } from "../../server/upload.js";
 import { request } from "../support/http.js";
@@ -169,6 +169,7 @@ const REAL_UPLOADS: readonly RealUpload[] = [
   { name: "studio (a release folder)", target: "/studio/publish-export", fields: [["dataset", "d1"]] },
   { name: "sitePlans (a site plan)", target: "/cases/sites", fields: [["case", "c1"], ["label", "Ground floor"], ["marking", "OFFICIAL"]] },
   { name: "boards (a drawn item's picture)", target: "/cases/boards?case=c1&board=b1", fields: [["action", "upload-picture"], ["node", "n1"], ["marking", "OFFICIAL"]] },
+  { name: "reportCanvas (a report's design brought in, W5f)", target: "/reports/canvas?case=c1&import=1", fields: [["action", "preview"]] },
 ];
 
 /** Every page the service serves: the real upload pages among them, each with its own id. */

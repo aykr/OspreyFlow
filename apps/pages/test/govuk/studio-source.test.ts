@@ -89,7 +89,7 @@ describe("one source's page on the GOV.UK tree (Scenario SN, IS5b2)", () => {
   it("SN11: opened from its name, the source's page shows its governance, default marking, profile and lineage", async () => {
     const w = await make();
     const list = await w.get(LIST);
-    expect(list.text).toContain(`<th scope="row" class="govuk-table__header"><a class="govuk-link" href="/studio/sources?dataset=${DATASET}&amp;source=src-calls">Call records 2026</a><span class="govuk-hint govuk-!-font-size-16 govuk-!-margin-bottom-0">calls_2026.csv</span></th>`); // the file under the name (hand-off 057)
+    expect(list.text).toContain(`<th scope="row" class="govuk-table__header"><a class="govuk-link" href="/studio/sources?dataset=${DATASET}&amp;source=src-calls">Call records 2026</a><span class="govuk-hint govuk-!-font-size-16 govuk-!-margin-bottom-0 govuk-!-display-block">calls_2026.csv</span></th>`); // the file under the name (hand-off 057)
     const res = await w.get(page("src-calls"));
     expect(res.status).toBe(200);
     const place = placeOf(res.text);

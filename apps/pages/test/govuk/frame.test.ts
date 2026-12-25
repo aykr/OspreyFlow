@@ -42,7 +42,7 @@ import type * as Stub from "../../server/types/glassShared.js";
 import { PAGES } from "../../server/pageList.js";
 import { statementsPage } from "../../server/statements.js";
 import { STATEMENTS_WORDS } from "../../server/views/statementsWords.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { captureOutput } from "../support/capture.js";

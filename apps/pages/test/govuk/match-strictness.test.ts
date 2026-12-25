@@ -5,24 +5,24 @@
  *
  * The server half runs on the real service for the GOV.UK tree against the cases page's fixture Conduit, with the three resolution routes
  * answered by `resolutionConduit.ts` in front of it: the page reads the setting and the reader's level, draws the form, and makes the one
- * `PUT` itself, then `303`. The module's explanation call (`modules/graph/liveExplain.ts`) runs here over a fake forwarder, and the fixture
- * Conduit is held to each refusal the real routes made, asked as they were asked.
+ * `PUT` itself, then `303`. The fixture Conduit is held to each refusal the real routes made, asked as they were asked. (017, 0.7.7: the
+ * old explanation call, `resolution/explain/{cluster}`, left; the explanation is the match panel's, from `clusters/{id}/explained`, held
+ * by `live-match.test.ts` and `live-explain.spec.ts`.)
  */
 import { FRAME_READS } from "../support/frameRead.js";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
-import { createWorkingSet } from "@ospreyflow/glass-shared";
-import type { ClusterExplanation } from "@ospreyflow/glass-shared";
+import { createWorkingSet, withParts } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { MATCH_WORDS, STOPS } from "../../server/views/matchStrictnessWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import { NOT_FOUND } from "../../server/views/notFoundWords.js";
-import { EXPLAIN_WORDS, explainCalls, groupOf, pairRows } from "../../modules/graph/liveExplain.js";
+import { EXPLAIN_WORDS, groupOf } from "../../modules/graph/liveExplain.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { noSessionEvents } from "../support/noSessionEvents.js";
@@ -171,8 +171,9 @@ describe("the Match strictness section the server draws", () => {
     expect(mainText(posted.text)).toContain(MATCH_WORDS.editorNeeded);
     expect(puts(e).map((c) => c.body)).toEqual([{ threshold: 0.95 }]);
     expect(e.fixture.state.stored).toBe(0.99);
-    // An Editor's form is offered from the level, never from the right alone: the viewer holds `investigate`.
-    expect(W.answers.rights["viewer"]?.rights).toContain("investigate");
+    // An Editor's form is offered from the level, never from the right alone: the viewer holds `work_matches`, the part the page reads (S1),
+    // as the page reads the world's answer (`withParts`).
+    expect(withParts(W.answers.rights["viewer"]?.rights ?? [])).toContain("work_matches");
   });
 
   it("RS4: one PUT with the stop's number, a 303 back, the banner once in the answer's own figures", async () => {
@@ -287,94 +288,17 @@ describe("the fixture Conduit refuses as the real routes refused", () => {
 
 // ------------------------------------------------------------------------------------------------ the module's explanation
 
-interface Asked {
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-}
-function fakeFetch(answer: { status: number; body: unknown } | "throw") {
-  const asked: Asked[] = [];
-  const fetcher = async (url: string, init: RequestInit): Promise<Response> => {
-    asked.push({ url, method: init.method ?? "GET", headers: init.headers as Record<string, string> });
-    if (answer === "throw") throw new TypeError("network");
-    return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { "Content-Type": "application/json" } });
-  };
-  return { asked, fetcher };
-}
-
 function storeOf(reader: string, stored: number | null = null) {
   const working = createWorkingSet();
   working.store.getState().applyDelta(resolutionSnapshot(reader, stored) as never);
   return working.graph;
 }
-const named = (graph: ReturnType<typeof storeOf>) => (id: string): string => String((graph.getNodeAttribute(id, "data").properties as Record<string, unknown>)["name"] ?? "");
 
-describe("the explanation's call and its table", () => {
-  it("RS9: one GET of the group from the store, with the page's token and no credential; each pair's labels, link, basis, setting and comparisons", async () => {
-    const explanation = W.answers.explain["analyst|0.95|p-dana-1"] as unknown as ClusterExplanation;
-    const { asked, fetcher } = fakeFetch({ status: 200, body: explanation });
-    const answer = await explainCalls(CASE, "the-token", fetcher).explain("p-dana-1");
-    expect(asked).toHaveLength(1);
-    expect(asked[0]?.url).toBe(`/v1/investigations/${CASE}/resolution/explain/p-dana-1`);
-    expect(asked[0]?.method).toBe("GET");
-    expect(asked[0]?.headers["X-CSRF-Token"]).toBe("the-token");
-    expect(Object.keys(asked[0]?.headers ?? {}).map((h) => h.toLowerCase())).not.toContain("authorization");
-    expect("explanation" in answer).toBe(true);
-    const graph = storeOf("analyst");
-    const rows = pairRows((answer as { explanation: ClusterExplanation }).explanation, graph, named(graph));
-    expect(rows).toEqual([
-      {
-        items: ["Dana Whitlock", "Dana Whitlok"],
-        link: EXPLAIN_WORDS.same,
-        basis: "A model's score: 0.97, model supplier-match-v3, inferred",
-        meets: EXPLAIN_WORDS.yes,
-        comparisons: [
-          { name: "Given name", weight: "4.20" },
-          { name: "Family name", weight: "2.90" },
-          { name: "Postcode", weight: "3.10" },
-        ],
-      },
-      { items: ["Dana Whitlok", "D. Whitlock"], link: EXPLAIN_WORDS.same, basis: EXPLAIN_WORDS.person, meets: EXPLAIN_WORDS.holds, comparisons: [] },
-    ]);
-    // A pair a person refused is "not the same as".
-    const split = pairRows({ ...explanation, pairs: [{ ...explanation.pairs[1]!, edge_type: "NOT_SAME_AS" }] }, graph, named(graph));
-    expect(split[0]?.link).toBe(EXPLAIN_WORDS.notSame);
-  });
-
-  it("RS11: a person's pair says so, with no score and no comparisons, never a blank score as 0", () => {
-    const explanation = W.answers.explain["analyst|0.95|p-dana-1"] as unknown as ClusterExplanation;
-    const graph = storeOf("analyst");
-    const blank = { ...explanation, pairs: [{ ...explanation.pairs[1]!, score: null }] };
-    const [row] = pairRows(blank, graph, named(graph));
-    expect(row?.basis).toBe("Asserted by a person");
-    expect(JSON.stringify(row)).not.toMatch(/\b0(\.00)?\b/);
-    // A model's pair with no score recorded is said so, not as 0.
-    const unscored = { ...explanation, pairs: [{ ...explanation.pairs[0]!, score: null }] };
-    expect(pairRows(unscored, graph, named(graph))[0]?.basis).toBe(EXPLAIN_WORDS.model(null, "supplier-match-v3"));
-    expect(EXPLAIN_WORDS.model(null, "supplier-match-v3")).not.toMatch(/\b0\b/);
-  });
-
-  it("RS12: a model's pair is inferred, and no word of the part says confirmed", () => {
-    expect(EXPLAIN_WORDS.model(0.97, "supplier-match-v3")).toMatch(/, inferred$/);
+describe("the group shown as one, and the words", () => {
+  it("RS12: no word of the part says confirmed", () => {
     const words = JSON.stringify(EXPLAIN_WORDS) + JSON.stringify(MATCH_WORDS) + STOPS.map((s) => s.says).join(" ");
     expect(words).not.toMatch(/confirmed(?! them)/i);
     expect(MATCH_WORDS.what).toContain("stay inferred until a person confirms them");
-  });
-
-  it("RS13: a group gone since is said as no longer shown as one; other refusals in words, nothing shown", async () => {
-    const gone = await explainCalls(CASE, "t", fakeFetch({ status: 404, body: { error: "cluster_not_found" } }).fetcher).explain("p-dana-1");
-    expect(gone).toEqual({ gone: EXPLAIN_WORDS.gone });
-    expect(EXPLAIN_WORDS.gone).toBe("These are no longer shown as one. The graph has changed since.");
-    expect(EXPLAIN_WORDS.gone).not.toMatch(/try again|failed/i);
-    const cases: [{ status: number; body: unknown } | "throw", string][] = [
-      [{ status: 404, body: { error: "investigation_not_found" } }, EXPLAIN_WORDS.caseGone],
-      [{ status: 403, body: { detail: { error: "right_required", right: "investigate" } } }, EXPLAIN_WORDS.noRight],
-      [{ status: 500, body: {} }, EXPLAIN_WORDS.failed],
-      ["throw", EXPLAIN_WORDS.failed],
-      [{ status: 200, body: { cluster_id: "p-other", member_node_ids: [], pairs: [] } }, EXPLAIN_WORDS.failed],
-      [{ status: 200, body: { cluster_id: "p-dana-1", member_node_ids: ["p-dana-1"], pairs: [{ node_a: "p-dana-1" }] } }, EXPLAIN_WORDS.failed],
-    ];
-    for (const [answer, words] of cases) expect(await explainCalls(CASE, "t", fakeFetch(answer).fetcher).explain("p-dana-1"), JSON.stringify(answer)).toEqual({ refused: words });
   });
 
   it("RS8: an item's group is read from the store: the other members by label; an item in no group has none", () => {

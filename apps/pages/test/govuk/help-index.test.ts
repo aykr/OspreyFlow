@@ -21,7 +21,7 @@ import { findHelp, loadHelpTopics } from "../../areas/shell/server/helpIndex.js"
 import { AREAS_FOLDER, AREA_IDS } from "../../server/areaFolders.js";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
@@ -58,11 +58,12 @@ function scratch(topics: Record<string, unknown[]>): string {
 }
 
 describe("the help index (S.7)", () => {
-  it("HI1: reads every area's file as data, in the area list's order, and the shipped files hold the prototype's 18 guides", () => {
+  it("HI1: reads every area's file as data, in the area list's order, and the shipped files hold the prototype's 18 guides less Choose what a dashboard shows (dashboard accounts removed, 0.7.7 item 8.3)", () => {
     const dir = scratch({ shell: [topic(1)], admin: [topic(2)], "case-workspace": [topic(3)] });
     expect(loadHelpTopics(dir).map((t) => t.slug)).toEqual(["topic-3", "topic-2", "topic-1"]);
     const shipped = loadHelpTopics(AREAS_FOLDER);
-    expect(shipped).toHaveLength(18);
+    expect(shipped).toHaveLength(17);
+    expect(shipped.map((t) => t.slug)).not.toContain("choose-what-a-dashboard-shows");
     for (const area of AREA_IDS) {
       const file = JSON.parse(readFileSync(join(AREAS_FOLDER, area, "help-topics.json"), "utf8")) as { topics: { slug: string }[] };
       for (const t of file.topics) expect(shipped.map((s) => s.slug)).toContain(t.slug);

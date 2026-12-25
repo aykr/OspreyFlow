@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import os
 import re
+import sys
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -24,9 +26,85 @@ from typing import Any, NamedTuple, Protocol
 import duckdb
 import httpx
 
-from adapters.graph_arcadedb.client import ArcadeDBError
+from adapters.graph_arcadedb.client import ArcadeDBConfig, ArcadeDBError, SessionLost
 from adapters.graph_arcadedb.gremlin_literals import groovy_string_literal
 from ports.graph import BulkGraphLoader, GraphPort
+
+# ---- 0.7.7 item 0.2 (hand-off 008): a load that lost the graph store says why ------------------
+#
+# Measured on 22 December 2026 (seat 3's 002 findings, E1): with too little memory for Docker, the
+# kernel killed ArcadeDB part-way through the prison-intelligence load and Docker restarted it, and
+# every open session went with it. The load ended on `httpx.RemoteProtocolError: Server
+# disconnected` (or the keep-alive's 404, `SessionLost`), a bare traceback that named neither the
+# graph store nor memory.
+
+#: What a load says when the graph store went away under it. `{cause}` is the client's own words.
+GRAPH_STORE_LOST_WORDS = (
+    "the load lost its connection to the graph store (ArcadeDB), so its session ended ({cause}). "
+    "Most often this means Docker ran short of memory: either the graph store was stopped and "
+    "restarted part-way through the load (a restarted graph store holds no session), or it "
+    "stopped answering while memory ran out. Run ospreyflow "
+    "doctor, which compares Docker's memory with what a demo pack needs at the graph store's "
+    "heap; give Docker more memory, or the graph store a smaller heap, as it says; then add the "
+    "pack again. To see whether the graph store was restarted: docker ps --filter name=arcadedb "
+    "(an Up time shorter than the load says it was)."
+)
+
+
+def _is_the_graph_store(error: httpx.TransportError, environ: Mapping[str, str]) -> bool:
+    """Whether a transport error was on a request to the graph store this load talks to (its
+    `ARCADEDB_HOST` and `ARCADEDB_HTTP_PORT`, as the client reads them), not another service."""
+    try:
+        url = error.request.url
+    except RuntimeError:  # httpx: an error raised with no request
+        return False
+    config = ArcadeDBConfig(
+        host=environ.get("ARCADEDB_HOST", "localhost"),
+        http_port=int(environ.get("ARCADEDB_HTTP_PORT", "2480") or 2480),
+    )
+    return url.host == config.host and (url.port or 80) == config.http_port
+
+
+def graph_store_lost(error: BaseException, environ: Mapping[str, str] = os.environ) -> str | None:
+    """The client's own words when `error` (or anything it was raised from or during, or a member
+    of an exception group) says the graph store went away under the load: its session lost
+    (`SessionLost`, or a 404 naming the session), or a request to it dropped, refused or
+    unanswered. None for anything else, which the load reports as before."""
+    seen: set[int] = set()
+    waiting: list[BaseException] = [error]
+    while waiting:
+        found = waiting.pop()
+        if id(found) in seen:
+            continue
+        seen.add(id(found))
+        if isinstance(found, SessionLost):
+            return f"{type(found).__name__}: {found}"
+        if (
+            isinstance(found, ArcadeDBError)
+            and found.status_code == 404
+            and "session" in str(found).lower()
+        ):
+            return f"{type(found).__name__}: {found}"
+        if isinstance(found, httpx.TransportError) and _is_the_graph_store(found, environ):
+            return f"{type(found).__name__}: {found}" if str(found) else type(found).__name__
+        if isinstance(found, BaseExceptionGroup):
+            waiting.extend(found.exceptions)
+        waiting.extend(e for e in (found.__cause__, found.__context__) if e is not None)
+    return None
+
+
+def say_if_graph_store_lost(
+    error: BaseException, name: str, environ: Mapping[str, str] = os.environ
+) -> bool:
+    """Says `GRAPH_STORE_LOST_WORDS` on standard error, after `name: `, when `error` is the graph
+    store going away (`graph_store_lost`), and answers whether it did; the caller then exits 1.
+    Anything else is the caller's to raise, as before."""
+    cause = graph_store_lost(error, environ)
+    if cause is None:
+        return False
+    print(f"{name}: {GRAPH_STORE_LOST_WORDS.format(cause=cause)}", file=sys.stderr, flush=True)
+    return True
+
 
 #: A progress line every this many graph batches, so a slow write is visible as slow.
 PROGRESS_EVERY = 25

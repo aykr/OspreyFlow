@@ -87,7 +87,7 @@ describe("the History seam for Case settings", () => {
   it("HS2: a reader without the right is told the right, never an empty History", async () => {
     const { conduit } = await conduitAs("reports");
     const read = await readCaseHistory(conduit, CASE, undefined, { mayRestore: false, hrefFor: settingsHref });
-    expect(read).toEqual({ kind: "right", status: 403, said: CASE_HISTORY_WORDS.rightNeeded("investigate") });
+    expect(read).toEqual({ kind: "right", status: 403, said: CASE_HISTORY_WORDS.rightNeeded("work_graph") });
   });
 
   it("HS3: the partial under <h2 id=\"history\"> where included, and the table and tabs as the History page draws them", async () => {

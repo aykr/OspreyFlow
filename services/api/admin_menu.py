@@ -29,7 +29,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from schemas.rights import ADMINISTRATION_RIGHTS, Right
+from schemas.rights import ADMINISTRATION_RIGHTS, Right, with_parts
 
 from .places_table import PLACE_NAMES, opens
 
@@ -103,7 +103,21 @@ MENU_ROWS: tuple[MenuRow, ...] = (
         "cases",
         "Cases: graph, map, timeline",
         # C2 (R90): work_cases and read_cases in place of share_case.
-        read={R.INVESTIGATE, R.RUN_ANALYSIS, R.TRACE_OWNERSHIP, R.READ_CASES},
+        # S1: investigate's nine parts in place of the whole.
+        read={
+            R.WORK_GRAPH,
+            R.SEARCH_RECORDS,
+            R.WORK_BOARDS,
+            R.WORK_DOSSIERS,
+            R.WRITE_CASE_REPORTS,
+            R.READ_DOCUMENTS,
+            R.WORK_BRIEF,
+            R.WATCH_IN_CASE,
+            R.WORK_MATCHES,
+            R.RUN_ANALYSIS,
+            R.TRACE_OWNERSHIP,
+            R.READ_CASES,
+        },
         work={
             R.CREATE_CASE,
             R.WORK_CASES,
@@ -218,7 +232,9 @@ class MenuRefused(Exception):
 def level_of(rights: frozenset[Right], row: MenuRow) -> Level:
     """A role's level in a row, from its rights alone, as the frame shows it: Hidden unless the
     frame offers the row's place
-    (`places_table.opens`, held to `places.json`) and the role holds one of the row's rights."""
+    (`places_table.opens`, held to `places.json`) and the role holds one of the row's rights. S1: a
+    split whole a stored role still names (`investigate`) is read as its parts."""
+    rights = frozenset(with_parts(rights))
     if not opens(row.place, rights) or not rights & (row.read | row.work | row.shown):
         return "hidden"
     if rights & row.work and (not row.read or rights & row.read):

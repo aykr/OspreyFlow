@@ -1,0 +1,1440 @@
+{
+  "answers": [
+    {
+      "body": [
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": "harbour-extract",
+          "id": "rulebook-stop",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "Older people seen at the gate",
+          "owner_id": "robin-rules",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-stop",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "this_case",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": null,
+          "pending_asked_by": null,
+          "pending_by": null,
+          "pending_by_name": null,
+          "pending_make_live": false,
+          "pending_version": null,
+          "retired_at": null,
+          "status": "active",
+          "trigger": "post_commit",
+          "version": 1
+        },
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": null,
+          "id": "rulebook-every",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "Older people in every case",
+          "owner_id": "analyst-rule-admin",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-every",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "deployment",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": null,
+          "pending_asked_by": null,
+          "pending_by": null,
+          "pending_by_name": null,
+          "pending_make_live": false,
+          "pending_version": null,
+          "retired_at": null,
+          "status": "active",
+          "trigger": "post_commit",
+          "version": 1
+        },
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": null,
+          "id": "rulebook-every-asked",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "Older people, asked to stop",
+          "owner_id": "analyst-rule-admin",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-every-asked",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "deployment",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": "retire",
+          "pending_asked_by": null,
+          "pending_by": "analyst-rule-admin",
+          "pending_by_name": "Ada Admin",
+          "pending_make_live": false,
+          "pending_version": 2,
+          "retired_at": null,
+          "status": "active",
+          "trigger": "post_commit",
+          "version": 1
+        },
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": "harbour-extract",
+          "id": "rulebook-paused",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "My own watch on older people",
+          "owner_id": "analyst-rule-owner",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-paused",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "just_me",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": null,
+          "pending_asked_by": null,
+          "pending_by": null,
+          "pending_by_name": null,
+          "pending_make_live": false,
+          "pending_version": null,
+          "retired_at": null,
+          "status": "paused",
+          "trigger": "post_commit",
+          "version": 1
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations/case-rulebook/rules",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": {
+        "place_order": [
+          "glass",
+          "ingest",
+          "rules",
+          "admin"
+        ],
+        "rights": [
+          "add_ingest_files",
+          "add_site_plans",
+          "ask_model",
+          "confirm_inferred",
+          "create_case",
+          "deploy_rules",
+          "edit_graph",
+          "export",
+          "export_override",
+          "extract_files",
+          "keep_watches",
+          "manage_strength_influencers",
+          "propose_types",
+          "read_alert_queue",
+          "read_data_feeds",
+          "read_documents",
+          "read_reports",
+          "read_rule_audit",
+          "record_assessment",
+          "remove_case",
+          "resolve_entities",
+          "run_analysis",
+          "search_records",
+          "submit_data",
+          "trace_ownership",
+          "triage_alerts",
+          "verify_submitted",
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_cases",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
+        ]
+      },
+      "method": "GET",
+      "path": "/v1/me/rights",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "created_at": "2026-11-02T09:00:00Z",
+          "created_by": "analyst-official",
+          "created_by_name": null,
+          "dataset_ids": [
+            "harbour-extract"
+          ],
+          "datasets": [
+            "Harbour prison extract (synthetic)"
+          ],
+          "domains": [
+            "niem"
+          ],
+          "id": "case-rulebook",
+          "level": "viewer",
+          "name": "Rulebook",
+          "tab_hidden": false
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "action": "deploy",
+          "budget_ms": 5000,
+          "decided_at": "2026-11-02T09:00:00Z",
+          "decided_by": "checker-rules",
+          "decided_by_name": "Chris Checker",
+          "deploy_refusal": null,
+          "may_deploy": null,
+          "name": "Older people seen at the gate",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-stop",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "this_case",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "proposed_at": "2026-11-02T09:00:00Z",
+          "proposed_by": "robin-rules",
+          "proposed_by_name": "Robin Rulewright",
+          "rule_id": "rulebook-stop",
+          "status": "applied",
+          "tested_at": null,
+          "tested_by": null,
+          "tested_days": null,
+          "trigger": "post_commit",
+          "version": 1,
+          "words": null,
+          "would_raise": null
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations/case-rulebook/rules/rulebook-stop/versions",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": "harbour-extract",
+          "id": "rulebook-stop",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "Older people seen at the gate",
+          "owner_id": "robin-rules",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-stop",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "this_case",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": null,
+          "pending_asked_by": null,
+          "pending_by": null,
+          "pending_by_name": null,
+          "pending_make_live": false,
+          "pending_version": null,
+          "retired_at": null,
+          "status": "active",
+          "trigger": "post_commit",
+          "version": 1
+        },
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": null,
+          "id": "rulebook-every",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "Older people in every case",
+          "owner_id": "analyst-rule-admin",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-every",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "deployment",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": null,
+          "pending_asked_by": null,
+          "pending_by": null,
+          "pending_by_name": null,
+          "pending_make_live": false,
+          "pending_version": null,
+          "retired_at": null,
+          "status": "active",
+          "trigger": "post_commit",
+          "version": 1
+        },
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": null,
+          "id": "rulebook-every-asked",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "Older people, asked to stop",
+          "owner_id": "analyst-rule-admin",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-every-asked",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "deployment",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": "retire",
+          "pending_asked_by": null,
+          "pending_by": "analyst-rule-admin",
+          "pending_by_name": "Ada Admin",
+          "pending_make_live": false,
+          "pending_version": 2,
+          "retired_at": null,
+          "status": "active",
+          "trigger": "post_commit",
+          "version": 1
+        },
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": "harbour-extract",
+          "id": "rulebook-paused",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "My own watch on older people",
+          "owner_id": "analyst-rule-owner",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-paused",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "just_me",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": null,
+          "pending_asked_by": null,
+          "pending_by": null,
+          "pending_by_name": null,
+          "pending_make_live": false,
+          "pending_version": null,
+          "retired_at": null,
+          "status": "paused",
+          "trigger": "post_commit",
+          "version": 1
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations/case-rulebook/rules",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": {
+        "place_order": [
+          "glass",
+          "ingest",
+          "rules",
+          "admin"
+        ],
+        "rights": [
+          "add_ingest_files",
+          "add_site_plans",
+          "ask_model",
+          "confirm_inferred",
+          "create_case",
+          "deploy_rules",
+          "edit_graph",
+          "export",
+          "export_override",
+          "extract_files",
+          "keep_watches",
+          "manage_strength_influencers",
+          "propose_types",
+          "read_alert_queue",
+          "read_data_feeds",
+          "read_documents",
+          "read_reports",
+          "read_rule_audit",
+          "record_assessment",
+          "remove_case",
+          "resolve_entities",
+          "run_analysis",
+          "search_records",
+          "submit_data",
+          "trace_ownership",
+          "triage_alerts",
+          "verify_submitted",
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_cases",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
+        ]
+      },
+      "method": "GET",
+      "path": "/v1/me/rights",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "created_at": "2026-11-02T09:00:00Z",
+          "created_by": "analyst-official",
+          "created_by_name": null,
+          "dataset_ids": [
+            "harbour-extract"
+          ],
+          "datasets": [
+            "Harbour prison extract (synthetic)"
+          ],
+          "domains": [
+            "niem"
+          ],
+          "id": "case-rulebook",
+          "level": "viewer",
+          "name": "Rulebook",
+          "tab_hidden": false
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "action": "deploy",
+          "budget_ms": 5000,
+          "decided_at": "2026-11-02T09:00:00Z",
+          "decided_by": "checker-rules",
+          "decided_by_name": "Chris Checker",
+          "deploy_refusal": null,
+          "may_deploy": null,
+          "name": "Older people in every case",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-every",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "deployment",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "proposed_at": "2026-11-02T09:00:00Z",
+          "proposed_by": "analyst-rule-admin",
+          "proposed_by_name": "Ada Admin",
+          "rule_id": "rulebook-every",
+          "status": "applied",
+          "tested_at": null,
+          "tested_by": null,
+          "tested_days": null,
+          "trigger": "post_commit",
+          "version": 1,
+          "words": null,
+          "would_raise": null
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations/case-rulebook/rules/rulebook-every/versions",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": "harbour-extract",
+          "id": "rulebook-stop",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "Older people seen at the gate",
+          "owner_id": "robin-rules",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-stop",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "this_case",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": null,
+          "pending_asked_by": null,
+          "pending_by": null,
+          "pending_by_name": null,
+          "pending_make_live": false,
+          "pending_version": null,
+          "retired_at": null,
+          "status": "active",
+          "trigger": "post_commit",
+          "version": 1
+        },
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": null,
+          "id": "rulebook-every",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "Older people in every case",
+          "owner_id": "analyst-rule-admin",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-every",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "deployment",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": null,
+          "pending_asked_by": null,
+          "pending_by": null,
+          "pending_by_name": null,
+          "pending_make_live": false,
+          "pending_version": null,
+          "retired_at": null,
+          "status": "active",
+          "trigger": "post_commit",
+          "version": 1
+        },
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": null,
+          "id": "rulebook-every-asked",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "Older people, asked to stop",
+          "owner_id": "analyst-rule-admin",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-every-asked",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "deployment",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": "retire",
+          "pending_asked_by": null,
+          "pending_by": "analyst-rule-admin",
+          "pending_by_name": "Ada Admin",
+          "pending_make_live": false,
+          "pending_version": 2,
+          "retired_at": null,
+          "status": "active",
+          "trigger": "post_commit",
+          "version": 1
+        },
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": "harbour-extract",
+          "id": "rulebook-paused",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "My own watch on older people",
+          "owner_id": "analyst-rule-owner",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-paused",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "just_me",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": null,
+          "pending_asked_by": null,
+          "pending_by": null,
+          "pending_by_name": null,
+          "pending_make_live": false,
+          "pending_version": null,
+          "retired_at": null,
+          "status": "paused",
+          "trigger": "post_commit",
+          "version": 1
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations/case-rulebook/rules",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": {
+        "place_order": [
+          "glass",
+          "ingest",
+          "rules",
+          "admin"
+        ],
+        "rights": [
+          "add_ingest_files",
+          "add_site_plans",
+          "ask_model",
+          "confirm_inferred",
+          "create_case",
+          "deploy_rules",
+          "edit_graph",
+          "export",
+          "export_override",
+          "extract_files",
+          "keep_watches",
+          "manage_strength_influencers",
+          "propose_types",
+          "read_alert_queue",
+          "read_data_feeds",
+          "read_documents",
+          "read_reports",
+          "read_rule_audit",
+          "record_assessment",
+          "remove_case",
+          "resolve_entities",
+          "run_analysis",
+          "search_records",
+          "submit_data",
+          "trace_ownership",
+          "triage_alerts",
+          "verify_submitted",
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_cases",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
+        ]
+      },
+      "method": "GET",
+      "path": "/v1/me/rights",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "created_at": "2026-11-02T09:00:00Z",
+          "created_by": "analyst-official",
+          "created_by_name": null,
+          "dataset_ids": [
+            "harbour-extract"
+          ],
+          "datasets": [
+            "Harbour prison extract (synthetic)"
+          ],
+          "domains": [
+            "niem"
+          ],
+          "id": "case-rulebook",
+          "level": "viewer",
+          "name": "Rulebook",
+          "tab_hidden": false
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "action": "deploy",
+          "budget_ms": 5000,
+          "decided_at": "2026-11-02T09:00:00Z",
+          "decided_by": "checker-rules",
+          "decided_by_name": "Chris Checker",
+          "deploy_refusal": null,
+          "may_deploy": null,
+          "name": "Older people, asked to stop",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-every-asked",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "deployment",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "proposed_at": "2026-11-02T09:00:00Z",
+          "proposed_by": "analyst-rule-admin",
+          "proposed_by_name": "Ada Admin",
+          "rule_id": "rulebook-every-asked",
+          "status": "applied",
+          "tested_at": null,
+          "tested_by": null,
+          "tested_days": null,
+          "trigger": "post_commit",
+          "version": 1,
+          "words": null,
+          "would_raise": null
+        },
+        {
+          "action": "retire",
+          "budget_ms": 5000,
+          "decided_at": null,
+          "decided_by": null,
+          "decided_by_name": null,
+          "deploy_refusal": null,
+          "may_deploy": null,
+          "name": "Older people, asked to stop",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-every-asked",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "deployment",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "proposed_at": "2026-11-22T10:00:00Z",
+          "proposed_by": "analyst-rule-admin",
+          "proposed_by_name": "Ada Admin",
+          "rule_id": "rulebook-every-asked",
+          "status": "pending",
+          "tested_at": null,
+          "tested_by": null,
+          "tested_days": null,
+          "trigger": "post_commit",
+          "version": 2,
+          "words": null,
+          "would_raise": null
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations/case-rulebook/rules/rulebook-every-asked/versions",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": "harbour-extract",
+          "id": "rulebook-stop",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "Older people seen at the gate",
+          "owner_id": "robin-rules",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-stop",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "this_case",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": null,
+          "pending_asked_by": null,
+          "pending_by": null,
+          "pending_by_name": null,
+          "pending_make_live": false,
+          "pending_version": null,
+          "retired_at": null,
+          "status": "active",
+          "trigger": "post_commit",
+          "version": 1
+        },
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": null,
+          "id": "rulebook-every",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "Older people in every case",
+          "owner_id": "analyst-rule-admin",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-every",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "deployment",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": null,
+          "pending_asked_by": null,
+          "pending_by": null,
+          "pending_by_name": null,
+          "pending_make_live": false,
+          "pending_version": null,
+          "retired_at": null,
+          "status": "active",
+          "trigger": "post_commit",
+          "version": 1
+        },
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": null,
+          "id": "rulebook-every-asked",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "Older people, asked to stop",
+          "owner_id": "analyst-rule-admin",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-every-asked",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "deployment",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": "retire",
+          "pending_asked_by": null,
+          "pending_by": "analyst-rule-admin",
+          "pending_by_name": "Ada Admin",
+          "pending_make_live": false,
+          "pending_version": 2,
+          "retired_at": null,
+          "status": "active",
+          "trigger": "post_commit",
+          "version": 1
+        },
+        {
+          "budget_ms": 5000,
+          "created_at": "2026-11-02T09:00:00Z",
+          "dataset_id": "harbour-extract",
+          "id": "rulebook-paused",
+          "investigation_id": "case-rulebook",
+          "just_me": false,
+          "may_approve": false,
+          "may_start_again": false,
+          "may_stop": false,
+          "may_turn_down": false,
+          "may_withdraw": false,
+          "name": "My own watch on older people",
+          "owner_id": "analyst-rule-owner",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-paused",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "just_me",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "pending_action": null,
+          "pending_asked_by": null,
+          "pending_by": null,
+          "pending_by_name": null,
+          "pending_make_live": false,
+          "pending_version": null,
+          "retired_at": null,
+          "status": "paused",
+          "trigger": "post_commit",
+          "version": 1
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations/case-rulebook/rules",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": {
+        "place_order": [
+          "glass",
+          "ingest",
+          "rules",
+          "admin"
+        ],
+        "rights": [
+          "add_ingest_files",
+          "add_site_plans",
+          "ask_model",
+          "confirm_inferred",
+          "create_case",
+          "deploy_rules",
+          "edit_graph",
+          "export",
+          "export_override",
+          "extract_files",
+          "keep_watches",
+          "manage_strength_influencers",
+          "propose_types",
+          "read_alert_queue",
+          "read_data_feeds",
+          "read_documents",
+          "read_reports",
+          "read_rule_audit",
+          "record_assessment",
+          "remove_case",
+          "resolve_entities",
+          "run_analysis",
+          "search_records",
+          "submit_data",
+          "trace_ownership",
+          "triage_alerts",
+          "verify_submitted",
+          "watch_in_case",
+          "work_boards",
+          "work_brief",
+          "work_cases",
+          "work_dossiers",
+          "work_graph",
+          "work_matches",
+          "write_case_reports"
+        ]
+      },
+      "method": "GET",
+      "path": "/v1/me/rights",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "created_at": "2026-11-02T09:00:00Z",
+          "created_by": "analyst-official",
+          "created_by_name": null,
+          "dataset_ids": [
+            "harbour-extract"
+          ],
+          "datasets": [
+            "Harbour prison extract (synthetic)"
+          ],
+          "domains": [
+            "niem"
+          ],
+          "id": "case-rulebook",
+          "level": "viewer",
+          "name": "Rulebook",
+          "tab_hidden": false
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "action": "deploy",
+          "budget_ms": 5000,
+          "decided_at": "2026-11-02T09:00:00Z",
+          "decided_by": "checker-rules",
+          "decided_by_name": "Chris Checker",
+          "deploy_refusal": null,
+          "may_deploy": null,
+          "name": "My own watch on older people",
+          "params": {
+            "max_matches": 200,
+            "pattern_id": "p-rulebook-paused",
+            "pattern_version": null,
+            "sentence": {
+              "conditions": [
+                {
+                  "op": "above",
+                  "property": "age",
+                  "value": 70.0
+                }
+              ],
+              "frequency": null,
+              "on_hit": "load",
+              "relationship": null,
+              "runs": "post_commit",
+              "schedule": null,
+              "scope": "just_me",
+              "severity": "high",
+              "strength": null,
+              "subject": "Person",
+              "team": "case",
+              "team_id": null
+            },
+            "typology": "sentence"
+          },
+          "proposed_at": "2026-11-02T09:00:00Z",
+          "proposed_by": "analyst-rule-owner",
+          "proposed_by_name": "Olu Owner",
+          "rule_id": "rulebook-paused",
+          "status": "applied",
+          "tested_at": null,
+          "tested_by": null,
+          "tested_days": null,
+          "trigger": "post_commit",
+          "version": 1,
+          "words": null,
+          "would_raise": null
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations/case-rulebook/rules/rulebook-paused/versions",
+      "query": {},
+      "status": 200
+    }
+  ],
+  "clearance": "OFFICIAL",
+  "levels": {
+    "case-rulebook": "viewer"
+  },
+  "reader": "rule-stop-viewer",
+  "route": "rule-routes",
+  "world": "stop",
+  "written_by": "python -m scripts.page_goldens --write rule-routes"
+}

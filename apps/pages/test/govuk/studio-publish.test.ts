@@ -311,4 +311,12 @@ describe("Publish on the GOV.UK tree (Scenario PB)", () => {
     }
     expect(writes(w)).toEqual([]);
   });
+
+  it("PB-016 (ADR-145 Amendment 30 point 4): a person who also operates schedules, as a Data engineer does, sends via=studio on Run now and on Deploy and run now, and each runs", async () => {
+    const w = await make({ rights: [...PUBLISH_RIGHTS, "operate_schedules"] });
+    expect((await act(w, "r2", "run")).status).toBe(303);
+    expect((await act(w, "r1", "deploy-run")).status).toBe(303);
+    const runs = w.conduit.calls.filter((c) => c.method === "POST" && c.path.endsWith("/run"));
+    expect(runs.map((c) => [c.path.split("/").slice(-2, -1)[0], c.query.get("via")])).toEqual([["r2", "studio"], ["r1", "studio"]]);
+  });
 });

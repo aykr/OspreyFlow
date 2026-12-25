@@ -79,7 +79,8 @@
 <p>{{ words.noCodes }}</p>
 {% endif %}{% endif %}{% if view.accessForm.held | length < view.accessForm.fields | length %}{{ button({ text: words.saveAccess }) }}{% endif %}
 </form>
-{% endif %}<h2 id="reach">{{ words.reachHeading(view.person.name) }}</h2>
+{% if "org_unit" in view.accessForm.fields and "org_unit" not in view.accessForm.held and mayDo("manage_organisation") %}<p><a href="{{ view.moveLink.href }}">{{ view.moveLink.text }}</a></p>
+{% endif %}{% endif %}<h2 id="reach">{{ words.reachHeading(view.person.name) }}</h2>
 {% if view.reach %}{{ summaryList({ rows: view.reach }) }}
 <p>{{ words.reachSays }} <a href="/how-this-works#access">{{ words.howItWorks }}</a></p>
 {% elif view.reachNotYours %}<p>{{ words.reachNotYours(view.person.name) }}</p>
@@ -89,7 +90,17 @@
 <p>{{ button({ text: view.lifecycle.resetWords, href: view.lifecycle.resetHref, kind: "secondary" }) }}</p>
 {% elif view.lifecycle.entraSignIn %}<h2>{{ words.signInHeading }}</h2>
 <p id="entra-sign-in">{{ view.lifecycle.entraSignIn }}</p>
-{% endif %}<h2>{{ words.accountHeading }}</h2>
+{% endif %}{#- 0.7.7 W12 (prototype_admin_077, `owns(p)`): what they own, before Account: the Conduit's counts as sent, or said unread, never as none. -#}
+<h2>{{ view.owns.heading }}</h2>
+<p>{{ view.owns.intro }}</p>
+{% if view.owns.unread %}<p>{{ view.owns.unread }}</p>
+{% else %}{% if view.owns.nothing %}<p>{{ view.owns.nothingSaid }}</p>
+{% else %}{% if view.owns.withheld or view.owns.otherUnit %}{% if view.owns.withheld %}<p>{{ view.owns.withheld }}</p>
+{% endif %}{% if view.owns.otherUnit %}<p>{{ view.owns.otherUnit }}</p>
+{% endif %}{% endif %}{% set ownRows = [] %}{% for r in view.owns.rows %}{% set cell %}{{ r.value }}{% if r.names | length %}<ul>{% for n in r.names %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}{% endset %}{% set ownRows = (ownRows.push({ key: r.key, html: cell }), ownRows) %}{% endfor %}
+{{ summaryList({ rows: ownRows }) }}
+{% endif %}{% if view.owns.later %}<p>{{ view.owns.later }}</p>
+{% endif %}{% endif %}<h2>{{ words.accountHeading }}</h2>
 <p>{% if view.lifecycle.disableHref %}{{ button({ text: view.lifecycle.words.disableLink, href: view.lifecycle.disableHref, kind: "secondary" }) }}
 {% endif %}{% if view.lifecycle.removeHref %}{{ button({ text: view.lifecycle.words.removeLink, href: view.lifecycle.removeHref, kind: "warning" }) }}
 {% endif %}</p>

@@ -15,9 +15,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore, STAGED_KEY_PREFIX } from "../../server/sessionStore.js";
-import { STAGED_TTL_SECONDS, heldBy } from "../../server/staging.js";
-import { newRecord, randomToken } from "../../server/sessionPolicy.js";
+import { MemorySessionStore, STAGED_KEY_PREFIX } from "../../areas/shell/server/sessionStore.js";
+import { STAGED_TTL_SECONDS, heldBy } from "../../areas/shell/server/staging.js";
+import { newRecord, randomToken } from "../../areas/shell/server/sessionPolicy.js";
 import { build } from "../support/build.js";
 import { testClock } from "../support/clock.js";
 

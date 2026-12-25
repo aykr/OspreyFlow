@@ -27,7 +27,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { FRAME_READS } from "../support/frameRead.js";
@@ -404,11 +404,11 @@ describe("reviewing a model's proposal on a case's GOV.UK Ask & Chat page, scrip
     // source numbers, then its review buttons, then the follow-up's question and Ask (its two chips are selects, not walked here). The
     // other answers' markers and actions are on their own conversations' pages (`ask-actions.test.ts`, `ask-markers.test.ts`).
     void acts;
-    expect(stops).toEqual(["Skip to main content", "Home", "Analyse networks", "Your account", "Sign out", "New conversation", "What did we hold before the summer? 14 Aug 2026 08:05 UTC · 1 question", "Who is Vance linked to? 20 Sep 2026 14:00 UTC · 1 question", "What did the debrief say? 3 Oct 2026 07:10 UTC · 1 question", "Where is the Kestrel mentioned? 4 Nov 2026 18:20 UTC · 1 question", "How Ask AI is kept safe", "Source [1]: Quay ledger, March", "Source [2]: a document with no title", "Revise", "Cite in a dossier", "Choose for a dossier from the answer to “Which berths does the ledger name?”", `${W.accept} ${NAMED}`, `${W.reject} ${NAMED}`, "Send to a dossier", "Clear", "textarea", "Ask", "How Ask AI is kept safe", "Back to the case", "Back to Home", "Accessibility statement", "Cookies", "About this service"]);
-    // The plant: a review button out of the tab order (of the page's five buttons outside the closed dialogs: the sign-out, two reviews, the
-    // answers' bar's Send to a dossier (D-206), Ask). In the pack's button's own shape (0.7.5 slice A1: its value is followed by its class).
+    expect(stops).toEqual(["Skip to main content", "Home", "Analyse networks", "Your account", "Sign out", "New conversation", "What did we hold before the summer? 14 Aug 2026 08:05 UTC · 1 question", "Who is Vance linked to? 20 Sep 2026 14:00 UTC · 1 question", "What did the debrief say? 3 Oct 2026 07:10 UTC · 1 question", "Where is the Kestrel mentioned? 4 Nov 2026 18:20 UTC · 1 question", "How Ask AI is kept safe", "Source [1]: Quay ledger, March", "Source [2]: a document with no title", "Revise", "Cite in a dossier", "Wrong?", "Choose for a dossier from the answer to “Which berths does the ledger name?”", `${W.accept} ${NAMED}`, `${W.reject} ${NAMED}`, "Send to a dossier", "Clear", "textarea", "Ask", "How Ask AI is kept safe", "Back to the case", "Back to Home", "Accessibility statement", "Cookies", "About this service"]);
+    // The plant: a review button out of the tab order (of the page's six buttons outside the closed dialogs: the sign-out, the answer's
+    // Wrong? (0.7.7 W3), two reviews, the answers' bar's Send to a dossier (D-206), Ask). In the pack's button's own shape (0.7.5 slice A1: its value is followed by its class).
     const out = planted(page.text, 'value="accept"', 'value="accept" tabindex="-1"');
-    expect([...strip(out).replace(/<div class="app-ask-dialogs">[\s\S]*<\/dialog><\/div>/, "").matchAll(/<button\b([^>]*)>/g)].filter((m) => attr(m[1] as string, "tabindex") !== "-1")).toHaveLength(4);
+    expect([...strip(out).replace(/<div class="app-ask-dialogs">[\s\S]*<\/dialog><\/div>/, "").matchAll(/<button\b([^>]*)>/g)].filter((m) => attr(m[1] as string, "tabindex") !== "-1")).toHaveLength(5);
   });
 
   it("AC45: the fixture refuses a review as the routes do, in their order: the right, the level, the candidate, then not pending", async () => {

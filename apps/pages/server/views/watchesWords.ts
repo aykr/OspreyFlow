@@ -171,12 +171,13 @@ function isMonitor(m: unknown): m is Fields {
 }
 
 /** `GET …/patterns`'s `SavedPatternList`, strictly, as `{pattern_id: name}` in the order sent; `undefined` when it is not one. */
-export function readPatterns(body: unknown): { id: string; name: string }[] | undefined {
+export function readPatterns(body: unknown): { id: string; name: string; version?: number }[] | undefined {
   if (!isObject(body) || !isList(body["patterns"])) return undefined;
-  const out: { id: string; name: string }[] = [];
+  const out: { id: string; name: string; version?: number }[] = [];
   for (const p of body["patterns"]) {
     if (!isObject(p) || !isText(p["pattern_id"]) || !isText(p["name"])) return undefined;
-    out.push({ id: p["pattern_id"], name: p["name"] });
+    const version = p["version"];
+    out.push({ id: p["pattern_id"], name: p["name"], ...(typeof version === "number" && Number.isInteger(version) && version >= 1 ? { version } : {}) });
   }
   return out;
 }

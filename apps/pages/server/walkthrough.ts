@@ -15,8 +15,10 @@
 import type { NextFunction, Request, Response } from "express";
 
 import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
-import { SessionEnded } from "./accessToken.js";
+import { SessionEnded } from "../areas/shell/server/accessToken.js";
 import type { ForwardSettings } from "./config.js";
+import { withParts } from "@ospreyflow/glass-shared";
+import { DOSSIERS_PARTS, FIND_PARTS } from "./views/caseParts.js";
 
 declare module "express-session" {
   interface SessionData {
@@ -75,12 +77,12 @@ export const WALKTHROUGH: readonly Screen[] = [
     path: "/cases/sites",
     name: "Maps and sites",
     ofTheCase: true,
-    // Choose a map: the case read at Viewer level alone (the review's M1); the sites list itself asks investigate (`GET …/sites`).
+    // Choose a map: the case read at Viewer level alone (the review's M1); the sites list itself asks `work_graph` (`GET …/sites`).
     href: "/cases/sites?case={case}&tab=map",
     needs: [],
     steps: [
       { text: "Choose a map: the local basemap, drawn with no outside tile server.", href: "/cases/sites?case={case}&tab=map", needs: [] },
-      { text: "Open a site plan: Fenwick Moor's PDF, pinned by its corners, or Harwood Grange's GeoTIFF, placed from its own coordinates.", href: "/cases/sites?case={case}", needs: ["investigate"] },
+      { text: "Open a site plan: Fenwick Moor's PDF, pinned by its corners, or Harwood Grange's GeoTIFF, placed from its own coordinates.", href: "/cases/sites?case={case}", needs: ["work_graph"] },
       { text: "Add a site: upload a plan and pin three points that match the map.", href: "/cases/sites?case={case}&add=1", needs: ["add_site_plans"] },
     ],
   },
@@ -89,11 +91,12 @@ export const WALKTHROUGH: readonly Screen[] = [
     name: "The case's graph",
     ofTheCase: true,
     href: "/cases/graph?case={case}",
-    needs: ["investigate"],
+    needs: ["work_graph"],
     steps: [
-      { text: "Where to start: questions worth asking of this case.", href: "/cases/explore?case={case}#starters", needs: ["investigate"] },
-      { text: "Find how two people are connected.", href: "/cases/connections?case={case}", needs: ["investigate"] },
-      { text: "See the case's events over time.", href: "/cases/timeline?case={case}", needs: ["investigate"] },
+      { text: "Where to start: questions worth asking of this case.", href: "/cases/explore?case={case}#starters", needs: ["work_graph"] },
+      // S1-P: the find step suggests (`search_records`), and the answer reads the graph (`work_graph`).
+      { text: "Find how two people are connected.", href: "/cases/connections?case={case}", needs: [...FIND_PARTS] },
+      { text: "See the case's events over time.", href: "/cases/timeline?case={case}", needs: ["work_graph"] },
     ],
   },
   {
@@ -101,10 +104,12 @@ export const WALKTHROUGH: readonly Screen[] = [
     name: "Dossiers",
     ofTheCase: true,
     href: "/cases/dossiers?case={case}",
-    needs: ["investigate"],
+    // S1-P: the Dossiers page reads the case's purpose, dossiers and results, any refusal its own (`DOSSIERS_PARTS`).
+    needs: [...DOSSIERS_PARTS],
     steps: [
-      { text: "Read what the case is for, its questions, and the dossiers that test its hypotheses.", href: "/cases/dossiers?case={case}", needs: ["investigate"] },
-      { text: "Start a dossier of your own: a hypothesis, with the evidence for and against.", href: "/cases/dossiers?case={case}&start=1", needs: ["investigate", "record_assessment"] },
+      { text: "Read what the case is for, its questions, and the dossiers that test its hypotheses.", href: "/cases/dossiers?case={case}", needs: [...DOSSIERS_PARTS] },
+      // The start form reads the case alone; its post asks `record_assessment` and `work_dossiers` (`_CHANGE_DOSSIERS`).
+      { text: "Start a dossier of your own: a hypothesis, with the evidence for and against.", href: "/cases/dossiers?case={case}&start=1", needs: ["work_dossiers", "record_assessment"] },
       { text: "See what the case has published, frozen as it was.", href: "/reports/published?case={case}", needs: ["read_reports"] },
     ],
   },
@@ -116,8 +121,8 @@ export const WALKTHROUGH: readonly Screen[] = [
     needs: ["read_reports"],
     steps: [
       { text: "Open the published dossier: it reads as it was published, and cannot be changed.", href: "/reports/published?case={case}", needs: ["read_reports"] },
-      { text: "Go back to the dossiers it came from.", href: "/cases/dossiers?case={case}", needs: ["investigate"] },
-      { text: "Go back to the case's graph, where the evidence is.", href: "/cases/graph?case={case}", needs: ["investigate"] },
+      { text: "Go back to the dossiers it came from.", href: "/cases/dossiers?case={case}", needs: [...DOSSIERS_PARTS] },
+      { text: "Go back to the case's graph, where the evidence is.", href: "/cases/graph?case={case}", needs: ["work_graph"] },
     ],
   },
 ];
@@ -142,7 +147,9 @@ const fill = (href: string, caseId: string | null): string => (caseId === null ?
  * Next go to the nearest screen they may open. */
 export function walkthroughFor(path: string, caseId: string | null, hidden: boolean, rights: ReadonlySet<string>, back = path): WalkthroughView | null {
   if (hidden) return null;
-  const opens = (needs: readonly string[]): boolean => needs.every((right) => rights.has(right));
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it.
+  const held = new Set(withParts(rights));
+  const opens = (needs: readonly string[]): boolean => needs.every((right) => held.has(right));
   const at = WALKTHROUGH.findIndex((screen) => screen.path === path);
   const screen = WALKTHROUGH[at];
   if (screen === undefined || (screen.ofTheCase && caseId === null) || !opens(screen.needs)) return null;
@@ -184,7 +191,8 @@ async function rightsOf(req: Request, forward: ForwardSettings | undefined): Pro
     const conduit = await conduitFor(forward, auth, () => undefined);
     const reply = await conduit({ path: v1("me", "rights") });
     const list = reply.status === 200 && typeof reply.json === "object" && reply.json !== null ? (reply.json as Record<string, unknown>)["rights"] : undefined;
-    return Array.isArray(list) ? new Set(list.filter((r): r is string => typeof r === "string")) : null;
+    // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it.
+    return Array.isArray(list) ? new Set(withParts(list.filter((r): r is string => typeof r === "string"))) : null;
   } catch (error) {
     if (error instanceof SessionEnded || error instanceof ConduitUnreachable) return null;
     return null;

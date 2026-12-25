@@ -25,6 +25,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { closeAll, openPage, recording } from "../kit/page.js";
 import type { Recording } from "../kit/page.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
@@ -200,7 +201,7 @@ describe("dataset work is the data engineers': an analyst's screens offer no way
     expect(analyst.status).toBe(200);
     expect(studioLinks(analyst.html)).toEqual([]);
     expect(analyst.text).not.toContain("Load data for this case");
-    const engineer = await openPage("/cases?case=c-quay", { recording: withRights("case-page", ["create_case", "extract_files", "investigate", "work_cases", "trace_ownership", LOAD_DATA]) });
+    const engineer = await openPage("/cases?case=c-quay", { recording: withRights("case-page", ["create_case", "extract_files", ...INVESTIGATE_PARTS, "work_cases", "trace_ownership", LOAD_DATA]) });
     expect(studioLinks(engineer.html)).toEqual(["/studio?case=c-quay"]);
   });
 
@@ -208,7 +209,7 @@ describe("dataset work is the data engineers': an analyst's screens offer no way
     const analyst = await openPage("/cases/timeline?case=c-quay&view=time", { recording: "timeline-empty" });
     expect(analyst.text).toContain("This case has no dated events.");
     expect(studioLinks(analyst.html)).toEqual([]);
-    const engineer = await openPage("/cases/timeline?case=c-quay&view=time", { recording: withRights("timeline-empty", ["investigate", LOAD_DATA]) });
+    const engineer = await openPage("/cases/timeline?case=c-quay&view=time", { recording: withRights("timeline-empty", [...INVESTIGATE_PARTS, LOAD_DATA]) });
     expect(studioLinks(engineer.html)).toEqual(["/studio"]); // FC14: Load data is keyed by the unit's datasets, never a case
   });
 

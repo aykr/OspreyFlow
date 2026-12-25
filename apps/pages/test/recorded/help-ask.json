@@ -6,9 +6,17 @@
    "body": {
     "rights": [
      "ask_model",
-     "investigate",
      "create_case",
-     "work_cases"
+     "read_documents",
+     "search_records",
+     "watch_in_case",
+     "work_boards",
+     "work_brief",
+     "work_cases",
+     "work_dossiers",
+     "work_graph",
+     "work_matches",
+     "write_case_reports"
     ]
    }
   },
@@ -71,7 +79,7 @@
      "asked": {
       "rights": [
        "ask_model",
-       "investigate"
+       "work_brief"
       ],
       "case_level": "editor"
      },

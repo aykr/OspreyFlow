@@ -31,17 +31,47 @@ this way") gives the fullest account, with what holds each constraint today and 
   can build reports: in the boards' editor a builder sees the figures behind every board, for every case and
   clearance, so that right is for people cleared for all of them.
 - **Security management.** Case reads, your changes, and your report and assessment exports are
-  recorded and traceable to you. Recording every model call, and every sign-in, is coming.
+  recorded and traceable to you, and so is every question you ask a model (which engine answered, and
+  whether it answered, never your question or its answer) and every sign-in and sign-out.
 - **Analytical accountability.** A judgement carries its evidence and a probability band, and what a model
   suggests stays *inferred* until you confirm it (section 10).
 
 <!-- document-control:begin -->
 ## Document control
 
-**Version 2.15** · 2026-12-22 · For OspreyFlow v0.7.6 · Issued
+**Version 2.44** · 2026-12-25 · For OspreyFlow v0.7.7 · Issued
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 2.44 | 2026-12-25 | The 0.7.7 release cut: the guide is for OspreyFlow v0.7.7 (it named v0.7.6). |
+| 2.43 | 2026-12-24 | Pictures (hand-off 073): the themed sign-in page and Export the chart retaken from the pages as built (seat 2's picture run on the clean install), with captions saying what to look at. |
+| 2.42 | 2026-12-24 | Pictures (hand-off 073): the Inspector with an item chosen, Metrics and Find connections with routes retaken from the pages as built (seat 2's picture run on the clean install), with captions saying what to look at. |
+| 2.41 | 2026-12-24 | Pictures (hand-off 073): the timeline's **By day and hour** retaken from the pages as built (seat 2's picture run on the clean install), with a caption saying what to look at. |
+| 2.40 | 2026-12-24 | §5.14 (0.7.7 item 0.28; D-493): an item, or a link drawn to an item, that a judgement or a dossier uses can't be withdrawn or taken off, in one sentence that is the same for everyone and names nothing; an item a judgement uses stays locked; and the known issue that a take-off stopped part way may say nothing was taken off after some links were withdrawn (0.7.8) (seat 1, adviser 077). Version set at merge. |
+| 2.39 | 2026-12-24 | Put right against the code (adviser 075): Home's Rules and alerts card is said as the page says it ("N claimed by you", "N open in your team's queue", or "N alerts open in your cases' queues"); Submit a direct link needs the rights to submit data and to work on sketches (`submit_data` and `work_boards`), and with no marking of yours among the sketch's it says so and offers no form; in a case whose dataset is drawn an Author may stop a rule and an Editor may not; Needs you links Rules and alerts only to a person whose rights open it. |
+| 2.38 | 2026-12-24 | Pictures (hand-off 050): fifteen retaken from the pages as built on 24 December 2026 (seat 2's picture run), each cropped to what its section speaks of, with captions saying what to look at; the nine with no new shot are captioned as older screens, to be retaken; four added where the text already describes them: Everything you can open (§5.5), the person page (§5.5), Trends (§9) and a running rule's page with Stop this rule (§7.4). Version set at merge. |
+| 2.37 | 2026-12-24 | §1: every question asked of a model and every sign-in and sign-out is recorded (the adviser's 072); they were given as coming. |
+| 2.36 | 2026-12-24 | Checked against the pages as built (adviser 064): §3 to §6 (Home, Cases, the Glass, Ask & Chat) and §6a to §11 (Load data, Rules and alerts, Ownership, Figures and reports, Judgements, Export) read page by page and put right where they differed; Home's and Needs you's words; the withdrawn item a judgement or a dossier rested on. §1, §2, §5.11 and §5.12 not re-read. |
+| 2.35 | 2026-12-23 | §7.4: the administrator who asked to stop a rule for every case may **Withdraw the request** whether they are an Editor or an Author of the case; turning down someone else's request still needs the case's Author (ADR-146 Amendment 14). |
+| 2.34 | 2026-12-23 | §7.4: **Stop this rule** on a rule's page, for anyone who may deploy a rule in the case (an Editor or Author holding Deploy alert rules), after a confirmation, with no second person; the rule then reads *Stopped*, its open alerts stay open, and it is never started again. A rule for every case: one administrator asks, a second approves or turns it down with a reason, and the one who asked may withdraw; **Start it again** for a rule kept just for you that an administrator paused. Each is offered only to someone who may do it (0.7.7 W14; ADR-146 Amendment 14). |
+| 2.33 | 2026-12-23 | §5.14 (0.7.7 W7): **Take off this sketch**, for an item from the dataset on your sketch (in the sketch's panel when it is chosen, and in **Loaded items on this sketch**): it comes off this sketch only, and the sketch says how many links you drew to it go with it and asks once first; after **Show what is linked to it**, **Take these off again** while the sketch is unchanged. Undo still does not take them off. |
+| 2.32 | 2026-12-23 | §5.2 and §5.14 (0.7.7 W7): **Show what is linked to it**, in the sketch's panel in Field intelligence, places an item's linked items on the sketch (at most 50 at a time, each refusal said); **Submit a direct link…**, under a path found by **How are these connected?** on the graph's Analyse panel, puts a link you believe in on one of your sketches as submitted data. |
+| 2.31 | 2026-12-23 | §5.5: **Everything you can open**, the search results' second tab and Home's search box, finds people, phones, vehicles, places and cases in every case you can open, each with why it matched and the cases it is in, records probably one person grouped, with **Show** and **Probable matches** beside them, and the bar at the top searching everything again; Home's box does so for those who may search records, and searches case names for others; nothing from a case you cannot open is found, named or counted (0.7.7 W15). Version set at merge. |
+| 2.30 | 2026-12-23 | §7.6: a draft is deployed by a holder of Deploy alert rules who wrote no part of it, not only one who did not save it last; **Deploy the rule** is offered only to someone whose Deploy will be accepted, and otherwise the page says why; saving a draft without changing anything keeps its test (0.7.7 item 0.20). |
+| 2.29 | 2026-12-23 | §9: **Trends** draws the first eight saved trends as charts, each with the day it was saved, one line, its counts and weeks, and **The figures as a table** folded; the others are listed by name (0.7.7 p43). Version set at merge. |
+| 2.28 | 2026-12-23 | §7.6: a rule runs as its owner, so a draft naming a pattern its owner cannot read is refused when it is saved and at **Deploy the rule** ("The rule runs as its owner, ‹name›, who can't read this pattern. …"); on a case with several Authors, only the rule's owner saves its draft as a sentence or over a pattern; a scheduled rule whose last run failed for this says "This rule can't run: its owner can't read the pattern it uses" on its page (0.7.7 item 0.19). |
+| 2.27 | 2026-12-23 | §5 (Dossiers and the case record): **Change comment** beside each item or dossier in a dossier's evidence for and against, for those who may change the dossier (saved as a new version; the old comment stays in Versions; a closed dossier shows neither it nor **Take out**); a saved result opens on a page of its own from **Saved results**, with what was asked, what was found, who saved it and when, **Cite it in a dossier** and **Run it again** (0.7.7 W4). |
+| 2.26 | 2026-12-23 | §6: **Wrong?** under each of your own answers on the Ask page, **Marked as wrong** with **Undo**, and what your administrator sees (0.7.7 W3). |
+| 2.25 | 2026-12-22 | §5.14: a type not on the list is proposed as a new type on the sketch, for a holder of the right to propose types: **What kind of thing is it?** and **Why is a new type needed?**, shown in its case alone until another analyst has checked it and a data engineer has added it; the item says it is of a new type, its class and who it waits for; Submitted data says the class and why. §6a.6: a data engineer decides it on **Proposals and versions**, where **Sits under** may be changed before **Add to the draft model** (0.7.7 ET-S; D-259). Version set at merge. |
+| 2.24 | 2026-12-22 | §5.2, the Inspector: the account of **Add to the case** and **Confirm this item** made true to the page (0.7.7 W8 follow-up): **In the case** is read only by the people added in this session since the item was selected (anyone already in the case still has **Add to the case**, and the mark goes when another item is selected); **Confirm this item** needs the right to investigate as well as the right to confirm what a model found. |
+| 2.23 | 2026-12-22 | §7.1, the menu: with no case chosen, Open alerts and Closed alerts show **Alert rules** and **Reports** too, under "Choose a case first"; each link lists the cases you may open, then opens that page for the one you choose (0.7.7). |
+| 2.22 | 2026-12-22 | §7.5: **Change the pattern** on a draft over several items (0.7.7 W6, the owner's drawing of 22 December): each saved pattern once at its latest version, **Save the draft**, **Last test** after a change, nothing saved when the draft already uses the latest version, and each refusal said. |
+| 2.21 | 2026-12-22 | §9.0, Reports: **Bring in a report from a file** and, in each row, **Download its design**, for an editor of the case; a report made from a file is marked **Brought in from a file** (0.7.7 W5). Version row added by INT (the merge came without one). |
+| 2.20 | 2026-12-22 | §5.2, the Inspector: **Add to the case**, beside each person who shares an item's contacts, adds them with the contacts they share and the links among them (all or none); **Confirm this item**, on an item a model found, asks first and then draws it as a solid item with your name and the date (0.7.7 W8, controls 6 and 7, the owner's drawings of 22 December). |
+| 2.19 | 2026-12-22 | §6a.4: **Allow its size and run it again** on one run's page, for a run stopped past its dataset's change limit (0.7.7 W9, the owner's drawing of 22 December): the question, **Allow it and run**, the new run linked, and each refusal said. |
+| 2.18 | 2026-12-22 | §5.2, the graph: **Why we think so** on a same-as link (the match against the case's strictness, each field side by side, and what made the match); **Confirm, the same person** sends a *Same as* to Submitted data on your own *Confirmed matches* sketch for another analyst to verify; **Not the same** asks why, works for any two items you can see, and shows what you said before as **You said** (0.7.7 M1 and W1, D-376; the change was merged with the match panel, `582fa73ba`; its row added by INT). |
+| 2.17 | 2026-12-22 | §7.10: "(section 6a.5)" back beside the sentence it belongs to. |
+| 2.16 | 2026-12-22 | §7.10: a list the screening rules check every customer against is refreshed by an administrator, on the server (0.7.7 D1, ADR-133 Amendment 15). |
 | 2.15 | 2026-12-22 | The 0.7.6 release cut: the guide is for OspreyFlow v0.7.6 (it named v0.7.5). |
 | 2.14 | 2026-12-21 | §5.2: the live graph as 0.7.6 draws it (toolbar, the Key, Find on the graph, the Analyse panel with From and To drop-downs; adviser 085, D-306). |
 | 2.13 | 2026-12-21 | §5.1, **Add many from a list** (D-298): the empty graph's **Where to start** holds the box in place, with **Add to the graph**; the page is **Add items from a list** (it was *Add many to the graph*); what may be pasted is said as the page says it, and a name finds nothing. Version set at merge. |
@@ -241,17 +271,31 @@ kept as a version.
 Dossiers stay in the case and never go to the dataset. The case's dossiers are its case record: a closed
 dossier is read-only and stays in it.
 
+When a load is undone, or a promotion taken back, an item in a dossier can go. The dossier stays for everyone who could
+read it before, and where the item was it says "An item that was here has been withdrawn." It does not say which item.
+
 The **Dossiers** page of a case ("‹case› · Case record") has what the case is for and how it is being
 answered: **What this case is for** (with **Change**), a table of **Questions this case should answer**
 (each with its **Status**, *Open* or *Answered*, and the **Dossiers that address it**, or *None yet*), and
 **Dossiers (n)**, each with its hypothesis, what is **For** and **Against** it, its **Versions** and its
 **Last change**, then **Start a dossier**. **Mark as answered** is a person's act alone, never a model's, and
 names the dossier that answers the question. Under it, **Saved results (n)** are the results saved from the
-Analyse panel on the graph, each with **Run it again**. A dossier's own page has the tabs **Dossier** and
+Analyse panel on the graph, each with **Run it again**. Choose a result's title to open it: its page says
+what was asked, what was found, who saved it and when, with the line "This is what was found on that day. The
+case may have changed since.", then **Cite it in a dossier** (choose a dossier that is open, whether it is for
+or against it, and a comment if you wish; it is there for those who may change dossiers) and **Run it again**,
+which takes you to the graph, where a saved question is run. You see a saved result only if you may open the case
+and investigate, and only if you may see everything it rests on: one that rests on an item above your clearance
+is not in your list and its page says "That saved result is not in this case." A dossier's own page has the tabs **Dossier** and
 **Versions (n)**: the evidence for and against with your comments (**Add an item**, **Cite a saved
-result**, **Take out**), **Analysis cited**, **Gaps** (**Add a gap**), the **Conclusion** (**Your
+result**, **Take out**, and **Change comment** beside each item or dossier), **Analysis cited**, **Gaps** (**Add a gap**), the **Conclusion** (**Your
 judgement** and **Confidence**, then **Save the conclusion**) and **Close the dossier**, as **Supported** or
 **Not supported**, which needs a conclusion and a confidence; **Reopen** and **Publish this version** follow.
+**Change comment** opens "Your comment on ‹the item›" with what you wrote; **Save the comment** keeps it as a
+new version of the dossier, and the old comment stays in **Versions**. It is for those who may change the
+dossier today: a Viewer, a closed dossier and an earlier version show neither **Change comment** nor **Take out**.
+An empty comment is not saved ("Enter a comment"); one past 2,000 characters is refused, and if the dossier was
+closed, or the item taken out, since the page was drawn, the page says so in the words of the service.
 Every change is a version: **Compare version n with now**, or **Restore version n as a new version**, which
 brings it back as a new version, so nothing is lost.
 
@@ -263,14 +307,12 @@ The same words are the service's own page **How this works** (*How cases and dat
 
 ## 2. Signing in
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![The welcome page: sign in from here](images/user/01-welcome.png)
+![The welcome page: the marking at the top, the service's name, and Sign in](images/user/01-welcome.png)
 
 Open your deployment's address. The welcome page never asks for your password: **Sign in** takes you
 to the deployment's own sign-in page, at `id.` in front of the same address.
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![The sign-in page](images/user/02-sign-in.png)
+![The sign-in page in the deployment's own theme, with the marking strip above and the service's name: a sign-in name, a password with its show button, Continue, and "I can't sign in"](images/user/02-sign-in.png)
 
 Your administrator invites you. With email set up, you get a link to choose a password; otherwise
 they give you a **one-time code** in person, and you choose your password the first time you sign
@@ -289,30 +331,29 @@ sign-in takes you straight into that account, with everything it holds.
 
 ## 3. Home
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![Home: the places your roles open, what needs your attention, and your recent cases](images/user/03-start.png)
+![Home: Search across your cases and the help, the places your roles open with what waits in each, and your recent cases](images/user/03-start.png)
 
-After signing in you arrive at **Home**. It says what the service is for ("‹service› helps analysts
-**stitch intelligence together to support an investigation**: records from many sources in one place, how
-people, places, phones, vehicles and events connect, and hypotheses tested in dossiers, with where every fact came from."),
-says who you are signed in as, with your clearance ("Signed in as ‹name›, with clearance ‹level›."), and, for someone who has not seen it,
-points to **Welcome** ("New here? **Read Welcome** for what the service is for and where to start."). Then it shows:
+After signing in you arrive at **Home**. A person who has not yet seen **Welcome** is sent there first. Home
+says "Find anyone or anything in your cases" and, under it, **Search** "finds things by their words: a name, a
+number, a place or a help topic." Then it shows:
 
-- **a card for each place your roles open**, with who it is for, its sentence, a live figure in place of
-  a picture, its guide and a link to it. An analyst sees Analyse networks and Rules and alerts. With no place at all it says "Your account
-  opens no place yet. Ask an administrator to give you a role.";
-- **the guide for each of those places**, under its card's words: **Read the user guide (PDF)** under
-  the Glass, **Read the developer guide (PDF)** under the Ingest Studio and **Read the administration
-  guide (PDF)** under Admin. Each opens in a new tab (where your browser does not show PDFs, it is
-  saved instead, as `ospreyflow-user-guide.pdf` and so on), as the version this deployment was built with.
-  A guide appears only with its place's card, and the deployment checks your roles again before it
-  sends it;
-- **Needs you**, a card of its own after the places': what is waiting for you, such as a promotion waiting
-  past the days your administrator set (for one who may review it) and proposed link types to decide in a
-  dataset you work on, with **See everything that needs you**; each opens where it is decided, when your
-  rights reach it;
-- **Recent cases**: with your level on each, how many entities each holds and when it was made, or "No
-  cases to show yet." with **Start a case**.
+- **a search box** ("A name, number, registration, place, case or help topic"), with **Search**. It searches every
+  case you can open, and the help guides, and opens **Search results** on its **Everything you can open** tab
+  (section 5.5). Only what you may open is ever found. If your account does not let you search records, the box
+  says "Search your cases" and finds your cases by their names, and the help guides by their words. Beside the box,
+  **Ask AI** (for someone who may ask the model) opens Ask on the help guides;
+- **a card for each place your roles open**, with who it is for, its sentence, a live figure and a link
+  on. An analyst sees **Analyse networks** and **Rules and alerts**. Analyse networks shows how many cases are open to you, with
+  **Continue:** to the last case you opened. Rules and alerts shows how many alerts you have claimed ("N claimed by you") and how many are open in your team's queue, or, with none claimed, how many alerts are open in your cases' queues.
+  With no place at all, Home says "Your account opens no place yet. Ask an administrator to give you a role.";
+- **a link under each card's words**: **How cases and data work** (Analyse networks), **How data reaches a dataset** (Load
+  data) and **How access works** (Admin), each to Help; **Rules and alerts** has **Read the user guide's chapter on alerts
+  (PDF)**. The guides themselves open as PDFs from Help; the deployment checks your roles again before it sends one;
+- **Needs you**, a card of its own after the places' that is there only when something is waiting for you: for
+  example a promotion waiting past the days your administrator set (for one who may review it) and proposed link
+  types to decide in a dataset you work on, with **See everything that needs you**; each opens where it is decided,
+  when your rights reach it;
+- **Recent:** a line of your newest cases, each a link, or "No cases to show yet." with **Start a case**.
 
 Where a figure on a card could not be read, the card says "Its figures could not be read just now." A
 fuller account of what you may do, right by right, is on **Help** (section 12 lists its keys).
@@ -326,14 +367,13 @@ a case's data is one step away: **Load data** keeps the dataset you were working
 
 ### Your account
 
-**Your account** (in the service navigation, beside **Sign out**) says who the service knows you as: your
-**Name**, **Clearance**, **Unit**, the **Handling codes you may receive** and your **Roles**, each role by the
+**Your account** (in the header, beside **Sign out**) says who the service knows you as: your
+**Name**, **Unit**, **Clearance**, **Handling codes** and your **Roles**, each role by the
 Help page's label ("A custom role" for one an administrator made). An administrator sets all of these:
-**Changing your account** says how to ask, with **Help with your account** where the deployment names one,
-and **What each role lets you do** links to Help. **Your work** has **Your cases** ("‹n› cases open to you",
-with **Open**), **Alerts you have claimed** (**Open** goes to the alert queue's own list) and, where the
-deployment has a sign-in service, **Signing in** (**Manage**). Settings and a way to check a sign-in come
-later.
+the page says "To change your unit, clearance, codes or roles, ask an administrator.", with **Who are the
+administrators?** where the deployment names where to ask. Under **Signing in**, **How you sign in** says "With your
+organisation's account", with **Manage** where the deployment has a sign-in service. **Your work** has **Your cases**
+(with how many are open to you) and **Alerts you have claimed**, which opens the alert queue's own list.
 
 ## 4. Cases
 
@@ -362,7 +402,7 @@ preset (Analyst, Data Engineer and Rule author together, still never the second 
 work). *Roles, teams and Authors*, opened from Admin and from the Ingest Studio, says the same in full:
 each place, role, right and level.
 
-**Starting a case.** **New case**, on **Your cases**, asks you to name the case ("Left empty, the case is called ‹Untitled case›") and to choose **Which dataset does this case read?**: one of your unit's datasets. A case reads one existing dataset and never makes one: new datasets come only through Load data, so where your unit has none yet the page says "A data engineer loads data in Load data; then you can start a case on it." You may tick the case's domain models here too; with no box ticked the page says what you get. **Create case** makes it. A third way starts from **Drawing board**: a drawing as a case of its own (section 5.14).
+**Starting a case.** **New case**, on **Your cases**, asks for a **Case name** ("Left empty, the case is called ‹Untitled case›") and **Which dataset is this case about?**: one of your unit's datasets, each with its unit. A case reads one existing dataset and never makes one: new datasets come only through Load data, so where your unit has none yet the page says "Your unit has no dataset yet. A data engineer loads data in Load data; then you can start a case on it." You may tick the case's **Domain models** here too; with no box ticked the page says what you get. Under **Purpose (optional)** you may say **What is this case for?** (at most 2,000 characters) and add the **Questions this case should answer** (up to 20, one per box, with **Add another question**); both can be changed later in **Case settings**. **Create case** makes it. A third way is **Start a drawing**, beside **New case**: a drawing as a case of its own (section 5.14).
 
 **One dataset, and its own case.** A case reads one **dataset**: search, paths, Explore and watches
 all stay within it. A record can belong to more than one dataset; you may see it through the one the
@@ -379,7 +419,7 @@ members, and the Authors of the dataset's case, read them, and its lead, or thei
 each to a member (**Give to**) or sets it aside with **Suppress until…**. *Coming:* a case level
 given to a team.
 
-**Your cases** lists the cases you can open; a link to a case opens it directly, and **About this case**, under the case bar, opens the case's own page. That page holds **Case details**, the case's **parts** (the graph, Explore, search, **Ask a question**, the query builder, **Find connections**, **Find paths**, the timeline, the map, site plans, whiteboards, dossiers, the assessment, the documents, the history, and ownership for those who may trace it), its **Brief** and its **History**. **About this case** needs the right to investigate; without it the page says which right and that an administrator gives it. **Case settings** has **Who can work this case**, which the Author manages.
+**Your cases** says "Every case on ‹your unit›'s datasets. Every analyst in the unit can work them." It has **New case** and **Start a drawing**, and two tabs: **All you can open (n)** and **You're the Author (n)**. The table has the columns **Case**, **Reads dataset** and **Author** ("You" or "Another analyst"). A case's name opens its graph, and **About this case**, beside it, opens the case's own page. That page holds **Case details**, the case's **parts**, its **Brief** and its **History**. The parts are in four groups: **Read and analyse the network** (the graph, **Explore the case's data**, **Search this case**, **Ask a question**, **Query builder**, **Find connections**, **Find paths**, **The case's timeline**, **The case map**, **Site plans**, **Add items from a list**, **Connection strength**), **Record what you find** (**Sketches in this case**, **Dossiers**, **The case's assessment**, **The case's documents**, **The case's history**, **Case history**, and ownership for those who may trace it), **Rules, alerts and reports** and **The case's data** (**Submitted data**, **Load data for this case**). **About this case** needs the right to investigate; without it the page says which right and that an administrator gives it. **Case settings** has **Who can work this case**, which the Author manages, and **What this case is for**: the purpose and the questions the case should answer, which only the Author changes (**Change the purpose and questions**). A change to them is a step, "Edited the purpose or questions", in the case's history; it cannot be restored.
 
 **The case brief.** The **Brief** on **About this case** holds what the case is for.
 
@@ -421,8 +461,7 @@ added from outside, such as a VAST Challenge dataset, is a case of its own named
 
 ## 5. The Glass
 
-<!-- needs a new capture: shows the rail and banner before ADR-145 Amendment 15 -->
-![A case with nothing drawn yet: Where to start](images/user/04-case-where-to-start.png)
+![A case with nothing drawn yet: Welcome back and Where to start, with the case's most connected items to add](images/user/04-case-where-to-start.png)
 
 A case page has the same parts wherever you are in the case. Each page is a page of its own: choosing a view or a part opens it, and the address in the browser says where you are.
 
@@ -430,57 +469,63 @@ A case page has the same parts wherever you are in the case. Each page is a page
 | --- | --- |
 | **Header** | The service's name, the places you may use (**Analyse networks**, **Load data**, **Rules and alerts**, and **Admin** for those who hold it), search, and your account with **Sign out** |
 | **Where you are** and **case bar** | A trail from the place to the page, and under it **Search this case**, **Ask AI about this case** and **About this case**; the dataset the case reads is on **About this case** (section 3) |
-| **Case tabs** | One row: the views (**Graph**, **Map**, **Timeline**, **Board** and **Submitted data**), then **Reports** and **Dossiers**, those your rights allow. The page you are on is named, not linked. **Case** opens a list of the case's own pages: **Where to start**, **History and restore**, **Assessment**, **Documents**, **Site plans**, **Add items from a list** and **Case settings** |
-| **The page itself** | The graph, the map, the timeline, the board, the case's submitted data, its reports or its dossiers |
-| **The graph's toolbar** | On the graph: the tools **Analyse**, **Patterns**, **Connections**, **Paths**, **Risk** (for those who may trace ownership) and **Connection strength**, with the shared zoom and full-screen control, a compact legend and the **Inspector** beside the graph |
+| **Case tabs** | One row: the views (**Graph**, **Map**, **Timeline**, **Field intelligence** and **Submitted data**), then **Reports** and **Dossiers**, those your rights allow. The page you are on is named, not linked. **Case** opens a list of the case's own pages: **Where to start**, **History and restore**, **Assessment**, **Documents**, **Site plans**, **Add items from a list** and **Case settings** |
+| **The page itself** | The graph, the map, the timeline, the case's sketches (**Field intelligence**), its submitted data, its reports or its dossiers |
+| **The graph's toolbar** | On the graph: **Draw your graph**, **Layout**, **Strictness**, **Tools ▾** and **Analyse**, with the shared zoom and full-screen control, a **Key** and the **Analyse panel** beside the graph (it holds the **Inspector**) |
 | **Timeline** | Under the graph, folded: open it to see the case's dated events |
 
 ### 5.1 Where to start
 
-**Where to start** (the jump on the graph's title row, or the link in an empty graph's sentence) shows what
+**Where to start** (under **Case ▾**, or the **Where to start** box on the graph's canvas) shows what
 the case holds: counts of each type, the most connected entities, the busiest links and days, groups
 and the entities that bridge them, what is new since the last loads, and starter questions. **Add…**
 on any entity offers **Just this item**, **With its 25 busiest links**, **With its 50 busiest links** and **With all its links**. The busiest are
-the strongest by the link's stored weight, and only links you may see count. A graph that has been emptied
-also offers **Welcome back**, whose **Pick up where you left off** is a link to **History and restore**. **Add many from a
-list** (section 5.5) is a fold here too.
+the strongest by the link's stored weight, and only links you may see count. On a graph with nothing on it, **Where to start** is a box on the canvas whose folds are **What this case holds**, **Add many from a list** (section 5.5) and **Most connected**; beside it, **Welcome back** says "The graph is empty. Search, or start from what this case holds.", with **Pick up where you left off** (a link to **History and restore**) and **Keys worth knowing** (`/` searches this case, Enter expands the item in focus, F fits the graph to the window, Esc clears the selection). **Dismiss** closes the box.
 
 ### 5.2 The graph
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![The live graph: the title row, the toolbar, the canvas with its legend, zoom and selection bar, and the Inspector beside it](images/user/05-canvas.png)
+![The live graph: the toolbar, the canvas with its Key and zoom, the timeline strip and the count of items and links under it, and the Analyse panel with the Inspector beside it](images/user/05-canvas.png)
 
 **The live graph** (`/cases/graph`, opened from the case) is headed "Live graph: ‹case›": "See the people,
 things and links in this case, follow a link to what is next to it, and add what you find. Anyone's change
 to the case appears here without reloading the page." The graph is the case's own, shared by everyone
 working on it.
 
-**The live graph, as 0.7.6 draws it.** The graph's tools sit in one row above the canvas, in this order:
-**Draw your graph**, **Layout**, **Strictness**, **Communities**, **Ranking**, **Grid**, **Labels**, **Icons** and **Tools ▾**.
-The legend is folded behind **Key**, a button at the canvas's top right, and **Find on the graph** looks an item up by name,
-number or place without leaving the graph.
+**The graph's controls.** One row sits above the canvas, in this order: **Draw your graph**, **Layout**, **Strictness**, **Tools ▾** and **Analyse**. A fold, **How to use the graph**, is under it. On the canvas, **Find on the graph** looks an item up by name, number or place without leaving the graph, **Where to start** opens the box of section 5.1, and **Key**, at the top right, folds the legend away.
 
-- **Draw your graph** opens a whiteboard: sketch people, places and links freely, then turn any of them into case data
+- **Draw your graph** opens a sketch: draw people, places and links freely, then turn any of them into case data
   (section 5.14).
 - **Layout** is a list of arrangements; for grouping it holds **Bubbles by type** and **Bubbles by community**. A
   bubble is a circle drawn round its items with its name and how many items it holds; the items inside keep their own links.
+- **Strictness** is how closely records must match to be drawn as one (**Records shown as one**, below): **Strict**, **Balanced** or **Broad**.
+- **Tools ▾** holds the display controls and the graph's own pages. The display controls are **Communities**, **Ranking**,
+  **Grid**, **Labels** and **Icons**, and, with scripts on, **Show previous positions**, **Show links among the view**,
+  **Export the chart** and **Clear the graph**. The pages are **Query builder**, **Find connections**, **Find paths**,
+  **Neighbourhood risk of an item** (for those who may trace ownership) and **Connection strength**; each is offered only where
+  your rights reach it. **Grid**, **Labels** and **Icons** are yours alone, kept in this browser and never sent.
 - **Communities** colours the items by the groups they form, and the Key names each group with its colour and its item
   count. Each group's boundary is a dashed outline with a small chip: press the chip, or Enter or Space on it, to fold the group
   to one bubble and again to open it. The Key's **Collapse all** and **Expand all** do it for every group.
 - **Ranking** sizes the items by their rank: the more connected an item, the larger it is drawn, and a short message says so.
-- **Strictness** is how closely records must match to be drawn as one (**Records shown as one**, below). **Connection strength**
-  is a separate control, in **Tools ▾**.
-- **Grid**, **Labels** and **Icons** are yours alone, kept in this browser and never sent (section 5.2's own paragraphs).
-- **Tools ▾** holds the graph's other pages and actions: **Query builder**, **Find connections**, **Find paths**,
-  **Neighbourhood risk of an item**, **Connection strength** and **Clear the graph**.
 - **Find on the graph** takes a name, number, registration or place, and shows the matching item on the graph. If nothing on
   the graph matches, it says so and points to **Search this case** at the top, which looks further.
 - **The Key** is folded until you open it. It lists only the item types and link types that are on the graph, and has a tick box
   for each link type (**Show ‹type› links**): clear one and that type is hidden, and tick it to bring it back.
-- **Analyse** opens a panel beside the graph, with three tabs. **How are these connected?** has **From** and **To**, each a
-  drop-down listing the items on the graph by name, **Up to** a number of steps, and **Find the connection**; Shift-click 2 to 25
+- **Analyse** opens the **Analyse panel** beside the graph (it also has **Narrow**, **Full width** and **Hide**). The panel holds the
+  **Inspector** (section 5.6), then **Analyse**, with three tabs. **How are these connected?** has **From** and **To**, each a
+  drop-down ("Choose an item") listing the items on the graph by name, **Up to** a number of steps, and **Find the connection**; Shift-click 2 to 25
   items on the graph and it fills From and To for you. **Query** opens the query builder, and **Metrics** ranks what is drawn
-  (section 5.7). The panel opens on **How are these connected?**; a layout you have saved yourself is kept instead.
+  (section 5.7). The panel opens on **How are these connected?**. Under it, "Or on a page of its own:" links to **Find connections by name** and
+  **Find paths, more than one route**. With nothing on the graph it says "Nothing is on this case's graph yet, so there is nothing to analyse."
+  Under a path it finds, **Submit a direct link…** asks which of your own sketches the link should go on, the **Kind of link**
+  (the case's kinds, or **Same as**), its **Handling marking** and its **Grade**. The marking can be raised above the path's own
+  strictest item or link, never lowered. It is submitted data, *Added*, with this analysis as its source and the path attached,
+  and its two ends are placed on your sketch ("Submitted. It is in Submitted data as Added…"). Another analyst verifies it before a
+  data engineer can merge it. You see it if you hold the rights to submit data and to work on sketches and are an Editor of the case, and
+  the sketch must be one you made. If none of the handling markings you may use is one the sketch offers, it says "None of the handling markings you may use is one this sketch offers, so you can't submit a link from here. Nothing was submitted." and draws no form. If you have no sketch, it says "You have no sketch of your own in this case to put it on. Make one in Field intelligence, then come back." If the sketch is gone, an item of the path is no longer there or no longer yours to see, the
+  links no longer join in order, the kind of link is not one this case has or cannot join those two kinds of item, the marking is
+  below the path's or above what you or the case may hold, or the grade is not in this deployment's scheme, it says so and nothing
+  is submitted.
 
 **Zoom and full screen.** Every canvas in the service (the graph, the case map, the dataset map and the pipeline canvas in Load
 data) has the same control in its corner: **Zoom out** (−), the percentage, **Zoom in** (+), **Fit to view** and **Full screen**. In
@@ -488,60 +533,36 @@ full screen the protective marking stays on screen, the side column is hidden an
 column**, and **Exit full screen (Esc)** leaves. Esc first clears a selection, and a second press leaves full screen. Without
 scripts the full screen button is not offered, and the canvas is the drawing at its own size in a box that scrolls.
 
-**The timeline under the graph** is folded to one line, with a small chart of the events by date beside it; open it with its
-summary line. It opens by itself when the address asks for dates, cells or a comparison. There is no panel between the graph and the
-timeline now: the count of labels and any short message are lines on the canvas itself.
+**The timeline under the graph** is folded to one line ("Timeline", the number of dated events and their dates, or "no dated events"), with a small chart of the events by date beside it; open it with its
+summary line. It opens by itself when the address asks for dates, cells or a comparison. The count of labels and any short message are lines on the canvas itself.
 
-**An empty graph.** While nothing is on the case's graph, the canvas says "Nothing is on this case's graph
-yet. Choose Where to start, search this case, or Find connections to put items on it.", its **Where to
-start** a link to that page, and lists the case's five **Most connected** items you can see, each as
-"‹name› · ‹type› · n links", from the same ranking as Where to start, with **See them all in Where to
-start**. An Editor or Author of the case has **Put on graph** on each: it adds that one item to the
-case's graph, as **Add to the case's graph** on a search result does (section 5.5), and the graph then
+**An empty graph.** While nothing is on the case's graph, the canvas shows the **Welcome back** and **Where to start** boxes (section 5.1). **Most connected** lists the case's five most connected items you can see, each as
+"‹name› · ‹type› · n links", from the same ranking as Where to start, with **Add…** on each (**Just this item**, or with its busiest links) and
+**See them all in Where to start**. Without scripts the canvas says "Nothing is on this case's graph yet. Choose Where to start, search this case, or Find connections to put items on it." and an Editor or Author of the case has **Put on graph** on each of the five, which adds that one item to the
+case's graph, as **Add to the graph** on a search result does (section 5.5); the graph then
 says "It has been put on the case's graph." or "It could not be put on the case's graph. Nothing has
 changed, and there is nothing you need to do." A Viewer sees the five with no button. An item you may
-not see is never among them (R201).
+not see is never among them.
 
-**The page** uses the window's width. **The title row** holds the page's heading and the jumps to the graph's own pages,
-on one line.
+**The page** uses the window's width.
 
-**The case's views.** Every page of a case opens with the case's name and its views as tabs. On the views themselves the case's
-name is the page's main heading, and the view's own name (the graph's title, say) the heading under it: **Graph**, this page,
-**Map**, the case's graph as it stands now, on a map (section 5.3), **Timeline** (section 5.4), **Board** and
-**Submitted data** (what this case has added to the board, and where each item stands; it needs the right to
-investigate); a screen reader names
-them *Views of this case*. Under them, *This case* links to **Where to start**, **Reports** and **Case settings**, with the
-case's other pages under **Tools**; each is offered only if your rights open it. Dates chosen on the graph's
+**The case's views.** Every page of a case opens with the case's name and its views as tabs: **Graph**, this page,
+**Map**, the case's graph as it stands now, on a map (section 5.3), **Timeline** (section 5.4), **Field intelligence**, the case's sketches
+(section 5.14), and **Submitted data** (what this case has added through sketches, and where each item stands; it needs the right to
+investigate), then **Reports**, **Dossiers** and **Case ▾**. A screen reader names them *Views of this case*. Each is offered only if your rights open it. Dates chosen on the graph's
 timeline go with **Graph** and **Map**. All are plain links, so they work from the keyboard and without scripts.
 
-**Search this case** ("People, numbers, places, documents"; section 5.5) is at the end of the row of links at the top, before
-**Your account**; outside a case the same place searches your cases. That row and the protective marking above it stay at the top of
-the window as you scroll. **The case bar**, under them, says where you are and has **Ask AI about this case**, which opens Ask
-beside the graph (section 6), with "Answers are suggested by AI. Check them against the case before you rely on them.", and
-**About this case**.
+**Search this case** ("Search this case or the help") is in the row under the header, beside **Ask AI about this case**; outside a case the same
+place searches your cases. That row and the protective marking above it stay at the top of
+the window as you scroll. **The case bar**, to its left, says where you are and has **About this case**; **Ask AI about this case** opens Ask
+(section 6), with "Answers are suggested by AI. Check them against the case before you rely on them." in the panel beside the graph.
 
-**The jumps**, on the title row, are the graph's own pages (a screen reader names them *Work with this case's graph*), each a link
-that works without scripts. **Where to start**, **Find connections**, **Find paths** and **Saved views** are on the row itself, each
-named in full for a screen reader; **Tools** opens the rest, and works without scripts too. In full:
-**Where to start: the most connected items and starter questions** (section 5.1), **Build a query, with
-measures and cross-filter (query builder)** (section 5.10), **Explore the case**, **Find connections
-between two items** (section 5.8), **Find paths between two items**, **Add many items to the graph by
-their identifiers** (section 5.5), **Saved views, each with its matrix view** (section 5.13),
-**Neighbourhood risk of an item**, **Connection strength** (section 5.12), **History and restore**
-(section 5.9). The live graph itself needs the right to investigate: without it, the case's graph is the
-same "not found" page as a case you cannot see, with nothing drawn, and none of these pages is opened. The query builder's link promises measures and a cross-filter, which the query builder does
-not have.
-
-**The toolbar**, one or two rows across the graph, starts with **Draw your graph**: '"Draw your graph" opens a whiteboard: sketch people,
-places and links freely, then turn any of them into case data.' (section 5.14). With scripts on it also
-has **Layout** (Organic, Radial around selected node, Hierarchical, Circular, Group by type,
-Force-directed tree or Clustered bubbles), **Grid**, **Show previous positions**, **Clear the graph**,
-**Bubbles by** (entity type or community), **Labels** and **Icons** (both "Kept in this browser only:
-never sent, and not part of the case."), **Show links among the view** and **Export the chart**.
+**The graph's pages** are reached from **Tools ▾** (section 5.2's list: **Query builder** (section 5.10), **Find connections** (section 5.8), **Find paths**, **Neighbourhood risk of an item**, **Connection strength** (section 5.12)) and from **Case ▾**: **Where to start** (section 5.1), **Add items from a list** (section 5.5) and **History and restore** (section 5.9). Each is a link that works without scripts. The live graph itself needs the right to investigate: without it, the case's graph is the
+same "not found" page as a case you cannot see, with nothing drawn, and none of these pages is opened.
 
 **The canvas** is as tall as the window allows under what is above it on a first view, and grows with a taller window. **The
-legend** sits on the canvas, in a corner (**Move the legend** moves it to the next): the item types on the graph, each with how many,
-then the link types, each with its count. **Zoom in**, **Zoom out** and **Fit to view** sit at its lower left, and the selection bar
+legend**, **Key**, sits on the canvas: the item types on the graph, each with how many,
+then the link types, each with its count. **Zoom out**, the percentage, **Zoom in**, **Fit to view** and **Full screen** sit at its lower left, and the selection bar
 at its foot. The drawing keeps a margin inside the canvas's edges, so an item is not hidden under them.
 
 **The graph needs scripts.** Without them the page says "The live graph needs scripts switched on." and
@@ -550,10 +571,10 @@ points to the case's map, which lists every item on the case's graph by name.
 **Selecting.** Click an item; Ctrl-click, or Space from the keyboard, adds or removes one. The selection
 bar then says how many are selected and offers, as your level allows: **Expand** (one item, an Editor),
 **Show links** (two or more, an Editor), **Remove from the case** (an Editor; not for an item drawn on a
-whiteboard; it never touches the dataset), **Clear**, and **Undo select what is lit** after a selection made from the
-timeline. With exactly two selected, someone who may resolve records, at Editor, also has **Link as the
-same** and **Mark as not the same**, each asking "Why?" (required, kept with the change, up to 1,000
-characters). **Remove from the case** and **Clear the graph** take items off the case's graph for everyone in
+sketch; it never touches the dataset), **Clear**, and **Undo select what is lit** after a selection made from the
+timeline. With exactly two selected, someone who may resolve records, at Editor, also has **Mark as not the
+same**, asking "Why?" (required, kept with the change, up to 1,000 characters); it works for any two items you can
+see. (To say two items are the same, draw a **Same as** on a sketch.) **Remove from the case** and **Clear the graph** take items off the case's graph for everyone in
 the case ("Nothing is deleted from the data."), and **Show hidden links** brings back links you hid.
 **The Selected item** box, at the top of the Inspector in the side column, names the item, its type and its group; an Editor who
 may edit the graph sets or removes its **Picture** there, with its marking and legal basis.
@@ -562,7 +583,7 @@ may edit the graph sets or removes its **Picture** there, with its marking and l
 counted first. One that would add more than **500** nodes asks first ("Large expansion"): **Add all**,
 **Expand by** one type with its count, or **Cancel**. One past the graph's own limit is refused ("This
 expansion is too large", "Nothing has been added."), with **Expand by one relationship instead** and
-**Run as a batch job**. There are no saved views: a slice of a case is kept in a dossier. Expanding needs
+**Run as a batch job**. A case keeps no saved views: a slice of a case is kept in a dossier. Expanding needs
 the Editor level and the right to investigate; without either the page says so and adds nothing.
 
 **A batch job** runs the same expansion on the server as you, reading only what you may see, and keeps
@@ -607,7 +628,22 @@ match at the case's strictness. What is shown as one is worked out for you alone
 hidden from you joins nothing. When someone else on the case changes the strictness, your graph shows it in full when
 the case is loaded again; an expansion brings it only for the records it adds. Under the graph, **Match
 strictness** says which it is; an Editor or Author changes it to **Strict**, **Balanced** (where a case
-starts) or **Broad**. **Why are these shown as one?**, on such an item, explains it.
+starts) or **Broad**. **Why are these shown as one?**, on such an item, explains it: the group's records, where each
+came from and how sure, then the reasons in plain words.
+
+**Why we think so.** On a same-as link (reach it with L, then press \\), **Why we think so** shows how sure the match
+is against the case's strictness, each field compared side by side with how much it pushed the score up or down, and
+what made the match (the matching engine, its rules and its weights). It never shows a value you could not already
+see on the graph. Then:
+
+- **Confirm, the same person** sends a **Same as** to **Submitted data**, on your own *Confirmed matches* sketch,
+  for another analyst to verify. Nothing takes effect until then, the records always stay separate, and a watch on
+  them is told only once the link is verified and merged.
+- **Not the same** asks why, and is recorded with your reason. For a probable match, if a later run changes the
+  score, the match is shown to you again; what you said is shown as **You said**.
+- **Explain the cluster** lists the group's records, where each came from and how sure, with the reasons in plain
+  words. If you may ask a model, a line marked **Suggested by AI** follows: check it against the records before you
+  rely on it.
 
 **Groups and ranking.** **Communities** groups closely linked items (**Collapse all**, **Expand all**, or
 `G` on an item). **Ranking: measures such as betweenness**, under the graph, ranks what is drawn by a
@@ -629,38 +665,27 @@ none; otherwise it is the graph's: "Nothing is on the graph yet, so there is not
 on the graph has a dated event, so there is nothing to play." ("… a dated event in these dates, …" with
 dates chosen). If when the case's items were first seen could not be read, it says "When this case's items
 were first seen could not be read just now, so there is nothing to play." Items with dated events put on
-the graph later bring **Play**, without reading again (the visual sweep's F02).
+the graph later bring **Play**, without reading again.
 
-**The side column** is the window's height, held in view as the page scrolls, and scrolls on its own. It holds four
-panels, **Inspector**, **Metrics**, **Query builder** and **Find connections**, each with Hide and Show, Full width and
-Normal width, Move up and Move down, and Resize.
-Only the Inspector has anything in it yet (section 5.6): the other three say "Nothing to show here yet.",
-and their work is on the graph's own pages, under **Work with this case's graph**. Ask beside the graph
+**The Analyse panel** is the side column, the window's height, held in view as the page scrolls, and it scrolls on its own. It has **Narrow**, **Full width** and **Hide**. It holds the **Inspector** (section 5.6, with **Arrange** to move it), **Analyse** (section 5.2) and **Ranking** (opened from **Tools ▾**). Ask beside the graph
 sits at the top of the Inspector.
 
-**Under the graph**, three folds, each saying what it holds: **Matrix view: the graph's items and links, as two
-tables** (section 5.11), **Match strictness** with its setting ("Match strictness: Balanced") and **Saved views of
-this case** with how many ("2 saved views", or "none yet"). **Hide this section** hides them all, so the graph and its
-side column are the focus.
-
-**Saving a view** keeps the selection, and the links between it, as a view of this case (section 5.13): give
-it a **Name of the view** and **Save the view**. A view holds at most 10,000 items. The case's graph is
-unchanged.
+**Under the graph**, two folds, shown under **Show 2 more sections: Matrix view, Match strictness (Balanced)**: **Matrix view: the graph's items and links, as two
+tables** (section 5.11) and **Match strictness** with its setting ("Match strictness: Balanced"). Under them, **Back to this case** and **Back to Home**.
 
 **Not on this page yet:** a lasso, a menu by right-click, and a way to select a link with the pointer (from
 the keyboard, `L` steps through the focused item's links).
 
 ### 5.3 The map
 
-<!-- needs a new capture: shows the old map before 0.7.5's pages -->
-![The map, with sites, boundaries and hotspot cells](images/user/06-map.png)
+![The map: the places on the case's graph now on the basemap, a site's plan, and the side column with Throw-overs, Places, Trail, Hotspots, Boundary, Layers and Keys](images/user/06-map.png)
 
 **The graph now, on a map.** The **Map** tab (section 5.2) opens "‹case›: the graph now,
 on a map": "The places among the items on this case's graph now, as you may see them, on the case's basemap. Nothing on
-this page changes the graph." The **Graph** tab goes back. Under the map, **Items on the graph now** lists every item on the
+this page changes the graph." The **Graph** tab goes back. The map page shows the number of places, of links drawn and of events, and **Maps and sites** (top right, section below). Beside the map, a **Side column** (with **Narrow** and **Hide**) has seven tabs: **Throw-overs**, **Places**, **Trail**, **Hotspots**, **Boundary**, **Layers** and **Keys**. **Throw-overs** offers four numbered steps, each a button, and the map follows: **1. Where and when** (opens Hotspots), **2. Who was near** (Boundary), **3. Play one morning** (Trail) and **4. Who is behind it** (takes the people, numbers and vehicles found to the graph), with the throw-overs counted by place. What the last steps find is inferred from where and when people and vehicles were read: a lead, not a finding. The map has the same timeline strip as the graph (section 5.4). Under the map, **Show 4 more sections** opens **Items on the graph now**, **The links between places on the case's graph**, **Find a place** and **Gazetteers**. **Items on the graph now** lists every item on the
 graph, with its **Type** and whether it is **On the map** ("Yes" or "No map position"). Someone without the right
 **Investigate** sees the items listed and no places drawn, and is told which right draws them. The case map
-is always the case's own: there is no map of a saved view, as there are no saved views (R146). The case's
+is always the case's own. The case's
 parts (**The case map**) open it. A place you may not see is not drawn, not listed and not counted.
 
 **The map.** With scripts on, the map is drawn on the case's basemap, with **Zoom in**, **Zoom out**,
@@ -706,10 +731,7 @@ has **Show on the map**, which centres the map on it; if more match than are lis
 places match: say more of the name." Under **Gazetteers**, someone who holds the right to run pipelines
 adds a gazetteer to the case's dataset, or removes it.
 
-**Site plans.** **Site plans**, on a page of its own, holds pictures of a site placed on the map by four
-points, with a grid whose cells are places in the case. **Add a site plan** takes three steps: upload the
-plan's picture, place its four corners on the map, then draw its grid (1 to 50 rows and columns). Adding
-one needs the right Edit graph and the Editor level on the case.
+**Maps and sites.** **Maps and sites**, a link on the case map, has two tabs. **Choose a map** offers **Streets**, **Plain**, **High contrast** and **A site plan** (where one is pinned); **Use this map** keeps your choice for you, in every case. **Sites** lists the case's site plans, each a place with its own plan, such as a prison, pinned to the map so items inside it sit in the right wing or yard. **Site plans**, among the case's own pages, opens the same list. **Add a site** takes four steps: **Name and marking**, **The plan** (a PDF, PNG or JPEG), **Pin it to the map** (by three matching points, unless the file already holds map coordinates) and **Check** of the fit. Adding one needs the right Edit graph and the Editor level on the case.
 
 #### The trail
 
@@ -751,7 +773,7 @@ through, nothing is shown, not even part of the answer, and the page says what t
 
 **The case's timeline** is the case's **Timeline** view (`/cases/timeline?case=…`), a page of its own that
 works without scripts and needs the right to investigate. Its tabs, *Show the timeline*, are **Over time**,
-**By weekday and hour** and **List**; times are in UTC.
+**By day and hour** and **List**; times are in UTC. Beside them it says how many events there are and over what dates. At the left, **Kinds of event** has a tick box for each kind with its count and **Show these kinds**; **Only events with** has a drop-down of items (**Any item**) and **Show these events**; **Dates** has **From** and **To** and **Show**, with **Type exact dates** folded under them. **Speed** (**Slow**, **Normal: a week a second** or **Fast**) and **Play** step through the events a week at a time; without scripts, **Show one week at a time** does the same with **Previous week** and **Next week**.
 
 - **Over time** counts the case's events by the day ("Counted by the day."), or by the hour when they all
   fall on one day ("Counted by the hour."). When the case has events on more than 60 days it counts them in
@@ -760,25 +782,23 @@ works without scripts and needs the right to investigate. Its tabs, *Show the ti
   figures; periods with no events are not listed. Past 26 periods the table shows 26 a page, says
   "Showing periods 1 to 26 of ‹N›.", and has **Next page** and **Previous page** under *Pages of the
   periods*; every bar is still drawn on every page, and the dates, kinds and item you chose are kept from
-  page to page (the owner's R208).
-- **By weekday and hour** is a grid of the case's events, each cell an hour of a day of the week.
+  page to page.
+- **By day and hour** is a grid of the case's events, each cell an hour of a day of the week.
 - **List** lists the events, newest first, a page at a time.
 
 **Show a window of dates** (**From** and **To**) narrows each view to those dates; **Show the whole case**
 undoes it, and **Show these dates on the graph** takes the window to the graph. A case with no dated
 events says "This case has no dated events."
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![The timeline: daily events across the case](images/user/14-timeline.png)
+![The timeline: the kinds of event to show on the left, and the case's events in a lane for each kind, counted in 7-day periods](images/user/14-timeline.png)
 
 **The strip under the graph** (section 5.2) is the case's timeline beside the graph; the **Timeline** page above is the same figures on a page of their own. On the strip, **Over time** counts the case's events by the day. **Choose dates**, under **More**, takes the dates you type; with scripts on, drag across the chart to choose a span, and drag the handles of the strip under it, or press it, to zoom. Everything outside the dates is **dimmed, never removed**, on the graph and the map alike. **Show the whole case** removes the dates. **Play** shows the network as its events happen, at 0.5 to 8 times, with **Pause** and **Back to the start**.
 
 **Select what is shown.** With dates chosen, **Select what is shown** replaces your selection with every node that has a link with at least one event in the dates, its two ends included. A link is *lit* when it has such an event; a node is lit when a lit link touches it. **Undated links are never lit**: a link with no event has no date to fall in the dates, and there is no setting to include them. The selection bar says so ("Lit in 5 Jan – 30 Apr 2026: undated links are not included") and offers **Undo select what is lit**, which gives back the selection you had; it is offered while the selection is still exactly the lit nodes. If nothing is lit, the selection is left alone and it says so. Dates are UTC. Without scripts, **Choose dates** is a form under **More**, and the button is shown once dates are chosen.
 
-**Save as a view**, pressed with the lit nodes selected, keeps them as a view of the case (section 5.13).
+**Save as a trend.** On the timeline page, **Save as a trend** keeps the kinds shown, counted by week and split by kind, as a trend (it needs the right to run analysis). Under **Save as a trend** the page says what it will save, over how many weeks ("A trend counts back at most 104 weeks."; at most twelve kinds), and gives **The trend's title** (it starts as "Kinds of event by week") and **Save as a trend**. A trend keeps the length of time, not the dates, and counts every event of the kinds, not only those with a chosen item. Trends are read in Figures (section 9).
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![By day and hour: weekday against hour of day](images/user/15-timeline-weekly.png)
+![By day and hour: the kinds of event on the left, and the weekday-against-hour grid, darker where there are more events, with the same figures as a table underneath](images/user/15-timeline-weekly.png)
 
 **By day and hour** shows the same events as a grid of weekday against hour, for habits and routines. It always draws the case's whole range. Hours and days are UTC.
 
@@ -788,12 +808,11 @@ events says "This case has no dated events."
 
 ### 5.5 Search
 
-<!-- needs a new capture: shows the rail and banner before ADR-145 Amendment 15 -->
-![Search: suggestions after two characters](images/user/16-search.png)
+![Search results in a case: In this case and Everything you can open, the filters, and each person found with why it matched, its source, its marking and whether it is on the graph](images/user/16-search.png)
 
-**Search this case**, in the service row at the top of every case page (and **Search** on a narrow window, which opens the page with the box), searches the records the case reads, by names, identifiers and titles, as you: press Enter or **Search**. On the graph, `/` moves to the box from anywhere that is not a field. Outside a case the same box searches your cases by name. A phone number or account reference is read the same way however you type it, so `07700 900640` finds the number held as `+447700900640`. A search is not a list of suggestions: it opens the **Search results** page.
+**Search this case**, in the service row at the top of every case page (its box says "Search this case or the help") (and **Search** on a narrow window, which opens the page with the box), searches the records the case reads, by names, identifiers and titles, as you: press Enter or **Search**. On the graph, `/` moves to the box from anywhere that is not a field. Outside a case the same box searches your cases by name. A phone number or account reference is read the same way however you type it, so `07700 900640` finds the number held as `+447700900640`. A search is not a list of suggestions: it opens the **Search results** page.
 
-**The results page.** The page **Search results** has two tabs, **In this case** and **Across your cases** (which looks at case names alone); its summary line says what was searched, in which case and datasets, and how many
+**The results page.** The page **Search results** has two tabs, **In this case** and **Everything you can open**; its summary line says what was searched, in which case and datasets, and how many
 records match as the Conduit counts them (the total of the types ticked), "(counts may be incomplete)"
 when the Conduit cannot be sure. Each
 type of record has its own heading and its own table, with a count: the results are sorted by type, then
@@ -803,15 +822,23 @@ reference", or "Family name, sounds like 'Smyth'", the sounds-like and spelt-lik
 alone), **Source**, **Marking** (the classification only), **On the graph** (*Yes*, *No* or *Added in this
 case*, for a record submitted in the case and not yet merged) and an action: **Show**, for a record that
 is on the graph, or **Add to the graph**, for one that is not, offered from Editor on the case. A
-**Documents** link opens the documents that mention the record.
+**Documents** link opens the documents that mention the record. On a person, **Records of this person** opens the person page (below). Tick 2 to 25 results and **How are these connected?** ("Choose 2 to 25 results.") finds how they connect.
 
-The box above the tables, **Filter the results**, narrows the list: **Show**, a tick for each type with its count (none
+![Everything you can open: results for “Vance” in every case you can open, each with its kind, why it matched, its datasets and the cases it is in, with Show and Probable matches beside](images/user/27-search-everything.png)
+
+**Everything you can open.** The second tab, and the search box on **Home**, search people, phones, vehicles, places and cases in every case you can open, not only the case you are in. The page says "Results for “…” in every case you can open." and lists each result with its kind, its name (a link: a person opens their page in the first case they are in, anything else opens on that case's graph) and one line saying why it matched and which datasets it is in, ending "· in" the cases it is in, each a link. Records that are probably the same person are shown as one, tagged "N records, probably the same person", with **See why**; a case whose name holds your words says your level on it and what it reads ("You are the Author · reads …"). Beside the results, **Show** ticks the kinds to list, **Cases** among them, and **Probable matches** chooses **Group at Balanced** (the default), **Group at Strict** or **Don't group**; press **Filter** to apply them. Results come 20 a page. On this page the search bar at the top searches everything again; a search it refuses, such as one with no words, is said above the results and beside the bar. Nothing from a case you cannot open is found, named or counted. With nothing found the page says "No people, phones, vehicles, places or cases match “…” in the cases you can open." Opened from a case, **In this case** goes back to that case's search. Home's box searches everything only if your role lets you search records; otherwise it searches your cases by name and the help guides. Outside a case, on other pages, the search box at the top searches your cases by name and the help.
+
+The box beside the tables narrows the list (it updates as you choose where scripts run; otherwise press **Filter**): **Show**, a tick for each type with its count (none
 ticked shows every type), and **Where from**: **Everything**, **The dataset only**, or **Added in this case only**.
 **More filters** folds the dates (**From date** and **To date**) and the datasets away, open when one is set. Results come 20 a page,
-with **Next page** and **Previous page**. A record the result names that could not be read is said, as in
+with **Next page** and **Previous page** (the page says "Showing 1 to 20 of 51"). A record the result names that could not be read is said, as in
 "1 of its 2 records could not be read.", never left out in silence. With nothing found the page says
-"No records match '…'." Where Ask & Chat is offered to you, a last line, "Ask a question about '…'
+"No results for ‘…’ in this case", with what to try. Where Ask AI is offered to you, a last line, "Ask a question about '…'
 instead", opens its page with your words in the question box, sending nothing until you press **Ask**.
+
+![The person page: the name, 1 record, Grouped at Balanced. Nothing is merged., what the records say and the records, with In your cases and Linked to beside](images/user/28-person.png)
+
+**The person page.** A result that is a person opens **Person**: the name, how many records there are ("1 record", or "N records, probably the same person") and "Grouped at Balanced. Nothing is merged." (or Strict, or "Not grouped"). **What the records say** gives what they hold; **The records** is a table of **Record**, **From**, **How sure**, **Where** and **Actions** (**Show on the graph** where the record is on this case's graph, **See why** for a match). Beside it, **In your cases** lists the cases the person is in, each a link, and **Linked to** lists what the records are linked to. Only records in cases you can open are listed or counted. A record from another case has **Bring into this case**. It asks **Which of your sketches** the copy goes on and its grade, and says that this case's readers will see the copy, whether or not they can open the case it came from; the copy does not name that case. A copy goes on your sketch as *Added*, linked as the same as the record you started from, and another analyst verifies it; nothing is merged. It needs the rights to submit data and to investigate and the Editor level on this case. Without a sketch of your own, the page says so, with **Make a sketch**. A record already brought is tagged "Brought in, as Added".
 
 A search can be at most 200 characters. A longer one is refused, saying the limit and how many
 characters yours has, and is never cut short: shorten it and press Enter again. Other refusals come in
@@ -849,8 +876,7 @@ The box is never shown an identifier back, only counts.
 
 ### 5.6 The Inspector
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![The Inspector on an incident: the selected item, its details, its provenance and its links](images/user/17-inspector.png)
+![The Inspector with a person chosen on the graph: the item's type, name and marking, its details, its nine links named, and Expand and Provenance, with the chosen item ringed on the graph and the bar of what you can do with it underneath](images/user/17-inspector.png)
 
 The **Inspector** is the first panel in the live graph's side column (section 5.2). With nothing selected
 it says "Select an item or a link on the graph to see it here."
@@ -863,7 +889,21 @@ links in the case's graph** (how many of each type, or "It has no links in the c
 shares its contacts** and, for someone who may trace ownership, **Neighbourhood risk** ("Its score from
 the case's alerts near it, on a page of its own."). Under **Who shares its contacts**, choose **Ask who
 shares contacts by ‹type›** for one kind of link at a time: it lists who shares at least two of the item's
-contacts, the ten who share most first, with **Show more** up to fifty.
+contacts, the ten who share most first, with **Show more** up to fifty. An Editor of the case, who may
+investigate, also has **Add to the case** beside each person listed: it adds the person, the contacts they
+share and the links between them, and says how many items and links were placed ("Case history records
+it."). If they would not all fit, none is added, and the page says so. A person you add while the item is
+selected then reads **In the case**; the mark is kept only until you select another item, and someone who was
+already in the case before still shows **Add to the case** (adding them again places nothing and says so). A
+Viewer sees the list without the button.
+
+On an item a model found (its **Source** says "Inferred by a model, not yet confirmed"), an Editor who holds the
+rights to confirm what a model found and to investigate has **Confirm this item**, beside **Expand** and **Provenance**. It
+asks "Confirm that ‹name› is right?" first: you are saying you checked it against its source; it is then
+drawn as a solid item, with your name and today's date, and any judgement that relied on it is flagged for a
+second look. **Confirm it** does it; **Cancel**, or Escape, does not. If someone confirmed it first, or you may no
+longer see it, the page says so and changes nothing. Both are reached by Tab and used by Enter; both need the
+page's script.
 
 **The selected link** shows its **Details** (**Type**, **From**, **To**, **Marking**, **Dates** and its
 properties); its **History** of changes ("This link has not been changed." when there are none); its
@@ -875,7 +915,7 @@ same-as link, and adds a note with **Add a note**; only a note's writer may chan
 `prison_number`). The Inspector shows no item id and no link type id. A link whose other end is not on the
 graph names that end in words rather than by its id.
 
-**Left out for now**, at the end of every selection, says what the Inspector does not show yet: "Left out
+**Left out**, at the end of every selection, says what the Inspector does not show: "Left out
 of this panel for now: a link's strength explained, judgements and an item's own picture." It shows
 no **source file or row** (the file and row a record came from); where a hotlist match came from is on its alert (section 7.5). Without scripts, the page says
 "This item's details and links are on the live graph.", and an item opened there has **Play on the map**; the map says
@@ -883,8 +923,7 @@ when it is not one of the graph's people or vehicles.
 
 ### 5.7 Metrics
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![Metrics: a ranking by betweenness](images/user/20-metrics.png)
+![Metrics in the Analyse panel: the most connected items with their link counts, then the links that are the only way between two groups of items](images/user/20-metrics.png)
 
 **Metrics** ranks what is drawn by degree, weighted degree, betweenness, eigenvector, PageRank,
 clustering coefficient, the clique metric, connection strength or shared-attribute rarity (§5.12),
@@ -893,8 +932,7 @@ value — dim, never remove. A metric is shown as size, never as colour.
 
 ### 5.8 Find connections
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![Find connections: two people, and the routes between them](images/user/18-find-connections.png)
+![Find connections with routes found: two people chosen from the matches, and "Vance, Callum and Ellery, Marcus are 1 degree apart" with the route, Visited, and the choice to show routes at 2 degrees](images/user/18-find-connections.png)
 
 Choose a **From** and a **To** — by search, or the node you have selected — and **Find connections**
 says how many degrees apart they are and lists the routes at that distance, then widens one degree
@@ -905,21 +943,15 @@ from From. **Find paths**, under **Tools**, gives the shortest paths between two
 
 ### 5.9 History
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![History: each named step, with Restore](images/user/11-history.png)
+![History of a case: each named step and when it was made, with Restore, or Cannot be restored](images/user/11-history.png)
 
-**History** lists what you did to the view as named steps — "Expanded 36 nodes from 1 seed", "Opened
-an alert" — with how much each drew. **Restore** goes back to any of them. "Last change" on the
-canvas toolbar opens it too. An edit to the case's brief appears as "Edited the brief" and cannot be
-restored (section 4).
+**History and restore**, under **Case ▾**, opens "History of ‹case›": "Restoring a step sets the case's graph back to how it was then." A table lists the changes in the order the case records them, with **Step** (named, such as "Expanded 36 nodes from 1 seed", "Opened an alert" or "Started the graph from an item"), **When** (UTC) and **Restore**, which goes back to that step. An edit to the case's brief ("Edited the brief") or its purpose and questions ("Edited the purpose or questions") says "Cannot be restored" (section 4). **Case history**, a separate page among the case's parts, lists everything that happened in the case: its steps, dossiers and data.
 
 ### 5.10 The query builder
 
-The **query builder** is a page of its own, **Query builder: ‹case›**, opened from the live graph's
-**Build a query, with measures and cross-filter (query builder)** (section 5.2); the graph's side column
-has a Query builder panel, but it is empty for now. "Draw the pattern you are looking for, part by part. It
+The **query builder** is a page of its own, **Query builder: ‹case›**, opened from **Tools ▾** on the live graph (**Query builder**) or from the **Query** tab of the Analyse panel (section 5.2). "Draw the pattern you are looking for, part by part. It
 is counted before it runs, and nothing is added to the case's graph until you say so." The page works
-without scripts. It has no measures and no cross-filter, whatever its link says.
+without scripts. It has no measures and no cross-filter.
 
 - **Add a part**: choose the **Type of the part**, then **Add the part**. A pattern holds at most 26 parts.
   Under **Find an item to pin**, find an item by its words and **Pin in the pattern** to fix a part to it.
@@ -960,8 +992,7 @@ A drawn pattern becomes an alert rule over several items in Rules and alerts (se
 **Matrix view**, a fold under the live graph (section 5.2; **Matrix view: the graph as two tables** jumps
 to it), shows the same graph as two tables: **Items** and **Links**. It is the way to work through the
 graph with a screen reader, or whenever a list reads better than a picture. It is drawn from the live
-graph, so it needs scripts; without them, each saved view has its own matrix view as tables, on its own
-page (section 5.13).
+graph, so it needs scripts.
 
 - **Items** has a row for each item on the graph: its **Name**, **Type**, **Marking**, **Source** and how
   many **Links in view** it has. **Links** has a row for each link: the **Link**, **From**, **To**,
@@ -1053,69 +1084,65 @@ its author could not read.
 
 ### 5.13 Saved views
 
-A **saved view** is a saved lens on the case: what was drawn, its filters and its period. It is never a
-copy: there are no branches, and nothing in a saved view changes the case.
-
-- **Saving.** Select what matters and choose **Save as a view** in the selection bar; name it under
-  **View name** and **Save view**. A new saved view is yours alone.
-- **Finding them.** **Saved views (n)**, on the case line, opens the **Saved views** panel: on the case's
-  own screen it is the one route to them, and the **Cases** panel, from **All cases**, still lists each
-  case's saved views. The list starts with **The whole case**,
-  marked *Open now* when no saved view is open, and offering **Open** (*Open the whole case*, to a screen
-  reader) while one is, which does what **Back to the whole case** does. Then each saved view you may see,
-  with its *Private* or *Shared* tag. One saved under the name the Glass gives a selection ("Selection of
-  3 nodes") is told apart by a second line: its first item, as you may see it, and when it was saved
-  ("‹first item› · saved 14 Nov 2026, 12:01"), or when it was saved alone ("Saved 14 Nov 2026, 12:01").
-  The one open now is marked *Open now* and offers no **Open**; the others offer **Open**, and to the
-  person who saved them **Share with the case** and **Delete** ("Delete this view? Nothing on the case is
-  deleted with it."). Before you have any it says "No views yet. Select nodes on the canvas and choose
-  *Save as a view*."
-- **Opening one** reads the case through it, read-only. The case line says so: "Saved view: ‹name›", its
-  *Private* or *Shared* tag, **Details ▾** and **Back to the whole case** (the GOV.UK back link in that
-  look). Nothing is drawn over the graph, so it does not move when a saved view opens or closes.
-  **Details** opens over the graph and says how many of its items could not be shown when any could not,
-  "Nothing in a saved view changes the case.", and, for a saved view opened from an alert, "From alert
-  ‹title›" with **← Back to the alert**. Esc
-  closes it. A saved view opened from an alert also offers **← Back to the alert** on the case line itself.
-  Focus moves to the saved view's name on the case line; **Details** is the next Tab, then **Back to the
-  whole case**, which returns focus to **Saved views (n)**. An action that would change the case says
-  instead "This is a saved view: nothing in it changes the case. Go back to the whole case to change it."
-  With no saved view open the case line ends "Whole case".
+A case keeps no saved views of its own: the graph has no **Save as a view** and no list of saved views. What you want to keep of a case, a slice of its graph with your reasons, goes in a dossier (section 9), and what you want to keep drawn goes on a sketch (section 5.14). A view that was saved before still opens, read-only, on a page of its own that says "A saved view of this case, as the people who may see it saw it when it was saved. Nothing on this page changes it." It shows the items and links as a graph, with their tables, and nothing in it changes the case.
 
 ### 5.14 Drawing boards
 
-A **drawing board** is where you write down what you know that the data does not yet say: you
+A **drawing board** is a **sketch**: where you write down what you know that the data does not yet say. You
 declare a person, an account or a place, and draw the links between them. What you draw goes into
 the case's own **analyst layer**: it is read with the case's dataset but never written into it, and
 no other case can see it or infer it. The analysis canvas never draws.
 
-**Opening a board.** The case's parts list offers **Whiteboards in this case**: the boards you may see, your own and those shared with the case, each *Visible only to you* or *Visible to everyone in the case*. **New whiteboard** asks for a **Board name** (1 to 200 characters), then **Make the board**. A new board is yours alone until you **Share with the case** ("Everyone on the case can then see this board, and what is on it at their own level. Sharing cannot be undone."); on a board someone else drew you read it. **Delete this board** asks first ("What was drawn on it stays in the case.") and **Delete board** confirms. An open board shows **Suggested from documents** (what a read of the case's documents found, each with **Place on the board**), the board, and **Your board**, which says where a chosen item stands. A key, **What the outlines mean**, says what each outline is: *In the dataset (or merged into it)*, *Added on a board, not yet verified*, *Verified by another analyst*, *Rejected, with a reason*. The same items and links are always in the tables under the picture, **The board in tables**.
+**Opening a sketch.** The case's **Field intelligence** tab opens **Sketches in this case**: "The sketches of this case you may see: your own, and those shared with the case. Nothing is drawn on this page." The table has **Sketch**, **Who can see it** (*Visible only to you* or *Visible to everyone in the case*), **Drawn items** and **Made**. **New sketch** asks for a **Sketch name** (1 to 200 characters), then **Make the sketch**. A new sketch is yours alone until you **Share with the case** ("Everyone on the case can then see this sketch, and what is on it at their own level. Sharing cannot be undone."); on a sketch someone else drew you read it. **Delete this sketch** asks first ("What was drawn on it stays in the case.") and **Delete sketch** confirms. An open sketch shows, at the left, **Add to this sketch** (**Find an item already in this case**, with **Search**) and **Suggested from documents** (what a read of the case's documents found, each with **Place on the sketch**; "None waiting." when there is nothing), the sketch itself under its name with **Add an item**, **Draw a link**, **Same as…** and **Arrange**, and at the right **Your sketch**, which says where a chosen item stands and counts what is *added*, *verified*, *rejected* and *merged* on it, with **Open Submitted data**. A key, **What the outlines mean**, says what each outline is: *In the dataset (or merged into it)*, *Added on a sketch, not yet verified*, *Verified by another analyst*, *Rejected, with a reason*. The same items and links are always in the tables under the picture, **The sketch in tables**, and under **About this sketch** (**Who can see it**, **Made**).
 
-**A drawing as a case of its own.** On the cases page, **New case or drawing** has **Start a drawing**: **What are you drawing?** and **Which dataset is this about?** (one of your unit's datasets; a drawing always belongs to a case, so it needs one), then **Start drawing**. It makes a case called "Drawing: ‹what you drew›", with you as Author, and its board.
+**A drawing as a case of its own.** **Start a drawing**, beside **New case** on **Your cases**, asks **What are you drawing?** and **Which dataset is this about?** (one of your unit's datasets; a drawing always belongs to a case, so it needs one), then **Start drawing**. It makes a case called "Drawing: ‹what you drew›", with you as Author, and its sketch.
 
-**Zooming the board.** The board's picture has one control, shared with the report canvas (section 9),
+**Zooming the sketch.** The sketch's picture has one control, shared with the report canvas (section 9),
 above it: **Zoom out**, the percentage, **Zoom in**, **Fit to view** and **Full screen**. The steps are 25, 50,
 75, 100, 125, 150, 200, 300 and 400 per cent; **Fit to view** returns to 100. The picture scrolls inside its
-region when it is wider than the page. In **Full screen** the board fills the window and the marking stays
+region when it is wider than the page. In **Full screen** the sketch fills the window and the marking stays
 on screen; the page's side column is hidden, and **Exit full screen (Esc)** is the control's last button.
 **Esc** first clears a selection and then leaves full screen. Everything is a button, reached by Tab and
 pressed with Enter or Space, and where scripts are off the control is not drawn and the picture is shown
 whole at its own size.
 
-**Drawing.** **Add an item** (or a double-click on the board with scripts on) asks you to choose what kind of item it is (the kinds are the case's model's; for another, a Data Engineer adds the type), then what you call it, its handling marking, its grade (source, intelligence and handling) and where it comes from in a **Source note**. Without a note it says "Give a source note: where this comes from." **Add to board** places it, "‹name› added to the board, with a watch for it". Dragging an item moves it. To draw a link, use **Draw a link** (or drag from the ● on an item): choose the **Type of link**, **From**, **To** and **What the link says**, then **Draw the link**. A link may join a drawn item to a loaded one; the loaded item is untouched. When no type fits, leave the type unchosen, type a name under **Or a new kind of link** and say **Why no kind of link fits** (section 5.15). **Arrange** lays the board out, with **Hierarchy** taking the item you chose as the top; **Undo** undoes the last Arrange or the last Add, one step.
+**Drawing.** **Add an item** (or a double-click on the sketch with scripts on) asks you to choose what kind of item it is (the kinds are the case's model's). If you hold the right to propose types, type one that is not on the list under **Another type**: a type on the list, typed in any letter case, is that type; any other is a new type, and the page says it is shown in this case alone until another analyst has checked it and a data engineer has added it. A new type asks **What kind of thing is it?** (Person, Object, Location, Event or Organisation) and **Why is a new type needed?**, each required. Without that right, only the listed types can be chosen, and the page says to ask a Data Engineer. Then it asks what you call it, its handling marking, its grade (source, intelligence and handling) and where it comes from in a **Source note**. Without a note it says "Give a source note: where this comes from." **Add to sketch** places it, "‹name› added to the sketch, with a watch for it." Dragging an item moves it. To draw a link, use **Draw a link** (or drag from the ● on an item): choose the **Type of link**, **From**, **To** and **What the link says**, then **Draw the link**. A link may join a drawn item to a loaded one; the loaded item is untouched. When no type fits, leave the type unchosen, type a name under **Or a new kind of link** and say **Why no kind of link fits** (section 5.15). **Arrange** lays the sketch out as **Tidy**, **Organic**, **Hierarchy** (taking the item you chose as the top), **Cluster by type** or **Circle**; **Undo** undoes the last Arrange or the last Add, one step.
 
-- **The marking ceiling.** A board says the highest marking it may hold. An item, an edit or a
+- **The marking ceiling.** A sketch says the highest marking it may hold. An item, an edit or a
   picture marked above it is refused, in words.
-- **The marking ceiling, again.** A picture or an item marked above the board's ceiling is refused, in words.
 - **Your own items only.** You edit the items you drew, with **Change**, and **Withdraw** them instead of deleting: "Links and pictures drawn to it are withdrawn with it. Nothing is deleted." Withdrawing ends its watch, and the record of it is kept.
-- **Pictures.** **Attach a picture** takes an upload (**The picture's file**: a PNG, JPEG, WebP or GIF) or **one of this board's pictures** already on it, **Use this picture**. A reader not cleared for the picture sees none.
-- **Suggested matches in the case's data.** Where a drawn item may be the same as something loaded, the board lists the pair as a suggestion, not a match: **Yes, they are the same** keeps a link in this case, nothing is merged, and **Yes, keep them apart** says the opposite. Neither changes the loaded item.
-- **Same as….** With two items or more on the board, **Same as…** asks for a **First item** and a **Second item**, then **Submit as the same**: "Submitted as the same, for another person to check." Each stays as it is; nothing is merged.
+- **An item in use is locked.** An item that a judgement or a dossier uses can't be withdrawn, and nor can one whose
+  drawn link or picture is used. The sketch says "This item can't be withdrawn. A judgement or a dossier uses it." The
+  sentence is the same for everyone: it does not say which judgement or dossier, and you are told even if you cannot read
+  it. A judgement can't be removed, so an item it uses stays locked.
+- **Pictures.** **Picture**, beside one of your own items, offers **Upload a picture** (**The picture's file**: a PNG, JPEG, WebP or GIF) or **Or choose one of this sketch's pictures** already on it, **Use this picture**. A reader not cleared for the picture sees none.
+- **Suggested matches in the case's data.** Where a drawn item may be the same as something loaded, the sketch lists the pair as a suggestion, not a match: **Yes, they are the same** keeps a link in this case, nothing is merged, and **Yes, keep them apart** says the opposite. Neither changes the loaded item.
+- **Same as….** With two items or more on the sketch, **Same as…** asks for a **First item** and a **Second item**, then **Submit as the same**: "Submitted as the same, for another person to check." Each stays as it is; nothing is merged.
+- **Show what is linked to it.** In **Your sketch**, choose an item and **Show what is linked to it**: the items one
+  link away, as you may see them, are placed on the sketch, and "3 linked items placed on this sketch." says how many. Nothing is
+  added to the dataset. One press places at most 50: if more are linked, nothing is placed and it says how many ("212 items are
+  linked to it, more than the 50 one expand places. Search the case and place the ones you want instead."), and **Add to this
+  sketch** is the way to place the ones you want. If nothing more is linked (or what is linked is on the sketch already) it says so;
+  if the item is no longer on the sketch, or you may not see it, it says so; and if you lack the right to submit data or to
+  investigate, or the Editor level on the case, it says which. With scripts on, the panel says **Choose an item** until you
+  choose one on the picture, and the control then shows for it; with scripts off it is always shown, with its own choice of item.
+  Undo does not take the items placed off: the banner's **Take these 3 off again** does, while the sketch is as that press left it
+  (once an item or a link is placed, drawn, withdrawn or taken off, the offer goes, and each item is taken off on its own instead).
+- **Take off this sketch.** An item from the dataset on your sketch comes off it again with **Take off this sketch**: in the
+  sketch's panel when the item is chosen, and in its row of **Loaded items on this sketch**. It comes off this sketch only; the
+  dataset, the case and your other sketches keep it, and you can place it again. If you drew links to it on this sketch, the sketch
+  first says how many go with it ("1 link you drew to it on this sketch will be withdrawn with it.") and asks once; a withdrawn link
+  is kept, not deleted. Items you drew keep **Withdraw** instead. If the item is no longer on the sketch, or a link to it has been
+  promoted or verified, it says so and nothing is taken off. If a link you drew to it is used by a judgement or a dossier, it is
+  locked, and the sketch says "A link drawn to it on this sketch can't be withdrawn: a judgement or a dossier uses it. Nothing was
+  taken off." **One case is wrong in 0.7.7:** if a judgement or a dossier starts to use one of those links at the same moment as
+  you take the item off, some of its links may already have been withdrawn, and the item stays on the sketch, but the sketch still
+  says "Nothing was taken off". Look at the sketch again to see which links are left. A fix is planned for 0.7.8.
 - **Who may draw.** You need the rights to submit data and to investigate, and the Editor level on the case.
 
-**What you draw is submitted data.** Each item you draw on a board is submitted data: another person checks it, and it is merged into the dataset from Load data. A board has no **Promote…** any more. **Promotions from this board** still lists a promotion sent before submitted data began, as *Waiting for review*, *Committed*, *Rejected* or *Reverted*, and one waiting is still reviewed by one of the dataset's Authors who may review promotions, never by you.
+**What you draw is submitted data.** Each item you draw on a sketch is submitted data: another person checks it, and it is merged into the dataset from Load data. A sketch has no **Promote…**. **Promotions from this sketch** still lists a promotion sent before submitted data began, as *Waiting for review*, *Committed*, *Rejected* or *Reverted*, and one waiting is still reviewed by one of the dataset's Authors who may review promotions, never by you.
 
-**From the graph: Add to a board and Attach evidence.** On the case's graph, an item's menu (open it with \\ on the
+**From the graph: Add to a board and Attach evidence.** (The graph's menus say *board* for a sketch.) On the case's graph, an item's menu (open it with \\ on the
 selected item) and an item open in the Inspector offer **Add to a board** and **Attach evidence…**; a link offers **Add to
 a board**, which places both of its items. Each asks **Which board**: your own boards, the one you opened last first, or
 **A new board** with its name. **Add to the board** places the item as it is in the data ("‹name› added to the board.");
@@ -1138,34 +1165,35 @@ When no type fits a link you draw on a drawing board (section 5.14), name a new 
 submitted for another person to check and used on this case at once, marked proposed, while a data
 engineer of the dataset decides it in the Ingest Studio's **1 Model** (added to the draft domain
 model, or declined); the person who proposed it never decides it. The case has no page of its own for
-link types any more, and the graph no longer offers **Define a new link type**.
+link types.
 
 ## 6. Ask & Chat: questions to the model
 
-<!-- needs a new capture: shows the old rail and drawer; the page is now a case page (hand-off 037) -->
-![Ask & Chat (named Questions in this picture): ask about the documents in this case](images/user/12-questions.png)
+![Ask AI about this case: what the answer comes from, and your conversations in this case (taken while no model was ready)](images/user/12-questions.png)
 
-**Ask & Chat** is a page of the case, **Ask & Chat** under the case's name; the case bar's **Ask AI about this case** opens it beside the graph (section 5.2), and the case's parts list offers **Ask a question**. It asks the deployment's model about the **whole case**: the case is searched with your question's own words, as you, so it finds things by their names and words, not by what they mean; a question of more than 200 characters is refused, with what to do instead. Under the box, **Check what will be read** shows, before anything is sent, what your question would read ("Will read: …") and which model would answer it ("Will be answered by …"), and sends nothing to the model. **Ask** sends the question and waits: the model may take up to 15 minutes, so keep the page open and press **Ask** once. It answers from the documents and **graph facts** only, citing each: **Draws on** names a document. A document the search found is read whole when it is on the case's graph and by the passage found when it is elsewhere in the case; each other record found is a source, cited as `[S-n]`. With no document to read it answers from the links and events, and says so under the answer. Asking needs Editor.
+**Ask & Chat** is a page of the case, **Ask AI about this case**: the case bar's **Ask AI about this case** opens it, and the case's parts list offers **Ask a question**. It says "Ask a question in your own words. The answer comes from what you can see in this case, with its sources. You can also ask how to use ‹the service›: then it reads only the help guides." Home's **Ask AI** (section 3) opens the same kind of question over the help guides alone. Asking needs Editor. When it reads the whole case, a question of more than 200 characters is refused, with what to do instead: shorten it.
 
-Every answer carries **Suggested by AI**, with the AI mark, and the line "Check it against the case before you rely on it." Under it, a line says which model answered and what was read.
+**Starting.** A question has a box, **Your question** (at most 2,000 characters), and two choices beside it. One is the model (see **Which model answers**, below); the other is **what it reads**: **Everything on the graph** ("Every item, link and document on your graph."), **The whole case** ("Finds things by their names and words, then reads what it finds.") or the service's help ("The help guides ... No case data is read."). Where you began from items chosen on the graph, "Asking about the ‹n› items you chose on the graph, and the links around them." is offered with **Ask about the whole graph instead**. **Ask** sends the question and waits: the model may take up to 15 minutes, so keep the page open and press **Ask** once; the page says "A local model can take a few minutes: you can leave and the answer will be here." and "Questions and answers are recorded and may be reviewed." It answers from the documents and **graph facts** only, citing each: each sentence of an answer carries its source numbers, each a link to its row in **Sources**, and a sentence with no source is marked "No source". A search over the whole case uses your question's own words, as you, so it finds things by their names and words, not by what they mean. With no document to read it answers from the links and events, and says so. Asking needs Editor. While no model is ready, the page says "No AI model is ready to answer questions yet. A model is offered once it has finished downloading and answers. Try again in a few minutes." in place of the box.
 
-**The conversation.** The case's questions are listed on the page oldest first, each question a heading, with when it was asked, its answer and what the answer drew on. Anyone who can open the page reads them; only a reader who may ask is offered the question's box (with **Check what will be read** and **Ask**). Where the box is not offered, the page says why: the right it needs (the right to ask the model a question, which an administrator gives), or the Editor's or the Author's level on the case (an Author of the case gives it), or that no model is set up that may read this case (an administrator sets one up in Settings, under Models).
+Every answer carries **Suggested by AI**, with the AI mark, and the line "Check it against the case before you rely on it." Under it, a quiet line says which model answered, whether the question "Stayed on this service" or "Left this service", and how long it took. Under the answer, **Revise** lets you change what was read and ask again (it keeps both versions, as tabs), **Cite in a dossier** and **Suggest to the sketch** use the answer elsewhere, and **Wrong?** marks it (below). **How this was answered** shows the steps it took and a checklist of the seventeen safeguards, each *met*, *flagged* or not applicable for this answer, with **How Ask AI is kept safe** explaining them.
+
+**The conversation.** **Your conversations** lists your own, each a link with when it was asked and how many questions it holds; **New conversation** starts another, and a follow-up carries its conversation with it. **Asked by others in this case** lists the case's other questions that you may read. Only you can continue your own. Others on the case can read a question only if they may see everything it read. Where the box is not offered, the page says why: the right it needs (the right to ask the model a question, which an administrator gives), or the Editor's or the Author's level on the case (an Author of the case gives it), or that no model is set up that may read this case (an administrator sets one up in Settings, under Models).
 
 **What it proposes.** Under an answer, **Proposed by the model** lists what the model suggests adding. A proposal is a suggestion, not a fact, and each says so in words: *proposed by the model, not yet reviewed*. A reader who may review (the right to add files and extract from them, and Editor or Author on the case) is offered **Accept as inferred**, which adds it to the case marked as the model's until a person confirms it, and **Reject**, which adds nothing. A proposal already in the dataset says so and has no buttons; one someone else has already reviewed says that. The page says once what was done ("Accepted, inferred: …" or "Rejected: nothing was added to the case.") and takes you back to that answer.
 
-**An answer's items.** Under an answer whose markers stand for items, **Show all on graph** puts every item they stand for on the case's graph and takes you to it; a person who may not change the case's graph is told so in words. What it cannot show, a record you may not see or no longer held, or a link whose two ends you cannot both see, is told only as a count ("3 of this answer's items could not be shown."), never which. Past the graph's limit it adds nothing and says so ("Too many for the canvas: … Nothing was added; Save as a view, under the answer in Ask & Chat, keeps them all."). **Save as a view** then opens the *Save as a view* form, named "Answer: " and the question (cut at a word after 72 characters), or "Answer from Ask & Chat" when there is no question; saving says "Saved as a view: ‹name›. Open it from Saved views." It is a saved view of the case, private to you until shared, and **Saved views (n)** counts it (section 5.13). An answer whose markers stand for links alone offers only **Show all on graph**.
+**An answer's items.** Under an answer whose markers stand for items, **Show all on graph** puts every item they stand for on the case's graph and takes you to it; a person who may not change the case's graph is told so in words. What it cannot show, a record you may not see or no longer held, or a link whose two ends you cannot both see, is told only as a count ("3 of this answer's items could not be shown."), never which. Past the graph's limit it adds nothing and says so ("Too many for the canvas: … Nothing was added."). An answer whose markers stand for links alone offers only **Show all on graph**. Items an answer cites that are not on the graph have **Bring onto the graph**.
 
 Each marker in an answer (a graph fact, `[G-n]`, or a record the search found, `[S-n]`) is a link. Choosing one opens, under the answer, a box saying what the marker stands for and what **Show on the graph** would change, with that button and **Close**; any other action on the page closes it. Read aloud, each marker's name ends with the marker itself, so you can say the marker you see to choose it.
+
+**Wrong?** Under each of your own answers, beside the model's name, **Wrong?** marks the answer as wrong; it needs the right to ask the model and the right to investigate, at any level on the case, and is never offered on someone else's answer. The answer then says **Marked as wrong**, with the line "Your administrator sees how many answers each model had marked, never your name", and **Undo** takes the mark back. The mark changes nothing in the answer; it is counted, by model alone, in Audit's **Ask AI: answers marked wrong** (the administration guide). If the server does not answer, the page says the mark may or may not have been saved: look at the conversation before you try again.
 
 **Ask beside the graph.** On the graph, **Ask AI about this case** opens **Ask AI about this case** at the top of the side column (section 5.2): the latest answer with its question, the question's box for someone who may ask, **Show on the graph** for the answer's items and a link to **The whole conversation, on the Ask page**. After an answer, **Try:** offers up to three pairs of the items it cites as links into the Analyse panel (**Asked through AI**). An answer asked there comes back to the graph.
 
 **Graph facts.** Along with the documents, the model is given a numbered, plain account of the graph; each link among its items is a fact, `[G-1]`, `[G-2]`, with its type, its two ends by name, its first and last date, how often it occurred, its dataset's label and whether it is direct or inferred. It holds only what you may see, and never an identifier of the system. It has no path facts: a question about a connection is answered from the links it holds. The documents and the graph facts share one limit. Over it, the question is refused, saying how many characters each came to and the limit, and that nothing was sent: ask about something narrower. Nothing is trimmed. An answer is shown later only to someone who could see every item it was built from, so a reader cleared lower does not see an answer built on events above their clearance. A fact the model cites that was not in the account it was given is dropped, and the page says how many of the model's claims could not be matched to what it read.
 
-**Which model answers.** The page offers no choice of model: your administrator chooses the model for the deployment, in Settings, under Models. Where a provider other than the deployment's own is enabled, whether it answers is decided for each dataset, never by the person asking: an administrator decides, for each dataset, whether its material may be sent to a provider at all (never, only to one under contract, or to any). Every dataset starts at "never", so until your administrator changes yours, every question is answered by the deployment's own model. **Check what will be read** names the model that would answer, or says "No engine may answer this question." **"Answered by …".** Under each answer, a small line says which engine and model produced it, for example "Answered by Gemini (gemini/gemini-2.5-flash)" or "Answered by this deployment's own model (granite4:micro)". It is what the deployment says it used. An answer kept before engines were named says "The model that answered was not recorded."
+**Which model answers.** The model's chip beside the question lists the models you may use, in two groups, **On this service** and **Subscriptions**, with one marked **Recommended** ("Chosen by your administrator."); one that may not answer is shown with its reason. Your administrator chooses the deployment's model, in Settings, under Models. Where a provider other than the deployment's own is enabled, whether it answers is decided for each dataset, never by the person asking: an administrator decides, for each dataset, whether its material may be sent to a provider at all (never, only to one under contract, or to any). Every dataset starts at "never", so until your administrator changes yours, every question is answered by the deployment's own model; where no engine may answer, the page says "No engine may answer this question." **"Answered by …".** Under each answer, a small line says which engine and model produced it, for example "Answered by Gemini (gemini/gemini-2.5-flash)" or "Answered by this deployment's own model (granite4:micro)". It is what the deployment says it used. An answer kept before engines were named says "The model that answered was not recorded."
 
 **On a deployment with a GPU.** Where your administrator has given the deployment's own model an NVIDIA graphics card (GPU), that model answers much faster than on a computer's processors alone. It is the same model, so its line reads "(granite4:micro)" as before, unless your administrator chose another. Nothing else changes: the same material stays in the deployment, and the same checks decide which engine answers.
-
-*Not in this release:* **Ask the model about these…** on a selection, and a choice of what to read (the selection, the graph or the whole case): the page reads the whole case.
 
 To ask in words for a pattern rather than an answer, use **Ask to search** in the query builder (section 5.10).
 
@@ -1178,31 +1206,40 @@ Super user preset), and each page checks again the right its own work needs, say
 ("‹What› needs ‹right›. Ask an administrator to give it to you."). The [developer guide](developer-guide.md)
 goes further into the domain model and what each step of a pipeline does.
 
-### 6a.1 Opening Load data on a case
+### 6a.1 Opening Load data
 
-Load data works through a case, on the dataset the case loads into. Open it from the case: a new case's
-banner has **Open Load data for this case**, and a case's empty timeline has **Load data for this case**.
-Opened from the top bar or from Home, with no case, it says only "Open a case to load data: it works on the
-dataset the case loads into."; it has no way yet to choose a case from there, so go to the case first.
+Load data works on a dataset directly, not through a case. Choose **Load data** in the top bar. It opens
+on the first of your unit's datasets: "Your unit's datasets. Load data works on a dataset directly, not
+through a case." **Change dataset** moves to another dataset of your unit, **Who can work on it** says who
+may, and **New dataset** makes one (it needs Edit pipelines). A unit with no dataset says "Your unit has no
+dataset to load data into yet."
 
-Each page is headed "Load data · ‹dataset›", with a line saying where the dataset stands: its domain model,
-its sources, how many pipelines it has and how many are untested, its last run, and how many of the model's
-types are mapped. "Working through the case “‹case›”: what loads here goes into ‹dataset›." **Dataset**
-and **Switch dataset** move to another dataset one of your cases loads into. A case that loads into no
-dataset says "This case loads into no dataset".
+Every page is under the line "Load data, in order:", seven steps, each with where it stands (*Done*, *Not
+started* or *Not known*) where the page can say:
 
-Load data's places are numbered in the order the work is done: **1 Model**, **2 Sources**, **3
-Pipelines**, **4 Runs** and **5 Releases**. **1 Model** says how many link types are proposed and waiting
-(section 5.15). **Roles, teams and Authors** lists your roles and your rights.
+1. **Domain model**: what the dataset may hold.
+2. **Data sources**: where the data comes from.
+3. **Data mappings**: map, test and set rules.
+4. **Lists**: reference lists and screening lists.
+5. **Runs and schedules**: load, undo, release.
+6. **Data submissions**: from analysts' cases.
+7. **Provenance reports**: where it all came from.
+
+The menu down the side lists the pages of the step you are on, and the other steps as links. Load data's
+first page, **Where this dataset stands**, says which step is next and offers **Build the next pipeline for
+me** when a file is waiting for one. **1 proposed link type waits for you in Proposals and versions** says
+how many link types analysts have proposed (section 5.15).
 
 ### 6a.2 Sources: bringing data in
 
-**2 Sources**: "Each source is registered once, with its marking, legal basis and refresh; every pipeline
-that reads it inherits them." **Source tables** lists each source with its **File**, **Marking**, **Legal
-basis**, **Version** and **Refresh** ("By hand", "When a file matching … arrives", or "Paused: ‹why›").
-Reading it needs the right to add files.
+**2 Data sources**: "A source is declared once and can feed any number of pipelines." The list gives each
+source's **Source** name, its **Columns** (**See the columns**), its **Marking**, its **Refresh** ("By hand",
+"When a file matching … arrives", or "Paused: ‹why›") and its **State** (*Registered*). A file in the
+dataset's folder that no source reads is *Not registered yet*, with **Register**. Reading the list needs
+the right to add files. The side menu has **Sources**, **Connect a source**, **Cloud storage and other
+services**, **A source and its settings**, **Profile of a source** and **Markings and handling codes**.
 
-- **Register a source** takes four steps: **Connection** (a file, or an SQL database, an API, JSON files,
+- **Register a source** (a link under the list) takes four steps: **Connection** (a file, or an SQL database, an API, JSON files,
   an S3 bucket or Athena), **File** or **What to read**, **Governance and refresh**, and **Check and
   register**: "Nothing is written until you register. The source is then profiled, masked by its marking."
   Governance asks for the **Classification**, **Handling code**, **Originator**, **Owning unit**, the
@@ -1211,7 +1248,7 @@ Reading it needs the right to add files.
 - **Files loaded but not registered**: "These files are in the dataset's folder, but no source reads them
   yet. A pipeline can read a file, but it carries no marking until it is registered." **Register these
   files** asks each file's name, marking and legal basis, then **Register the files**.
-- **Start a pipeline from a file** opens **Connect**: "Connect asks three things of every source: where
+- **Start a pipeline from a file** (a link under the list) opens **Connect**: "Connect asks three things of every source: where
   the data is, the handling marking on it, and the legal basis for processing it." Choose the
   **Connector** (a format with no reader yet is marked "(not yet available)"), and where the data is: a file
   already on the server, a path or address, or one **From your computer** with **Upload the file** (at most
@@ -1224,8 +1261,13 @@ Reading it needs the right to add files.
   **Refresh now**.
 - **Files added to the dataset**: images, video and text added straight to the dataset, each a Document
   with its own marking, with **Add files**.
-- **Screening lists**: **Subscribe this dataset**, **Stop reading this list**, **Import a list**, **Refresh
-  now** and **Schedule**. Rules and alerts shows the lists read-only (section 7.10).
+- **Screening lists** (a link under the list, and under step 4, **Lists**): **Add a screening list**,
+  **Subscribe this dataset** or **Stop reading this list**, **Refresh now**, **Schedule**, and **Import rows
+  for one of this dataset's lists**; **Import a list** brings in a new one. Each list shows its **Kind**,
+  **Template**, **Version**, **Entries**, **Last import**, **Refreshed** and whether it is *Subscribed*.
+  "Each list is imported once for the deployment. This dataset's rules and lookups read only the lists it
+  subscribes to." Rules and alerts shows the lists read-only (section 7.10). **Reference lists**, also
+  under **Lists**, are on the Domain model page.
 
 **Not there yet:** **Re-profile** on a source's page only reloads the page, and **Open in a pipeline**
 opens the list of pipelines without making one from the source. **Profile** leads nowhere further: go on
@@ -1233,18 +1275,26 @@ from **3 Pipelines**.
 
 ### 6a.3 Pipelines
 
-A **pipeline** is a set of steps that loads one source into a dataset. **3 Pipelines** lists the pipelines
-loading the dataset, each with its **Status** (*draft* or *deployed*) and **Version**; choose one to see
-its steps. **Add a pipeline**, on the **Dataset map**, starts one from **Connect** (section 6a.2). The
-**Dataset map** also sets the **Run order**, and **Load this dataset** runs each deployed pipeline in that
+A **pipeline** is a set of steps that loads one source into a dataset. **3 Data mappings** has two tabs,
+**Dataset map** and **Pipeline editor**, and the side menu adds **Test before loading** and **Load
+rules**. The **Dataset map** draws the sources on the left, the domain model on the right and the pipelines,
+in the order they run, between them ("29 of 37 types are mapped"); choose any of them to see its detail.
+**Run order** lists the pipelines by stage, each with its state (*Deployed*, *Draft* or *Not run*) and its
+last run. **Add a pipeline: start by connecting its source** starts one from **Connect** (section 6a.2).
+**Change the run order** sets the order, and **Load this dataset** runs each deployed pipeline in that
 order, one at a time, as you: "A Pipeline that fails stops the Pipelines that run after it. The rest carry
 on." That needs the right to run pipelines.
 
-**Building a pipeline.** A draft opens in the editor, for someone above Viewer on the case. Its steps are
-boxes: **Source**, **Lookup**, **Join**, **Filter**, **Derive**, **Union**, **Dedupe**, **SQL transform**,
-**Fuzzy match**, **Map**, **Load** and **Domain model**. **Add to the pipeline** adds one; **Join two
-boxes** and **Add the line** connect them; **Apply step settings**; **Remove from the canvas**; then **Save
-the pipeline** or **Discard changes**. A deployed pipeline is not changed in the editor: "open a new
+**Building a pipeline.** A draft opens in the **Pipeline editor**, for someone who holds Edit pipelines. Its
+steps are boxes: sources, transformations (**Lookup**, **Filter**, **Derive**, **Dedupe**, **Join** and
+more, under **Show all**) and the domain model's items and links. Drag one onto the canvas from **Add to the
+pipeline**, or press it; join two by pressing the dot on the right of one box and then the dot on the left
+of the next. **How to build a pipeline** and **Keys** are on the page. The same changes are also made by
+form, under **Change the pipeline by form** (**Add to the pipeline**, **Join two boxes**, **Add the line**,
+**Apply step settings**, **Remove from the canvas**). **Rename** names the pipeline, **Use the suggested
+mapping** fills it, **Fold every box** tidies the canvas, **Save the pipeline** and **Discard changes** keep
+or drop the work, and **Finish and return to the dataset map** leaves. **Guided** and **Expert** are two
+ways to edit. A deployed pipeline is not changed in the editor: "open a new
 version of it to change it", with **Reopen for editing** on Deploy.
 
 - **What this pipeline makes**: each **Entity type** it writes, and what to do **When a record matches**
@@ -1259,47 +1309,65 @@ version of it to change it", with **Reopen for editing** on Deploy.
 
 **Test, then deploy.** **Test**, **Deploy as v‹n›** and **Deploy and run now** are offered once the
 pipeline is saved ("Save the pipeline first: Test and Deploy use what is saved."). Nothing is deployed until
-**Test** passes; **Run the test** needs the right to verify pipelines. **Deploy** sets a deployed pipeline's
+**Test** passes. **Test before loading** says "A test reads the source and runs the pipeline without changing the dataset. Nothing loads until the test passes and you confirm."; **Test it** needs the right to verify pipelines. **Deploy** sets a deployed pipeline's
 schedule and folder watch, with **Run now**. **Load rules** chooses which of the case's rules judge this
 pipeline's loads and what a hit does, with **Save the load rules**.
 
-**Not there yet:** the **3 Pipelines** page is drawn without Load data's heading and places, and says
-"This page only shows pipelines. Changing a pipeline on these pages comes with Load data's pages." even
-above the editor, which does change it.
-
 ### 6a.4 Runs and promotions
 
-**4 Runs**: "One row per deployed pipeline, one cell per day. Choose a cell for that day's run reports."
-Each cell says whether the day's run succeeded, needs a person, is running, was scheduled and not yet run,
-was skipped or missed, or did not happen, and how many rows it held. From here: **Run now or schedule**
-each pipeline (on Deploy), **External orchestration and quota** (to mark a pipeline owned by an outside
-orchestrator, **Mark owned externally**, and **Take it back**), **Analyst promotions** and, for someone who
-may merge datasets, **Merge this drawing into a dataset**.
+**Runs and schedules** (step 5) has **Runs**, **One run, and undoing it**, **Run now and schedules**,
+**Releases**, **Promote to live** and **Publish and export** (section 6a.6). **Runs**: "Open a run to see
+what it did and how to undo it." It lists **Every run, newest first**, each with its **Pipeline**, **When**,
+**Added**, **Changed**, **Removed**, who **Started by** it and its **Result**. Under **By day** is "One row
+per deployed pipeline, one cell per day. Choose a cell for that day's run reports." Each cell says whether the
+day's run succeeded, needs a person, is running, was scheduled and not yet run, was skipped or missed, or did
+not happen. From here: **Run now or schedule** each pipeline, **External orchestration and quota** (to mark a
+pipeline owned by an outside orchestrator, **Mark owned externally**, and **Take it back**), **Promotions from
+cases** and **Read the runs again**.
 
-- **Analyst promotions**: what analysts promoted from a whiteboard (section 5.14), each *Waiting for
+- **Promotions from cases**: what analysts promoted from a whiteboard (section 5.14), each *Waiting for
   review*, *Committed*, *Rejected* or *Reverted*, decided with **Approve and commit** or **Reject with a
-  reason** by someone who may review promotions.
-- **Reverting a load is not a button.** Someone who may revert loads is shown the command an operator runs,
-  with the Conduit stopped (developer guide, section 6.4).
+  reason** by someone who may review promotions. It is also in step 6, **Data submissions**, with **Review
+  submitted data** and **Drawn merges**; **Merge this drawing into a dataset** is there for someone who may
+  merge datasets.
+- **A run stopped for its size can be let carry on.** One run's page says *Waiting for someone to allow its size* when it would have changed more rows than the dataset's load rules allow one run. Someone who may run pipelines sees **Allow its size and run it again**, then "Run it again, allowing its size this once?" and **Allow it and run**; the run is read again from the same file and starts as a new run in their name, linked from the old one, and the limit stays for every other run. A run already allowed says by whom and when; a pipeline changed since, a run someone has already started again, a composite or drawn dataset and rows above your clearance are each said on the page. **Change the load rules instead** goes to Load rules. It works from the keyboard and with scripts off.
+- **Undoing a run is a button.** Open the run (**One run, and undoing it**). Someone who holds Revert loads
+  gives **Why are you undoing it?** (500 characters at most, kept in the audit and shown to the analysts) and
+  chooses **Undo this run**. It takes the run's items and links out of the dataset; the run stays in the list
+  as *Undone* and cannot itself be undone: load again instead. A run that loaded rows above your clearance
+  can be undone only by someone who may read all of them. For operators, the page also shows the command that
+  does the same with the Conduit stopped (developer guide, section 6.4).
 
 ### 6a.5 Held rows
 
 A rule that runs before each load commits may hold the rows it hits for a person to review. Load data's
-card on Home counts them ("3 rows held for review"), and a run's cell says how many it held. They are
-decided in Rules and alerts, under a rule's **Held rows** (section 7.7): **Release and load** or
-**Reject**, with a reason. Only rows at or below your marking are listed.
+card on Home counts them ("3 rows held for review"), and a run's page lists the rows it held. They are
+decided in Load data, on **Held rows**, a page of step 5 reached from a run that held rows (**Back to runs**
+returns): "Rows a check could not judge before its load committed, held out of the dataset's graph for a
+person to review. A release loads them now, as they would have been; a rejection keeps them as the record
+of what was refused. Only rows at or below your marking are listed." **Release and load** or **Reject**, with a
+reason. Section 7.7 says more.
 
 ### 6a.6 The domain model and releases
 
-**1 Model** holds the dataset's domain model: **Open a draft**, **Save draft**, **Discard draft** and
-**Make this draft live**, with **See the version history** and **Reference lists**. A link type an analyst
-proposed (section 5.15) is decided there: added to the draft model, or declined.
+**1 Domain model** has **The model**, **Proposals and versions** and **Probable-match rules**. It says which
+version is live and whether a draft is open ("Live: version 4", "Draft open: version 5"), with **See the
+impact**, **Make live**, **Discard draft**, **Show YAML**, the packs it is **Built on** (with **Save the
+starting point**), the **Entity types** and **Link types** (each with **New entity type** and **New link
+type** forms), the model **as a diagram**, and its **Versions**, with **See the version history**.
+**Reference lists** are under step 4, **Lists**. A link type an analyst proposed (section 5.15) is decided on
+**Proposals and versions**: added to the draft model, or declined. So is an entity type proposed on a sketch
+(section 5.14), shown as **New type: ‹name›** with the class it **Sits under** and why it was proposed:
+**Add to the draft model** asks what it sits under, the analyst's choice already chosen ("‹name› chose Object.
+You can change it."), and a reason. Neither is decided by the person who proposed it.
 
-**5 Releases**: "A release carries this dataset's domain model, its published pipelines and its reference
-lists' definitions to another environment, as YAML. It never carries a credential, loaded data, case
-membership, an owner, or a licensed screening list's rows." **Read the folder**, **Check the release** and
-**Import as drafts** bring one in: "Everything imported is a draft." Exporting needs Edit domain model and
-Publish pipelines; importing needs Edit domain model and Edit pipelines.
+**Releases** (step 5): "A release is a named set of this dataset's model, pipelines and lists, so the same
+set-up can be moved to another environment or kept as a record." It lists the releases exported from or
+brought into the dataset. To make one, use **Publish and export**. "A release moves between installs as a
+file: export it on this install, then, on the live install, **Promote to live** shows what would change and
+brings it in." A release never carries a credential, loaded data, case membership, an owner, or a licensed
+screening list's rows. "Everything imported is a draft. Make the model live on its own page when it is ready." Exporting needs Edit domain model and Publish
+pipelines; importing needs Edit domain model and Edit pipelines.
 
 ## 7. Rules and alerts
 
@@ -1311,15 +1379,14 @@ Publish pipelines; importing needs Edit domain model and Edit pipelines.
 
 ### 7.1 The Rules and alerts place
 
-<!-- needs a new capture: shows the old place before 0.7.5's pages -->
-![Rules and alerts: the alerts, with a hotlist alert open](images/user/09-monitoring.png)
+![Rules and alerts opened from the top bar: what raises an alert, and Choose a case to see its alert queue](images/user/09-monitoring.png)
 
 **Rules and alerts** (key `R`) is the place for alerts. "Rules and alerts is open to people with the right"
 it names; without it, the page says which rights would open it. Opened from the top bar, with no case, it
 says "Choose a case to see its alert queue." and lists your cases. Every other page in it works on the
-case you chose. The first page says what raises an alert: "An alert rule raises an alert when the case's
-data matches a pattern. A watch is a saved pattern of yours, checked as new data loads and on a schedule if
-you set one. A hotlist raises an alert when a value you are watching appears in the case's data."
+case you chose. The first page says what raises an alert: "A rule raises an alert when the case's data
+matches a pattern. A watch checks a pattern on a schedule. A hotlist raises an alert when a value you are
+watching appears."
 
 Down the side of every page:
 
@@ -1328,6 +1395,9 @@ Down the side of every page:
 - **Alerts**: **Open alerts**, the queue (below), and **Closed alerts**;
 - **Reports**: **Figures**, **Trends**, **Published** and **Data feeds**
   (section 9).
+  With no case chosen (on **Open alerts** or **Closed alerts** before you pick one), **Alert rules** and
+  **Reports** are still in the menu, under "Choose a case first": each link lists the cases you may
+  open, and the one you choose opens that page.
 
 **One queue holds every alert you may see.** The **Alert queue**: "The alerts the service sends you for
 this case. This page only shows them." **An alert concerning anything you cannot see is neither shown nor
@@ -1379,7 +1449,7 @@ Who may see an alert is said at the top of its page, after its kind and severity
 - **Only its owner**: a hotlist kept to its owner, a drawn item's alert, and a rule kept just for its
   author.
 
-**A rule kept just for you is yours alone** (the owner's R202 and R208). Nobody else in the case reads it:
+**A rule kept just for you is yours alone**. Nobody else in the case reads it:
 to them it is not there, in the list, on its page, in **Changes to this case's rules** or in the audit,
 administrators included, and its alerts and counts are yours alone. Only you change it, test it or retire
 it; another person who tries is told "A rule kept just for one person is changed, tested or retired by them
@@ -1453,15 +1523,40 @@ It lists its **Versions** ("It has no versions yet." for a new one), and a sched
 steps, DMN for the decision.", with **Download as BPMN** and **Download as DMN**, each recorded in the
 export ledger; only a rule written as a sentence, for one dataset, has them. **Show its alerts** opens the
 case's queue. **Changes to this case's rules**, the rule audit, is offered to the case's Authors and
-administrators who may read it (it never shows another person's rule kept just for them), and **Held rows** (§7.7) to an Editor or Author who may read them.
+administrators who may read it (it never shows another person's rule kept just for them). The page's foot also links to **Changes to rules**, **Held rows** and **Screening lists**. Held rows are decided in Load data (§7.7).
 
 Rules made from the typology templates (§7.9) and rules for the whole deployment, made before these pages,
 are listed here and still run; these pages make neither.
 
+![A running rule's page: what it looks for, when it runs, Active, and Stop this rule](images/user/30-rule-stop.png)
+
+**Stopping a rule.** Anyone who may deploy a rule in the case may also stop it: an Editor or Author of the
+case who holds Deploy alert rules, the person who wrote it included. On a running rule's page **Stop this
+rule** asks first, "Stop ‹name›?": it raises no more alerts, for anyone in the case; its open alerts stay
+open, and still need closing; it can't be started again (to run it again, write a new rule). **Stop this
+rule** there stops it at once, with no second person ("The rule is stopped. It raises no more alerts."), and
+**Keep it running** goes back. The rule then reads *Stopped*, with the day; it is kept, with its stop among
+its **Versions**, and the stop is in **Changes to this case's rules**. A run already under way when it is
+stopped finishes, and what it finds is still raised; the next does not start. A draft waiting on the rule is
+left as it is and can no longer be deployed. In a case whose dataset is drawn, an Author of the case may stop a rule and an Editor may not,
+until the drawing is merged.
+
+A rule for every case is stopped only by two administrators. One asks (**Ask to stop this rule**); it keeps
+running meanwhile ("You asked to stop this rule. It keeps running until a second administrator approves.").
+A second administrator sees "An administrator asked to stop this rule. It keeps running until you decide.",
+with **Approve: stop the rule** ("The rule is stopped in every case. Alerts already open stay open.") or
+**Turn down**, which asks "Why are you turning it down?" (the person who asked sees it). The one who asked
+may **Withdraw the request**, at the level they asked with (an Editor or an Author of the case): the rule
+goes on running. Turning down someone else's request needs the case's Author. Everyone else is told
+"This rule covers every case. Only an administrator can ask to stop it, and a second one approves."
+
+A rule kept just for you that an administrator paused says "An administrator paused this rule. It raises no
+alerts while it is paused.", with **Start it again** for you, when you are the case's Author ("The rule is
+running again, for you alone."). Each of these is offered only to someone the service would let do it.
+
 ### 7.5 Hotlists, and rules over several items
 
-<!-- needs a new capture: shows the old Watches tab before 0.7.5's pages -->
-![Watches: hotlists, monitors, and the alerts they raise](images/user/13-watches.png)
+![All alert rules: every alert rule of the case, hotlists and watched patterns among them, with its state, severity and the alerts it raised](images/user/13-watches.png)
 
 **Your watches are kept in Alert rules**, and their alerts are in the one queue.
 
@@ -1491,9 +1586,7 @@ this case may add a value to a hotlist here."). A hotlist takes one value at a t
 
 **Where its alerts are filed.** A hotlist's alerts, and a watched pattern's, are filed in the case where
 the value or the pattern was added, and only people who hold that case see them: someone without the case
-neither sees such an alert in their queue nor opens it by its address. Hotlists and watches made before
-0.7.5, which belonged to no case, had their alerts filed in their dataset's case when the service was
-upgraded. A hotlist's alert is **high** as it is raised (section 7.2).
+neither sees such an alert in their queue nor opens it by its address. A hotlist's alert is **high** as it is raised (section 7.2).
 
 **A match on something you may not see.** A hotlist matches inside what its owner may see, and a match on
 an item hidden from its owner names nothing. Where the deployment is set to tell owners of such a match
@@ -1511,8 +1604,17 @@ schedule**. Saving one needs the Editor level on the case. A rule over several i
 between its items ("within 30 minutes of an incident"), and none is ended from these pages. Its alerts are
 listed as **Several items**.
 
-**A watch that is *Stopped* says why**, beside the word ("Stopped: ‹why›"), in these words (ADR-044
-Amendment 1):
+**Change a draft's pattern.** A draft over several items shows its **Pattern** with the version it uses ("Keeper's
+vehicle at the wall, version 1") and, if you hold the rights **Investigate** and **Author rules**, **Change the
+pattern**. It opens its own page, which lists each of your saved patterns once, at its latest version, with "It uses
+the pattern's latest version when you save". Choose one and **Save the draft**: "Draft saved. Test it again before it
+can be deployed.", and **Last test** reads "Not tested since the pattern changed". The draft's severity and its
+limit on a match stay as they were. If the draft already uses the latest version of that pattern, nothing is saved:
+"Nothing has changed. The draft already uses the latest version of this pattern.", and its test stands. A pattern that
+is no longer yours, a rule that is private, retired or waiting for a second person's approval, and a missing right
+or level are each said on the page, and nothing is saved.
+
+**A watch that is *Stopped* says why**, beside the word ("Stopped: ‹why›"), in these words:
 
 - its owner was disabled, or, as a guest, is no longer admitted: "Its owner can no longer sign in to
   the service."
@@ -1526,7 +1628,7 @@ Amendment 1):
   checked at three loads in a row. It is tried again at the next." One or two such loads leave it
   *Active*, matching nothing, and say so beside the word: "Its owner's sign-in could not be checked at
   the last load. It stops if that happens at three loads in a row." or "Its owner's sign-in could not
-  be checked at the last two loads. It stops if the next is the third in a row." (ADR-044 Amendment 2)
+  be checked at the last two loads. It stops if the next is the third in a row."
 - its owner could not be acted as, for no reason given: "Its owner could not be acted as at the last
   load."
 - a rule over several items whose saved pattern is no longer its owner's: "Its saved pattern is no longer
@@ -1567,7 +1669,7 @@ administration guide, §6a.7, says why.
 ### 7.6 The rule editor: a rule written as a sentence
 
 <!-- needs a new capture: shows the old rule editor before 0.7.5's pages -->
-![A rule written as a sentence, its drawn pattern, and its preview on the last 90 days](images/user/22-rule-sentences.png)
+![A rule written as a sentence, its drawn pattern, and its preview on the last 90 days (an older screen, taken before 15 December 2026 and to be retaken)](images/user/22-rule-sentences.png)
 
 **One kind of item**, or **Write a new rule** on **All alert rules**, opens the rule editor, **Write a new
 rule**. Saving a rule needs an Author of the case who may write rules: "Only an Author of this case who may
@@ -1599,26 +1701,37 @@ watch yet."
 **4. Preview, test and deploy.** A draft's page has **Preview on the last 90 days** ("Over the last 90 days,
 in ‹dataset›, this rule would have raised n alerts."), **Test over the last 30 days** ("Over the last 30 days
 it would have raised n alerts.") and **Deploy the rule**. A draft is deployed once it is tested, by another
-holder of Deploy alert rules at Editor level or above: its writer is told "You wrote this draft, so another
-holder of Deploy alert rules deploys it.", and the one who deploys it is the second person, so nothing
-waits ("“‹name›” is deployed. It now runs, and its alerts reach the case's queue."; R113). A draft does not
-run until it is deployed. A rule over several items, from a saved pattern, has **Test the pattern now**
+holder of Deploy alert rules at Editor level or above who wrote no part of it: anyone who saved a change to it
+is told "You wrote this draft, so another holder of Deploy alert rules deploys it.", and the one who deploys it
+is the second person, so nothing waits ("“‹name›” is deployed. It now runs, and its alerts reach the case's
+queue."). **Deploy the rule** is offered only to someone whose Deploy will be accepted; anyone else is told
+why instead ("It can be deployed once it is tested.", or that the rule's owner can't read its pattern). Saving a
+draft again without changing anything keeps its test. A draft does not run until it is deployed. A rule over several items, from a saved pattern, has **Test the pattern now**
 instead of a preview.
+
+**A rule runs as its owner.** Whoever saves its draft, a rule runs as the person who made it, and reads its pattern as
+them; a saved pattern is readable by its saver alone. So a draft that names a pattern the rule's owner cannot read is
+refused when it is saved, and again at **Deploy the rule**: "The rule runs as its owner, ‹name›, who can't read this
+pattern. Choose a pattern they can read, or ask them to save it." On a case with several Authors, a rule written as a
+sentence draws its pattern as whoever saves it, so only the rule's owner saves its draft ("…who can't read the pattern
+drawn from your sentence: it would be saved as yours. Ask the rule's owner to save the draft."). A scheduled rule whose
+last run failed this way says on its page "This rule can't run: its owner can't read the pattern it uses".
 
 ### 7.7 Held rows
 
-A rule that runs before each load commits may hold the rows it hits for a person to review. **Held rows**,
-offered to whoever may read held rows, a data engineer (an Analyst does not hold that right): "Rows a rule could not
-judge before its load committed, held out of the graph for a person to review. A release loads them now,
-as they would have been; a rejection keeps them as the record of what was refused. Only rows at or below
-your marking are listed."
+A rule that runs before each load commits may hold the rows it hits for a person to review. **Held rows** is a
+page of Load data, step 5 (**Runs and schedules**), for whoever may read held rows: a data engineer (an Analyst
+does not hold that right). Open it from a run that held rows. Rules and alerts does not decide them. "Rows a
+check could not judge before its load committed, held out of the dataset's graph for a person to review. A
+release loads them now, as they would have been; a rejection keeps them as the record of what was refused.
+Only rows at or below your marking are listed."
 
 Each load's rows are headed with how many there are, their source and when they were held, with why and
 each row. **Release and load** loads them now, after a page asking "Release and load …?" ("They are loaded
 now, as they would have been; the case's rules judge them again."), and needs the right to decide held rows
 and to load data. **Reject** needs **Reason (required to reject)** and the right to decide held rows; the
 rows are kept as the record of what was refused. "Nothing is held for review." when nothing is. Load data's
-tile on Home counts the rows held for review (section 6a.6).
+tile on Home counts the rows held for review (section 6a.5).
 
 ### 7.8 Preview on the last 90 days
 
@@ -1629,7 +1742,7 @@ Narrow the rule with a condition and preview again." when it finds too many to c
 ### 7.9 Alerts from the typologies
 
 <!-- needs a new capture: shows the old templates form before 0.7.5's pages, which make no rule from a template -->
-![What raises alerts: the AML templates, and the form filled from "High-risk jurisdiction"](images/user/24-aml-templates.png)
+![What raises alerts: the AML templates, and the form filled from "High-risk jurisdiction" (an older screen, taken before 15 December 2026 and to be retaken)](images/user/24-aml-templates.png)
 
 Rules made earlier from the typology templates still run and raise alerts named for what they look for:
 structuring, rapid movement, circular flow, screening matches, shared contact details, unverified
@@ -1641,12 +1754,13 @@ author may see. These pages offer no template to make a new rule from.
 ### 7.10 Screening lists, re-screened when they change
 
 <!-- needs a new capture: shows the former Lists tab -->
-![The former Lists tab, before the lists moved to Load data (this picture is to be retaken): each list's version, entries, last update and state, the latest refreshes, and subscribing](images/user/23-screening-lists.png)
+![The former Lists tab, before the lists moved to Load data: each list's version, entries, last update and state, the latest refreshes, and subscribing (an older screen, taken before 15 December 2026 and to be retaken)](images/user/23-screening-lists.png)
 
 **Screening lists**, under **Alert rules**, shows each list the case's dataset reads, read-only: the
 **List**, its **Version**, how many **Entries**, its **Last update**, its **State** and its **Schedule**
 ("By hand only", or when it was refreshed and when it is next). "Lists are subscribed to and refreshed in
-Load data's Lists, not here." (section 6a.5). With none, it says "No screening list is subscribed yet."
+Load data's Lists, not here." (section 6a.2). A list the screening rules check every customer against is
+refreshed by an administrator, on the server. With none, it says "No screening list is subscribed yet."
 
 When a list changes, the service re-screens every customer in every case that has a screening rule against
 **the entries that changed only**: those added and those whose names, date of birth or country changed.
@@ -1657,8 +1771,7 @@ are screened as the rule's deployer and within the case's datasets.
 
 ### 7.11 A rule that runs on a schedule
 
-<!-- needs a new capture: shows the old rule editor before 0.7.5's pages -->
-![A rule written to run every day: its schedule, its runs, and the versions it has had](images/user/25-scheduled-rule.png)
+![A rule set to run every day at 06:00: How often, At and On, then Set the schedule](images/user/25-scheduled-rule.png)
 
 In the rule editor (§7.6), **It runs: On a schedule** asks **When a scheduled rule runs**: **How often**
 (**Every day** or **Every week**), **At** (an hour, "Europe/London time") and, for a weekly rule, **On** a
@@ -1679,8 +1792,7 @@ A rule saved as a draft does not run, on a schedule or otherwise, until it is de
 
 ### 7.12 A second person's approval
 
-<!-- needs a new capture: shows the former Lists and Watches tabs -->
-![A high-severity alert whose close waits for a second person's approval (taken before the tabs of §7.1: it still shows the former Lists and Watches tabs, and is to be retaken)](images/user/26-second-person.png)
+![A high-severity alert: what it found and what matched, then Close this alert with a closing reason, Why, and Propose the close, which a second person decides](images/user/26-second-person.png)
 
 **Closing a high-severity alert** that someone else may see needs a second person who may triage alerts,
 and the person who proposed the close can never approve it. Choosing a closing reason, writing why and
@@ -1697,33 +1809,46 @@ not offer.
 
 ## 8. Ownership and due diligence
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![Ownership: who stands behind an organisation, and its due diligence](images/user/10-ownership-due-diligence.png)
+![Ownership: the Name to look up, at least 2 characters, and Find](images/user/10-ownership-due-diligence.png)
 
-**Ownership**, under **More** in the Glass, traces who stands behind an organisation or account: every beneficial owner
-at or above the threshold (25% by default), their cumulative share through each chain, and anyone
+**Ownership**, a page of the case (a link on the case's page for whoever may trace ownership), asks for a **Name to look up** (at least 2
+characters) and **Find**. It traces who stands behind an organisation or account: every beneficial owner
+at or above the threshold (**Beneficial owner at (%)**, 25% by default), their cumulative share through each chain, and anyone
 holding control whatever their share. A circle of cross-holdings is traced once, and said so. **Due
 diligence** gives the verification status, risk band and score with each factor's weight, and the
-verifying documents. All of it is worked out as you read, from what you can see, and stored nowhere.
-**Show the structure on the canvas** needs Editor.
+verifying documents. All of it is worked out as you read, from what you can see, and stored nowhere: "Nothing shown here is written to the graph." **Find another entity** starts again.
 
 ## 9. Figures and reports
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![The case's Figures](images/user/07-reports-figures.png)
+![The case's Figures: the alerts counted for you, and the open alerts by source and age](images/user/07-reports-figures.png)
 
-**Figures** (under **More** in the view switch)
-shows the case's own counts over a **Period** of the last 4, 12, 26 or 52 weeks: an **Alerts** panel
-(open alerts by source and age, and the newest), alerts raised each week, open alerts by age,
-outcomes (open, claimed, each closing reason, and closed with no outcome), customers by KYC status, a
-summary of the case's people, objects, locations and events, and held rows (for a data engineer who is
-the case's Editor or Author; an Analyst does not see them).
-**Download the figures (CSV)** is there for whoever may read the case's feed. Every figure is
-**counted for you**: anything you cannot see is in no figure. A period too long to count says to
-choose a shorter one; it never shows part of a chart. *Coming:* a **Drawing** panel (drawn, promoted,
-awaiting review, withdrawn): the Glass has it, but the Conduit does not count it yet, so it is not shown.
+**Reports** is a tab of the case, beside **Graph**, **Map**, **Timeline**, **Field intelligence**, **Submitted data**
+and **Dossiers**, and its pages are also in the menu of Rules and alerts, under **Reports**. **Create a new
+report** is at the top of each of its pages. **Figures** shows the case's own alert and record counts: "Counted
+for you: an alert concerning anything you cannot see is in no figure here." It says how many alerts were
+raised in the last 12 weeks and the day they were counted. **Choose the rule and the period** (folded away)
+sets the **Period**, the last 4, 12, 26 or 52 weeks, and a rule. The page then shows, each as a chart with the
+same figures in a table:
+
+- **Alerts**: how many are open, and **Open alerts by source and age** (hotlists, monitors, sentence rules)
+  with the **Newest** alerts, each with **Show on the graph**, and **See every alert in the queue**;
+- **Alerts raised each week** and **Alerts raised by rule**;
+- **Closed by outcome** and **Time to close**, or "No alerts were closed in this period.";
+- **Hotlist matches**;
+- **Team view by rule**: for each rule, the alerts **Unassigned**, **Mine**, **Older than 7 days** and **Closed
+  as not of interest**;
+- **POLE summary**, **Records by POLE class**, **Records by type** and the number of links, counted on the day
+  shown and not for the period.
+
+**Download the figures (CSV)** is there for whoever may read the case's feed. Every figure is **counted for
+you**: anything you cannot see is in no figure. A period too long to count says to choose a shorter one; it
+never shows part of a chart.
 
 The case's Reports tabs are **Reports** (the case's reports, which you build and read; for whoever may investigate the case), **Figures**, then, as your rights allow, **Trends**, **Published** (§9.1) and **Data feeds**.
+
+![Trends: a saved trend drawn as a chart, its name, the day it was saved, one line with the total and the busiest week, each week's bar and count, and The figures as a table, Cite in a dossier and Delete](images/user/29-trends.png)
+
+**Trends** shows each of the case's first eight saved trends as a chart: its name (open it for the trend's own page), "Saved on ‹day›", one line with the total and the busiest week, the bars with each week's count above and the week under it, and **The figures as a table** to unfold. Under each chart are **Cite in a dossier**, which cites the trend as evidence in a dossier you choose, and **Delete**, which asks "Delete the trend ‹name›? Dossiers that cite it keep their copy." before it takes the saved trend away (**Yes, delete it**; only an editor of the case may). "Charts are drawn for the first 8 saved trends. The other ‹n› are listed by name." **New trend** saves another. A trend that cannot be drawn, such as one past its bounds, says why in place of its chart. Each chart is counted for you, as the trend's own page is.
 
 **Reading a report.** A report opens on a canvas of its blocks, with the same zoom and full-screen control as the
 drawing board (section 5.14): **Zoom out**, the percentage, **Zoom in**, **Fit to view** and **Full screen**.
@@ -1763,6 +1888,18 @@ withheld: their source is above your clearance. They are not counted as zero."
 **Publish this version** freezes it: "This version is published and frozen. Reports viewers can read it in
 Reports, Published." (§9.1).
 
+**A report's design, out as a file and in.** An editor of the case sees, on the list, **Bring in a report from
+a file** and, in each row, **Download its design** of that report. A design is the title and the blocks: it holds
+no data, no figures and no names, and each download is recorded. **Download its design** saves one file, named
+by the service. **Bring in a report from a file** asks you to **Choose the file** (a report's design, downloaded
+from a case here or on another install) and then **See what it would make**: "A new report in this case, ‹title›.
+It starts as a draft, and is not published.", the blocks in order, and "Its figures are drawn from this case, as
+you may see it. Nothing has been saved yet." **Make this report** makes it, as a new draft; **Cancel** leaves the
+case as it was. A file the service cannot read is refused whole, in its words ("The file cannot be imported: …"),
+and nothing is made. A file of more than 256 KB is refused. The page keeps neither the file nor its text. A Reports
+viewer is offered none of this; one who reaches it by its address is told, as for any change to a report, that
+only an editor of the case may do it. A report made this way is marked **Brought in from a file** under its title on the list.
+
 ### 9.1 Published
 
 **Published** lists the case's dossiers and reports that have been published, newest first:
@@ -1797,29 +1934,42 @@ its owner alone.
 
 ## 10. Judgements
 
-The Inspector's **Judgements** records what you conclude: a statement, how likely it is on the
-probability yardstick, and the evidence for and against. A judgement cannot be saved without at least
-one supporting reference. Gaps (open, tasked, answered, closed) and assumptions (with what follows if
-one is false) are recorded the same way. A judgement is hidden from anyone who cannot read all of its
-supporting evidence, and flagged for review when something it cites is corrected or split.
+The case's **Assessment** page (under **Case** in the case's tabs) records what you conclude. It lists **Judgements**
+(each with its **Statement**, **Probability**, **Evidence** and **Review**), **Intelligence gaps** (**Question**,
+**Status** and **Linked entities**) and **Assumptions** (**Statement**, **If it is false** and **Linked
+judgements**). Under **Record in this case**, **Record a judgement** takes a **Statement**, one **Probability**
+(remote chance, highly unlikely, unlikely, realistic possibility, likely, highly likely, almost certain), and
+**Supporting evidence** and **Contradicting evidence**, chosen from the items on the case's graph that you may
+see. A judgement cannot be saved without at least one supporting item ("Choose at least one item."). **Save the
+judgement** records it. **Record an intelligence gap** and **Record an assumption** work the same way (a gap's
+status is *Open*, *Tasked*, *Answered* or *Closed*; an assumption says what follows if it is false). "Each form
+records one item in this case. Nothing can be changed or removed once recorded." A judgement is hidden from
+anyone who cannot read all of its supporting evidence, and the **Review** column says "Flagged for review:
+‹why›" when something it cites is corrected or split. When an item it rests on is taken back (a load is undone, or a promotion taken back), the judgement stays for
+everyone who could read it before, and the **Review** column says "An item this rests on has been withdrawn." It does not say which item.
 
 ## 11. Export
 
-<!-- needs a retake: taken before 0.7.5's GOV.UK pages (hand-off 031; the runner retakes it on sweep) -->
-![Export: the subgraph on the canvas](images/user/19-export.png)
+![Export the chart, from Tools on the graph: what it exports (a picture of the graph as drawn now, marked with its handling), that each export is recorded, and Export and Cancel](images/user/19-export.png)
 
-**Export** (on the Graph view) saves what is on the canvas:
+**Export** is on two pages. On the **Assessment** page, under **Export**, "Exports what you may see of the items on
+the case's graph, as a file marked with its handling. Each export is recorded." Under **What to export**,
+choose one, then **Export**. On the **Graph**, **Export the chart** saves a picture of the graph as it is
+drawn now.
 
-| Artefact | File |
-| --- | --- |
-| **Subgraph** | JSON |
-| **Chart** | PNG |
-| **Report** | A self-contained HTML page |
+| Artefact | Where | File |
+| --- | --- | --- |
+| **A subgraph (JSON)** | Assessment | JSON |
+| **The assessment as a report (HTML)** | Assessment | A self-contained HTML page |
+| **Export the chart** | Graph | PNG |
 
-Each export is marked — the handling level and the time — and says how many items it left out for
-handling. Items that cannot leave are named, with the reason. An item marked *consult originator*
-needs a justification and the originator's reference before **Export** is enabled. Every export is
-recorded.
+Only an editor of the case can export ("Only an editor of this case can export."). Each export is marked with
+the handling level and the time, and items that cannot leave are named, with the reason ("The following item
+cannot be included in this export:", with *access denied* or *evidence not verifiable*). An item marked
+*consult originator* needs an originator's sign-off ("The following item requires an originator's sign-off
+before this export can proceed:"): someone who may override gives a **Justification** (2,000 characters at
+most) and an **Originator reference** (200 at most), then **Export with override**. Anyone else is told
+"Someone who may override must export this." Every export is recorded.
 
 ## 12. Keys
 

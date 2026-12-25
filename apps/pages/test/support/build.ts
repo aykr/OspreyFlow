@@ -4,9 +4,9 @@ import { createApp } from "../../server/app.js";
 import type { AssetManifest } from "../../server/assets.js";
 import type { ForwardSettings, PagesTree } from "../../server/config.js";
 import type { PageModule } from "../../server/pages.js";
-import type { CodeFlowProvider, IdentityProvider } from "../../server/identity.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
-import type { SessionStore } from "../../server/sessionStore.js";
+import type { CodeFlowProvider, IdentityProvider } from "../../areas/shell/server/identity.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
+import type { SessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "./clock.js";
 import type { TestClock } from "./clock.js";
 import { fakeProvider } from "./fakeProvider.js";
@@ -56,6 +56,8 @@ export interface BuildOptions {
   stagedApart?: boolean;
   /** Where the app says what went wrong: a test that reads the log passes a collector. */
   log?: (message: string) => void;
+  /** The page service's frame settings (`deps.frame`): a single-marking deployment, a phase banner, a marking floor. */
+  frame?: Parameters<typeof createApp>[0]["frame"];
 }
 
 /** The real app factory, with the in-memory store that refuses what Valkey refuses and a fake provider. */
@@ -76,6 +78,7 @@ export function build(options: BuildOptions = {}): Built {
     ...(options.functionIds ? { functionIds: options.functionIds } : {}),
     ...(options.forward ? { forward: options.forward } : {}),
     ...(options.log ? { log: options.log } : {}),
+    ...(options.frame ? { frame: options.frame } : {}),
     extraRoutes: (router) => {
       router.all("/_test/echo", (_req, res) => {
         res.status(200).type("text/plain").send("accepted");

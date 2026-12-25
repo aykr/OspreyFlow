@@ -22,9 +22,10 @@ nothing (`trends.highest`, as the packs' marking).
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
@@ -33,6 +34,7 @@ from ontology.handling import HandlingScheme
 from ports.graph import GraphPort
 from schemas.domain import Judgement, Node, Principal
 
+from .assessments import citation_taken_back
 from .dossiers import (
     AnswerNotFoundError,
     CitedDossierNotFoundError,
@@ -101,6 +103,10 @@ class DossierEntryView(BaseModel):
     latest_version: int | None = None
     #: A cited Ask answer's (D-206): the names of what it cites, as its person sent it. Empty else.
     sources: list[str] = Field(default_factory=list)
+    #: ADR-046 Amendment 1 (item 0.28; adviser 036): an item entry whose item an undone load or a
+    #: promotion taken back took away, for a reader who could have read it: in its place, the
+    #: words alone (`title`), with no `ref`, no type and no marking.
+    withdrawn: bool = False
 
 
 class DossierGapView(BaseModel):
@@ -136,6 +142,9 @@ class DossierView(BaseModel):
     folded: bool = False
     #: Its versions published and not withdrawn (FS4).
     published: list[int] = Field(default_factory=list)
+    #: Item 0.28 (adviser 036): only on a restore's answer, and only when it left out an entry
+    #: whose item has been withdrawn (`RESTORE_NOTICE`). Never on a read.
+    notice: str | None = None
 
 
 class PublishedDossier(BaseModel):
@@ -305,7 +314,12 @@ class _Seen:
         results: dict[str, SavedResult],
         through: dict[str, int] | None = None,
         answers: dict[str, str] | None = None,
+        withdrawn: set[str] | None = None,
     ) -> None:
+        #: ADR-046 Amendment 1 (item 0.28): the items cited that an undone load or a promotion taken
+        #: back took away and this reader could have read live. They do not hide the dossier; their
+        #: entries are left out of what the reader is shown, and nothing of them is named.
+        self.withdrawn = withdrawn if withdrawn is not None else set()
         #: Whose look this is: every store read made for it is made as them (0.2 (c2), rule 3).
         self.reader = reader
         self.readable = readable
@@ -318,6 +332,12 @@ class _Seen:
         #: D-206: each cited Ask answer's entry this reader is shown (every item and link it rests
         #: on read again through the graph as them), with its marking as they read it now.
         self.answers = answers if answers is not None else {}
+
+
+@asynccontextmanager
+async def _no_lock() -> AsyncIterator[None]:
+    """A service built without a judgement store (unit tests not about the lock)."""
+    yield
 
 
 class DossierService:
@@ -334,8 +354,13 @@ class DossierService:
         answers: AnswerLookup = _no_answers,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         new_id: Callable[[], str] = make_id,
+        citation_lock: Callable[[], AbstractAsyncContextManager[None]] | None = None,
     ) -> None:
         self.store = store
+        #: Item 0.28 (adviser 035 (i)): the lock a judgement's save and a drawn item's withdrawal
+        #: take (`JudgementStore.citation_lock`). A write that makes a dossier hold an item checks
+        #: the item again inside it, so it comes before a withdrawal or finds the item gone.
+        self._citation_lock = citation_lock or _no_lock
         self._graph = graph
         self._scheme = scheme
         self._labels = list(labels)
@@ -376,9 +401,12 @@ class DossierService:
             }
         )
         nodes = {n.id: n for n in await self._graph.get_nodes(refs, reader)} if refs else {}
+        withdrawn: set[str] = set()
         for ref in refs:
             if ref not in nodes and (found := await self._node_now(ref, reader)) is not None:
                 nodes[ref] = found
+            elif ref not in nodes and await citation_taken_back(self._graph, reader, ref):
+                withdrawn.add(ref)
         # A cited saved result counts as an item does: read as the reader through its own two
         # lines, and a dossier citing one they may not read, in any version, is not theirs (FS3).
         cited = sorted(
@@ -395,15 +423,15 @@ class DossierService:
             if (found_result := await self._results(case_id, ref, reader)) is not None:
                 results[ref] = found_result
 
-        answers = await self._answers_seen(histories, reader)
+        answers, withdrawn_answers = await self._answers_seen(histories, reader)
 
         def shown(v: StoredVersion) -> bool:
             return all(
-                (e.ref in nodes)
+                (e.ref in nodes or e.ref in withdrawn)
                 if e.kind == "item"
                 else (e.ref in results)
                 if e.kind == "result"
-                else (e.id in answers)
+                else (e.id in answers or e.id in withdrawn_answers)
                 for e in v.content.entries
                 if e.kind in ("item", "result", "answer")
             )
@@ -422,11 +450,13 @@ class DossierService:
             for d, held in histories.items()
             if d in whole and held and through.get(d) == held[-1].version
         }
-        return _Seen(reader, readable, nodes, results, through, answers)
+        return _Seen(
+            reader, readable, nodes, results, through, answers, withdrawn | withdrawn_answers
+        )
 
     async def _answers_seen(
         self, histories: dict[str, list[StoredVersion]], reader: Principal
-    ) -> dict[str, str]:
+    ) -> tuple[dict[str, str], set[str]]:
         """D-206: each cited Ask answer's entry whose every item and link the graph gives this
         reader now (rule 3, the adapter's access step, as an item's), with its marking: the highest
         of its handlings as kept and of what it rests on as read now, so never lower than either.
@@ -439,15 +469,18 @@ class DossierService:
             if e.kind == "answer"
         }
         if not cited:
-            return {}
+            return {}, set()
         node_ids = sorted({i for e in cited.values() for i in e.node_ids})
         link_ids = sorted({i for e in cited.values() for i in e.link_ids})
         nodes = {n.id: n for n in await self._graph.get_nodes(node_ids, reader)} if node_ids else {}
         links = {e.id: e for e in await self._graph.get_edges(link_ids, reader)} if link_ids else {}
         order = self._scheme.classification
         out: dict[str, str] = {}
+        withdrawn: set[str] = set()
         for entry_id, entry in cited.items():
             if not (set(entry.node_ids) <= nodes.keys() and set(entry.link_ids) <= links.keys()):
+                if await self._answer_taken_back(entry, nodes, links, reader):
+                    withdrawn.add(entry_id)
                 continue
             out[entry_id] = (
                 highest(
@@ -459,7 +492,32 @@ class DossierService:
                 )
                 or order[0]
             )
-        return out
+        return out, withdrawn
+
+    async def _answer_taken_back(
+        self, entry: StoredEntry, nodes: dict[str, Node], links: dict[str, Any], reader: Principal
+    ) -> bool:
+        """ADR-046 Amendment 1 (INT 124; item 0.29): an answer entry treated as an item entry is:
+        marked in its place for this reader when something of it is not given them now, and every
+        part that is not was taken back and was theirs to read live. A node: SE9's deleted read, on
+        their own axes (`citation_taken_back`). A link: the port's read for links taken back
+        (`count_taken_back_links_visible`): the link itself undone, or an end undone, and the link
+        and both ends readable to this reader live, on every axis, its datasets included. Anything
+        else (a part above them, in a dataset they do not read, superseded, or simply gone without
+        a deletion) keeps today's answer, so no mark opens a dossier a reader could not see
+        before."""
+        missing_nodes = [i for i in entry.node_ids if i not in nodes]
+        missing_links = list(dict.fromkeys(i for i in entry.link_ids if i not in links))
+        if not missing_nodes and not missing_links:
+            return False
+        for node_id in missing_nodes:
+            if not await citation_taken_back(self._graph, reader, node_id):
+                return False
+        if missing_links:
+            counted = await self._graph.count_taken_back_links_visible(missing_links, reader)
+            if counted != len(missing_links):
+                return False
+        return True
 
     async def publications(self, case_id: str, reader: Principal) -> list[Publication]:
         """The case's publications within this reader's run, withdrawn ones included, newest first:
@@ -498,6 +556,11 @@ class DossierService:
         """The entry as this reader is shown it, or None: a cited dossier they may not read."""
         if entry.kind == "item":
             node = seen.nodes.get(entry.ref)
+            if node is None and entry.ref in seen.withdrawn:
+                return DossierEntryView(
+                    id=entry.id, kind="item", side=entry.side, ref="", comment=entry.comment,
+                    title=WITHDRAWN_ENTRY_WORDS, detail="", marking="", withdrawn=True,
+                )  # fmt: skip
             if node is None:
                 return None
             return DossierEntryView(
@@ -540,6 +603,11 @@ class DossierService:
             )  # fmt: skip
         if entry.kind == "answer":
             marking = seen.answers.get(entry.id)
+            if marking is None and entry.id in seen.withdrawn:
+                return DossierEntryView(
+                    id=entry.id, kind="answer", side=entry.side, ref="", comment=entry.comment,
+                    title=WITHDRAWN_ENTRY_WORDS, detail="", marking="", withdrawn=True,
+                )  # fmt: skip
             if marking is None:
                 return None
             return DossierEntryView(
@@ -804,17 +872,20 @@ class DossierService:
         comment: str,
     ) -> DossierView:
         """The item read as its adder, through the graph: one they may not see is not there. Its
-        handling is the one the graph gave them, for the store's query to decide by."""
-        node = await self._graph.get_node(node_id, principal)
-        if node is None:
-            raise ItemNotFoundError
-        entry = StoredEntry(
-            id=self._new_id(), kind="item", side=side, ref=node.id, comment=comment,
-            handlings=[node.handling],
-        )  # fmt: skip
-        return await self._change(
-            case_id, dossier_id, principal, self._plain(lambda c: with_entry(c, entry))
-        )
+        handling is the one the graph gave them, for the store's query to decide by. Item 0.28
+        (adviser 035 (i)): under the lock a withdrawal holds, so an item withdrawn meanwhile is not
+        there either (`ItemNotFoundError`, the same words)."""
+        async with self._citation_lock():
+            node = await self._graph.get_node(node_id, principal)
+            if node is None:
+                raise ItemNotFoundError
+            entry = StoredEntry(
+                id=self._new_id(), kind="item", side=side, ref=node.id, comment=comment,
+                handlings=[node.handling],
+            )  # fmt: skip
+            return await self._change(
+                case_id, dossier_id, principal, self._plain(lambda c: with_entry(c, entry))
+            )
 
     async def cite(
         self,
@@ -893,18 +964,21 @@ class DossierService:
         decides who reads the dossier by them, and its items and links are read again as each
         reader (`_answers_seen`)."""
         await self._readable_latest(case_id, dossier_id, principal)
-        found = await self._answers(case_id, question_id, principal)
-        if found is None:
-            raise AnswerNotFoundError
-        entry = StoredEntry(
-            id=self._new_id(), kind="answer", side=side, ref=found.id, comment=comment,
-            handlings=list(found.handlings), node_ids=list(found.node_ids),
-            link_ids=list(found.link_ids), title=found.question, words=found.answer,
-            version=found.version, sources=list(found.sources),
-        )  # fmt: skip
-        return await self._change(
-            case_id, dossier_id, principal, self._plain(lambda c: with_entry(c, entry))
-        )
+        # Item 0.28 (adviser 035 (i)): the answer read again under the lock a withdrawal holds: one
+        # resting on an item withdrawn meanwhile is not there (`AnswerNotFoundError`, its words).
+        async with self._citation_lock():
+            found = await self._answers(case_id, question_id, principal)
+            if found is None:
+                raise AnswerNotFoundError
+            entry = StoredEntry(
+                id=self._new_id(), kind="answer", side=side, ref=found.id, comment=comment,
+                handlings=list(found.handlings), node_ids=list(found.node_ids),
+                link_ids=list(found.link_ids), title=found.question, words=found.answer,
+                version=found.version, sources=list(found.sources),
+            )  # fmt: skip
+            return await self._change(
+                case_id, dossier_id, principal, self._plain(lambda c: with_entry(c, entry))
+            )
 
     async def take_out(
         self, case_id: str, dossier_id: str, principal: Principal, entry_id: str
@@ -1087,8 +1161,42 @@ class DossierService:
             for e in then.content.entries
         ):
             raise CitedDossierNotFoundError
-        held = await self.store.restore(case_id, dossier_id, version, principal.id, self._now())
-        return await self._view(case_id, held, held.version, await self._seen(case_id, principal))
+        # Item 0.28 (adviser 035 (ii)): under the lock a withdrawal holds, the entries whose items
+        # have been withdrawn since are left out. The restorer reads every handling of the version
+        # (the store gave it them), so an item they cannot read live, with no successor, that SE9
+        # counts as taken back for them, is a withdrawn one.
+        async with self._citation_lock():
+            leave_out: set[str] = set()
+            for entry in then.content.entries if then is not None else []:
+                if entry.kind == "answer":
+                    live_nodes = {
+                        n.id: n for n in await self._graph.get_nodes(entry.node_ids, principal)
+                    }
+                    live_links = {
+                        e.id: e for e in await self._graph.get_edges(entry.link_ids, principal)
+                    }
+                    if await self._answer_taken_back(entry, live_nodes, live_links, principal):
+                        leave_out.add(entry.id)
+                    continue
+                if entry.kind != "item":
+                    continue
+                if await self._node_now(entry.ref, principal) is not None:
+                    continue
+                if await citation_taken_back(self._graph, principal, entry.ref):
+                    leave_out.add(entry.id)
+            held = await self.store.restore(
+                case_id, dossier_id, version, principal.id, self._now(), frozenset(leave_out)
+            )
+        view = await self._view(case_id, held, held.version, await self._seen(case_id, principal))
+        # Adviser 036 point 2: every entry left out is one this restorer could have read (the
+        # taken-back read is theirs), so the notice is theirs; no later read carries it.
+        return view.model_copy(update={"notice": RESTORE_NOTICE}) if leave_out else view
+
+
+#: ADR-046 Amendment 1 (item 0.28; adviser 036): what a reader who could have read a withdrawn
+#: item sees in its entry's place, and what a restore that left such entries out says.
+WITHDRAWN_ENTRY_WORDS = "An item that was here has been withdrawn."
+RESTORE_NOTICE = "One or more entries were left out. Their items have been withdrawn."
 
 
 #: What the dossier draws as its cited analysis, apart from the evidence for and against.

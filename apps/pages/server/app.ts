@@ -20,19 +20,19 @@ import { fileURLToPath } from "node:url";
 import { ASSETS_PREFIX, assetUrl, assetsHandler } from "./assets.js";
 import type { AssetsSetting } from "./assets.js";
 import { DEFAULT_BODY_STALL_MS, pageBodyStall } from "./bodyStall.js";
-import { SessionEnded, accessTokenFor, createRenewal } from "./accessToken.js";
-import type { Renewal, RenewalOptions } from "./accessToken.js";
+import { SessionEnded, accessTokenFor, createRenewal } from "../areas/shell/server/accessToken.js";
+import type { Renewal, RenewalOptions } from "../areas/shell/server/accessToken.js";
 import type { ForwardSettings, PagesTree } from "./config.js";
-import { csrfDeferred, csrfProtection, formKind } from "./csrf.js";
-import { forwarder, v1Gate } from "./forward.js";
+import { csrfDeferred, csrfProtection, formKind } from "../areas/shell/server/csrf.js";
+import { forwarder, v1Gate } from "../areas/shell/server/forward.js";
 import { GLYPHS_PREFIX, glyphsHandler, mapGlyphFontstacks } from "./glyphs.js";
-import { PagesSessionStore } from "./expressStore.js";
+import { PagesSessionStore } from "../areas/shell/server/expressStore.js";
 import { formFieldsOf, formLimitsOf, formTooLargeOf, placesOf, registerPages, servedBy, uploadPathsOf } from "./pages.js";
 import { alertAddress } from "./alert.js";
 import type { PageModule, Places } from "./pages.js";
-import { securityHeaders } from "./headers.js";
-import { IdentityProviderRefused, IdentityProviderUnavailable, LogoutTokenRefused, isRefusalReason } from "./identity.js";
-import type { CodeFlowProvider, IdentityProvider, LogoutRefusalReason, RefusalReason } from "./identity.js";
+import { securityHeaders } from "../areas/shell/server/headers.js";
+import { IdentityProviderRefused, IdentityProviderUnavailable, LogoutTokenRefused, isRefusalReason } from "../areas/shell/server/identity.js";
+import type { CodeFlowProvider, IdentityProvider, LogoutRefusalReason, RefusalReason } from "../areas/shell/server/identity.js";
 import {
   LOGIN_COOKIE_NAME,
   LOGIN_COOKIE_OPTIONS,
@@ -41,18 +41,18 @@ import {
   readLoginId,
   safeReturnTo,
   signLoginId,
-} from "./loginState.js";
-import type { LoginRecord } from "./loginState.js";
-import { BACKCHANNEL_LOGOUT_PATH, LOGOUT_TOKEN_MAX_AGE_SECONDS } from "./oidc.js";
-import { endMatching, useUp } from "./providerSessions.js";
-import { createSessionEventReporter } from "./sessionEvents.js";
-import type { SessionEventReporter } from "./sessionEvents.js";
-import { COOKIE_NAME, MIN_SECRET_LENGTH, absoluteSeconds, idleSeconds, newRecord, randomToken } from "./sessionPolicy.js";
-import { LOGIN_KEY_PREFIX, LOGOUT_KEY_PREFIX } from "./sessionStore.js";
-import { STAGED_SWEEP_MS, endStaged } from "./staging.js";
-import { MemorySessionStore } from "./sessionStore.js";
-import type { SessionStore } from "./sessionStore.js";
-import { SIGNED_OUT_WORDS, isV1Path, rawPathOf, refuseJson } from "./v1.js";
+} from "../areas/shell/server/loginState.js";
+import type { LoginRecord } from "../areas/shell/server/loginState.js";
+import { BACKCHANNEL_LOGOUT_PATH, LOGOUT_TOKEN_MAX_AGE_SECONDS } from "../areas/shell/server/oidc.js";
+import { endMatching, useUp } from "../areas/shell/server/providerSessions.js";
+import { createSessionEventReporter } from "../areas/shell/server/sessionEvents.js";
+import type { SessionEventReporter } from "../areas/shell/server/sessionEvents.js";
+import { COOKIE_NAME, MIN_SECRET_LENGTH, absoluteSeconds, idleSeconds, newRecord, randomToken } from "../areas/shell/server/sessionPolicy.js";
+import { LOGIN_KEY_PREFIX, LOGOUT_KEY_PREFIX } from "../areas/shell/server/sessionStore.js";
+import { STAGED_SWEEP_MS, endStaged } from "../areas/shell/server/staging.js";
+import { MemorySessionStore } from "../areas/shell/server/sessionStore.js";
+import type { SessionStore } from "../areas/shell/server/sessionStore.js";
+import { SIGNED_OUT_WORDS, isV1Path, rawPathOf, refuseJson } from "../areas/shell/server/v1.js";
 import { identifier } from "./plainName.js";
 import { DASHBOARDS_GONE } from "./views/dashboardsGoneWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";

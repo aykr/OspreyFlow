@@ -1,34 +1,104 @@
-{#- Admin › API reference, read-only (0.7.6 item API-1; D-184, D-186): every route grouped by its tag, each group a collapsed <details> (no script:
-    the browser folds it) holding a table of Method, Path, What it does and Right needed, one row a route and nothing under it, a plain GET form for the filter, and the link to the file on the count line. No form posts, nothing is sent to
-    a route the page lists. The words are `server/views/adminApiReferenceWords.ts`'s. -#}
+{#- Admin › API register, read-only (0.7.7 item API-6; D-378, D-381; replaces 0.7.6 API-1's API reference at the same address): the lede, the four views as links
+    (no script), then on Routes a plain GET form for the filter, the one count line with the download, the MAP (one link a route, drawn in blocks by area) and the SAME ROUTES
+    AS A LIST under it (a <details> for each top-level area: it is what works with scripts off); then Used by where the document carries it, a page for each route, For other systems,
+    What changed and No page uses these. No form posts, nothing is sent to a route the page lists. `modules/api-register-map.ts` adds the arrow keys and the details
+    panel and nothing else. The words are `server/views/adminApiReferenceWords.ts`'s. -#}
 {% extends "admin/frame.njk" %}
 {% from "ui/button.njk" import button %}
 {% from "ui/details.njk" import details %}
+{% from "ui/select.njk" import select %}
 {% from "ui/textField.njk" import textField %}
 {% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/table.njk" import table %}
+{% macro tabsNav(view, words) %}<nav class="app-api-tabs" aria-label="{{ words.tabsLabel }}"><ul class="app-api-tabs__list">{% for t in view.tabs %}<li><a{% if t.current %} class="app-api-tabs__current"{% endif %} href="{{ t.href }}"{% if t.current %} aria-current="page"{% endif %}>{{ t.label }}</a></li>{% endfor %}</ul></nav>{% endmacro %}
 {% block section %}
 {% if view.kind == "reference" %}
 <p>{{ view.lede }}</p>
-<form method="get" action="/admin">
+<p>{{ words.systemMap }}</p>
+{{ tabsNav(view, words) }}
+<form method="get" action="/admin" class="app-api-filter">
 <input type="hidden" name="section" value="api-reference">
 {{ textField({ name: "q", label: words.filterLabel, labelSize: "s", placeholder: words.filterPlaceholder, value: view.q, width: "medium" }) }}
+{{ select({ name: "area", label: words.areaLabel, items: view.areaItems, filter: true }) }}
+{{ select({ name: "mode", label: words.modeLabel, items: view.modes, filter: true }) }}
 {{ button({ text: words.filterButton }) }}
 </form>
 <p role="status">{{ words.shown(view.shown, view.total, view.areas) }} <a href="{{ view.downloadHref }}">{{ words.download }}</a></p>
-{% if view.q %}<p><a href="{{ sectionHref }}">{{ words.showAll }}</a></p>{% endif %}
+{% if view.q or view.area %}<p><a href="{{ sectionHref }}">{{ words.showAll }}</a></p>{% endif %}
 {% if view.shown == 0 %}<p>{{ words.noMatch }}</p>{% endif %}
-{% for group in view.groups %}
-{% set head = [] %}{% for c in words.columns %}{% set head = (head.push({ text: c }), head) %}{% endfor %}
-{% set rows = [] %}{% set rowAttributes = [] %}{% for route in group.routes %}{% set rows = (rows.push([{ html: "<strong>" + (route.method | escape) + "</strong>" }, { html: "<code>" + (route.path | escape) + "</code>" }, { text: route.summary }, { text: route.right if route.right else words.rightNone }]), rows) %}{% set rowAttributes = (rowAttributes.push({ "data-api": "route" }), rowAttributes) %}{% endfor %}
-{% set routesHtml %}{% call listTableFrame(group.tag) %}{{ table({ framed: true, head: head, rows: rows, rowAttributes: rowAttributes }) }}{% endcall %}{% endset %}
-{% set summaryHtml %}<strong>{{ group.tag }}</strong> {{ group.count }}{% endset %}
-{{ details({ summaryHtml: summaryHtml, html: routesHtml, classes: "app-api-group", attributes: { "data-api": "group" } }) }}
+<p class="app-api-skip"><a href="#api-list">{{ words.skipMap }}</a></p>
+<h2>{{ words.mapHeading }}</h2>
+<p class="app-hint">{{ words.mapHint }}</p>
+<div class="app-api-map" data-api="map">
+<div class="app-api-map__squares">
+<p class="app-api-key">{% for k in view.legend %}<span><i class="app-api-key__swatch app-api-sq--{{ k.id }}"></i>{{ k.label }} ({{ k.n }})</span> {% endfor %}</p>
+{% for g in view.groups %}
+<h3 class="app-api-area">{{ g.top }} <span class="app-api-area__count">{{ g.mapCount }} routes</span></h3>
+<div class="app-api-blocks">
+{% for b in g.blocks %}<div class="app-api-block" data-api="block"><p>{{ b.name }} · {{ b.count }}</p><div>{% for s in b.squares %}<a class="app-api-sq app-api-sq--{{ s.kind }}{% if s.off %} app-api-sq--off{% endif %}" data-api="square" href="{{ s.href }}" aria-label="{{ s.label }}" data-area="{{ s.area }}" data-summary="{{ s.summary }}" data-method="{{ s.method }}" data-path="{{ s.path }}" data-right="{{ s.right }}" data-used="{{ s.usedBy }}"></a>{% endfor %}</div></div>
 {% endfor %}
+</div>
+{% endfor %}
+</div>
+<div class="app-api-panel" data-api="panel" data-empty="{{ words.panelEmpty }}" aria-live="polite" hidden></div>
+</div>
+<h2 id="api-list" tabindex="-1">{{ words.listHeading }}</h2>
+{% for group in view.groups %}{% if group.drawn %}
+{% set head = [] %}{% for c in words.columns %}{% set head = (head.push({ text: c }), head) %}{% endfor %}
+{% set rows = [] %}{% set rowAttributes = [] %}{% for r in group.rows %}{% set rows = (rows.push([{ html: "<strong>" + (r.method | escape) + "</strong>" }, { html: '<a href="' + (r.href | escape) + '"><code>' + (r.path | escape) + "</code></a>" }, { text: r.summary }, { text: r.right }, { text: r.usedBy }]), rows) %}{% set rowAttributes = (rowAttributes.push({ "data-api": "route" }), rowAttributes) %}{% endfor %}
+{% set routesHtml %}{% call listTableFrame(group.top) %}{{ table({ framed: true, head: head, rows: rows, rowAttributes: rowAttributes }) }}{% endcall %}{% endset %}
+{% set summaryHtml %}<strong>{{ group.top }}</strong> {{ group.summary }}{% endset %}
+{{ details({ summaryHtml: summaryHtml, html: routesHtml, open: group.open, classes: "app-api-group", attributes: { "data-api": "group" } }) }}
+{% endif %}{% endfor %}
+{% elif view.kind == "out" %}
+<p>{{ view.lede }}</p>
+{{ tabsNav(view, words) }}
+<h2>{{ words.outHeading }}</h2>
+{% if not view.known %}<p>{{ words.outNotRecorded }}</p>
+{% elif view.accounts | length == 0 %}<p>{{ words.outNone }}</p>
+{% else %}<p>{{ words.outLede }}</p>
+{% set head = [] %}{% for c in words.outColumns %}{% set head = (head.push({ text: c }), head) %}{% endfor %}
+{% set rows = [] %}{% for a in view.accounts %}{% set purpose %}{% for p in a.purpose %}{{ p }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% endset %}{% set links %}{% for r in a.routes %}<a href="{{ r.href }}"><strong>{{ r.method }}</strong> <code>{{ r.path }}</code></a>{% if not loop.last %}<br>{% endif %}{% endfor %}{% endset %}{% set rows = (rows.push([{ text: a.account }, { html: purpose }, { html: links }, { text: a.decisions }]), rows) %}{% endfor %}
+{% call listTableFrame(words.outHeading) %}{{ table({ framed: true, head: head, rows: rows }) }}{% endcall %}
+<p>{{ words.outNone }}</p>
+{% endif %}
+{% elif view.kind == "kept" %}
+<p>{{ view.lede }}</p>
+{{ tabsNav(view, words) }}
+<h2>{{ words.keptHeading }}</h2>
+{% if not view.known %}<p>{{ words.keptNotRecorded }}</p>
+{% elif view.rows | length == 0 %}<p>{{ words.keptNone }}</p>
+{% else %}<p>{{ words.keptLede }}</p>
+{% set head = [] %}{% for c in words.keptColumns %}{% set head = (head.push({ text: c }), head) %}{% endfor %}
+{% set rows = [] %}{% set rowAttributes = [] %}{% for r in view.rows %}{% set rows = (rows.push([{ html: "<strong>" + (r.method | escape) + "</strong>" }, { html: '<a href="' + (r.href | escape) + '"><code>' + (r.path | escape) + "</code></a>" }, { text: r.summary }, { text: r.right }, { text: r.why }]), rows) %}{% set rowAttributes = (rowAttributes.push({ "data-api": "route" }), rowAttributes) %}{% endfor %}
+{% call listTableFrame(words.keptHeading) %}{{ table({ framed: true, head: head, rows: rows, rowAttributes: rowAttributes }) }}{% endcall %}
+{% endif %}
+{% elif view.kind == "changed" %}
+<p>{{ view.lede }}</p>
+{{ tabsNav(view, words) }}
+<h2>{{ words.changedHeading }}</h2>
+<p>{{ words.changedLede }}</p>
+{% set head = [] %}{% for c in words.changedColumns %}{% set head = (head.push({ text: c }), head) %}{% endfor %}
+{% set rows = [] %}{% set rowAttributes = [] %}{% for r in view.rows %}{% set was %}<strong>{{ r.method }}</strong> {% if r.href %}<a href="{{ r.href }}"><code>{{ r.path }}</code></a>{% else %}<code>{{ r.path }}</code>{% endif %}{% endset %}{% set now %}{% if r.use %}<a href="{{ r.use.href }}">{{ r.use.text }}</a>{% else %}{{ words.nothingReplaces if r.change == "Removed" else "" }}{% endif %}{% endset %}{% set rows = (rows.push([{ text: r.change }, { html: was }, { text: r.what }, { html: now }, { text: r.decision }]), rows) %}{% set rowAttributes = (rowAttributes.push({ "data-api": "change" }), rowAttributes) %}{% endfor %}
+{% call listTableFrame(words.changedHeading) %}{{ table({ framed: true, head: head, rows: rows, rowAttributes: rowAttributes }) }}{% endcall %}
+{% elif view.kind == "route" %}
+<p class="app-api-way"><strong>{{ view.method }}</strong> <code>{{ view.path }}</code></p>
+{% set rows = [] %}{% for f in view.facts %}{% set rows = (rows.push([{ text: f.key }, { text: f.text }]), rows) %}{% endfor %}
+<div data-api="facts">{% call listTableFrame(view.path) %}{{ table({ framed: true, head: [], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
+{% if view.sends | length %}<h2>{{ words.send }}</h2>
+{% set head = [] %}{% for c in words.sendColumns %}{% set head = (head.push({ text: c }), head) %}{% endfor %}
+{% set rows = [] %}{% for s in view.sends %}{% set rows = (rows.push([{ text: s.field }, { text: s.rule }]), rows) %}{% endfor %}
+{% call listTableFrame(words.send) %}{{ table({ framed: true, head: head, rows: rows }) }}{% endcall %}{% endif %}
+{% if view.refusals | length %}<h2>{{ words.refusals }}</h2>
+{% set head = [] %}{% for c in words.refusalColumns %}{% set head = (head.push({ text: c }), head) %}{% endfor %}
+{% set rows = [] %}{% for s in view.refusals %}{% set rows = (rows.push([{ text: s.code }, { text: s.why }]), rows) %}{% endfor %}
+{% call listTableFrame(words.refusals) %}{{ table({ framed: true, head: head, rows: rows }) }}{% endcall %}{% endif %}
 {% elif view.kind == "ended" %}
 <p role="alert">{{ ended }}</p>
 {% else %}
 <p role="alert">{{ words.unreadable }}</p>
 {% endif %}
+{% if view.kind == "route" %}<p><a href="{{ view.backHref }}">{{ words.registerBack }}</a></p>{% endif %}
 <p><a href="/">{{ adminWords.back }}</a></p>
 {% endblock %}
+{% block scripts %}{% if view.kind == "reference" and assetIfBuilt %}{% set mapModule = assetIfBuilt('modules/api-register-map.ts') %}{% if mapModule %}<script type="module" src="{{ mapModule }}" nonce="{{ cspNonce }}"></script>{% endif %}{% endif %}{% endblock %}

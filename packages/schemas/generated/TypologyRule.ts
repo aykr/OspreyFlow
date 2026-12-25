@@ -321,6 +321,11 @@ export type PendingVersion = number | null;
 export type PendingMakeLive = boolean;
 export type PendingAskedBy = string | null;
 export type PendingByName = string | null;
+export type MayStop = boolean | null;
+export type MayApprove = boolean | null;
+export type MayTurnDown = boolean | null;
+export type MayWithdraw = boolean | null;
+export type MayStartAgain = boolean | null;
 
 /**
  * A deployed rule. It belongs to the case it was deployed in and evaluates as its deployer's
@@ -351,6 +356,11 @@ export interface TypologyRule {
   pending_make_live?: PendingMakeLive;
   pending_asked_by?: PendingAskedBy;
   pending_by_name?: PendingByName;
+  may_stop?: MayStop;
+  may_approve?: MayApprove;
+  may_turn_down?: MayTurnDown;
+  may_withdraw?: MayWithdraw;
+  may_start_again?: MayStartAgain;
   [k: string]: unknown;
 }
 export interface StructuringParams {

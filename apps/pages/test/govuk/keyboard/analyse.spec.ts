@@ -242,6 +242,74 @@ test.describe("the Analyse panel by keyboard", () => {
       { analyse: ANALYSE_WORLD, snapshots: [ANALYSE_SNAPSHOT], level: "editor" },
     );
   });
+
+  // 0.7.7 W7 (FC5; R96; C-0853): Submit a direct link, under a found route, as an Editor holding the route's rights: the link by Enter, the
+  // step's marking and grade typed, the button by Enter; the page says once that it was submitted, and the route was sent the one path found.
+  test("AK13: Submit a direct link under a found route, by keyboard: the step's choices typed, Enter, the submission said once", async ({ page }) => {
+    const sent: string[] = [];
+    const board = {
+      board: { id: "k-quay", case_id: "k-harbour", name: "Quay sketch", created_by: "acct-me", created_at: "2026-11-10T09:30:00Z", shared: true, drawn: 0, start: "blank" },
+      nodes: [], edges: [], drawn: [], items: {}, layout: {}, missing: 0, node_types: ["Person"], proposed_node_types: {}, link_types: ["ASSOCIATE_OF"], markings: ["OFFICIAL", "OFFICIAL-SENSITIVE"], ceiling: "OFFICIAL-SENSITIVE",
+      grading_scheme: "5x5x5", grading_grades: { scheme: "5x5x5", source: ["A", "B"], intelligence: ["1", "2"], handling: ["1", "2"] }, may_draw: true,
+    };
+    const json = (res: import("node:http").ServerResponse, status: number, body: unknown): boolean => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+      return true;
+    };
+    await withLive(
+      assets,
+      async (server) => {
+        await openLive(page, server.base, `${LIVE_PATH}&analyse=connected&source=n-ryan&target=n-phone&steps=6`);
+        await expect(page.locator("#analyse [data-analyse-said]")).toHaveText("2 steps, shown on the graph:");
+        const panel = page.locator("#analyse");
+        await tabTo(page, panel.getByRole("link", { name: "Submit a direct link…" }));
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(/[?&]submit=1(&|$|#)/);
+        await expect(panel.getByRole("heading", { name: "Submit a direct link" })).toBeVisible();
+        // The sketch and the kind of link are chosen already (the first of each); the marking and the grade are typed.
+        await tabTo(page, panel.getByRole("combobox", { name: "Handling marking" }));
+        await page.keyboard.type("Official-Sensitive");
+        await page.keyboard.press("Tab");
+        await expect(panel.getByRole("combobox", { name: "Source" })).toBeFocused();
+        await page.keyboard.type("B");
+        await page.keyboard.press("Tab");
+        await page.keyboard.type("2");
+        await page.keyboard.press("Tab");
+        await page.keyboard.type("1");
+        await page.keyboard.press("Tab");
+        await expect(panel.getByRole("button", { name: "Submit the link" })).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(page.locator("#analyse [data-analyse-saved]")).toHaveText("Submitted. It is in Submitted data as Added, with this analysis as its source, and the two ends are on your sketch. Case history records it.");
+        expect(sent).toHaveLength(1);
+        expect(JSON.parse(sent[0] as string)).toMatchObject({ source: "n-ryan", target: "n-phone", type: "ASSOCIATE_OF", marking: "OFFICIAL-SENSITIVE", grading: { scheme: "5x5x5", source: "B", intelligence: "2", handling: "1" }, path: { nodes: ["n-ryan", "n-handset", "n-phone"], edges: ["e-1", "e-2"] } });
+        registerCovered("ANALYSE_ACTIONS", "submit-a-direct-link-from-a-found-route-by-keyboard");
+      },
+      {
+        analyse: ANALYSE_WORLD,
+        snapshots: [ANALYSE_SNAPSHOT],
+        level: "editor",
+        rights: ["work_boards", "work_graph", "submit_data"],
+        answer: (req, res) => {
+          const url = req.url ?? "";
+          if (url === "/v1/me") return json(res, 200, { id: "acct-me", clearance: "OFFICIAL-SENSITIVE", org_unit: "keyboard-unit", roles: ["Analyst"], receivable_handling_codes: [] });
+          if (url === "/v1/markings") return json(res, 200, { markings: [{ code: "OFFICIAL", label: "Official" }, { code: "OFFICIAL-SENSITIVE", label: "Official-Sensitive" }] });
+          if (req.method === "GET" && url === "/v1/investigations/k-harbour/boards") return json(res, 200, [board.board]);
+          if (req.method === "GET" && url === "/v1/investigations/k-harbour/boards/k-quay") return json(res, 200, board);
+          if (req.method === "POST" && url === "/v1/investigations/k-harbour/boards/k-quay/analysis-links") {
+            const chunks: Buffer[] = [];
+            req.on("data", (c: Buffer) => chunks.push(c));
+            req.on("end", () => {
+              sent.push(Buffer.concat(chunks).toString("utf8"));
+              json(res, 201, { element_id: "edge-1", item_id: "item-1" });
+            });
+            return true;
+          }
+          return false;
+        },
+      },
+    );
+  });
 });
 
 // I7: every `ANALYSE_ACTIONS` id the panel offers was proved by a case above.

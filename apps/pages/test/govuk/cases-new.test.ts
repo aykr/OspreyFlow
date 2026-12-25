@@ -45,7 +45,7 @@ import { DOMAIN_PACKS, POLE_LABEL } from "@ospreyflow/glass-shared";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import type * as Stub from "../../server/types/glassShared.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { CASES_WORDS, CREATE_FIELDS, NEW_CASE_CENSUS } from "../../server/views/casesWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import { testClock } from "../support/clock.js";
@@ -56,6 +56,7 @@ import { DATASET_REFUSED, byRole, casesConduit, datasetOf, rightRefusal } from "
 import type { Case, CasesConduit, CasesConduitOptions, Reader, UnitDataset } from "./casesConduit.js";
 import { closedAddress } from "./pageChecks.js";
 import { withoutCaseBar } from "../support/caseBar.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 // The compiled service is checked against `server/types/glassShared.d.ts`; this holds each declaration New case added to the package's
 // own type, so that a shape the package changes and the stub still has as it was fails `npm run typecheck`.
@@ -96,7 +97,7 @@ afterEach(async () => {
 });
 
 const UNIT = "harbour-unit";
-const CREATOR = ["create_case", "investigate"];
+const CREATOR = ["create_case", ...INVESTIGATE_PARTS];
 
 const QUAY = "ds-01HQUAY7";
 const GATE = "ds-01HGATE3";
@@ -586,12 +587,12 @@ describe("New case on the GOV.UK tree (scenario CS)", () => {
       expect(offeredProblems(list.text, true)).toEqual([]);
       // Hand-off 051: the reader's unit and its display name, for the intro, after the rights.
       expect(calls(creator.conduit)).toEqual(["GET /v1/investigations?page=1", "GET /v1/me/rights", "GET /v1/me", `GET /v1/units/display-names?unit=${UNIT}`, ...FRAME_READS]);
-      const other = await world({ levels, rights: ["investigate", "work_cases"] });
+      const other = await world({ levels, rights: [...INVESTIGATE_PARTS, "work_cases"] });
       const without = await getAs(other, LIST);
       expect(without.status).toBe(200);
       expect(offeredProblems(without.text, false)).toEqual([]);
     }
-    for (const rights of [["investigate"], []]) {
+    for (const rights of [[...INVESTIGATE_PARTS], []]) {
       const w = await world({ rights });
       const form = await getAs(w, FORM);
       expect(form.status).toBe(403);

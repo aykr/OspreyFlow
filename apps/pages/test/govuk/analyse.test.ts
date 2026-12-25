@@ -46,7 +46,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { noSessionEvents } from "../support/noSessionEvents.js";
@@ -282,7 +282,8 @@ describe("the Analyse panel (FC2; R96, R97)", () => {
     // The review of FC2, S2: as `paths.ts` tells them apart: the right (403), the case (404), a request the route could not take (422);
     // anything else is the passing fault. For two ends and for the chosen alike.
     for (const [status, body, said] of [
-      [403, { detail: { error: "right_required", right: "investigate" } }, "You need the right to investigate cases to analyse this graph."],
+      // S1-P: the paths route refuses in its part (`work_graph`), and the panel names it.
+      [403, { detail: { error: "right_required", right: "work_graph" } }, "You need the right “Work graph” to analyse this graph."],
       [404, { detail: "Investigation not found" }, "This case could not be found, or you cannot open it, so nothing was found."],
       [422, { detail: [{ type: "less_than_equal", loc: ["body", "max_hops"], msg: "x" }] }, "The connection could not be asked as chosen. Choose the items and steps again."],
       [500, { detail: "boom" }, "The connection could not be found just now. Try again in a moment."],
@@ -565,8 +566,8 @@ describe("the Analyse panel (FC2; R96, R97)", () => {
  * connected items to light. No new route or read: the panel draws from what the graph page already reads (the rights, the members).
  *
  * Rights (D-225: guard by right, never role; hide what rights do not allow). Each tab is offered by the right its own page and route take:
- * all three `investigate` (the paths route, the members route, the query builder's `investigates`); Ask in words also `ask_model` (the
- * ask route's two). A tab whose right is not held is not drawn at all, never drawn disabled.
+ * each its route's part of `investigate` since S1 (the paths route's and the members route's `work_graph`, the query builder's
+ * `watch_in_case`); Ask in words also `ask_model` (the ask route's two). A tab whose right is not held is not drawn at all, never drawn disabled.
  *
  * Which test fails if it is broken:
  *  - a tab shown to a reader without its right, or drawn disabled; Ask in words shown without `ask_model`              -> AP2, AP3
@@ -595,8 +596,9 @@ describe("the Analyse panel as v9 draws it (028)", () => {
     expect(pathCalls(w)).toEqual([]);
   });
 
-  it("AP2: each tab is guarded by its page's right (investigate), never a role; without it the panel offers no tab at all, hidden not disabled", async () => {
-    expect(TAB_RIGHTS).toEqual({ connected: "investigate", query: "investigate", metrics: "investigate" });
+  it("AP2: each tab is guarded by its page's right (its route's part of investigate), never a role; without it the panel offers no tab at all, hidden not disabled", async () => {
+    // S1-P: each tab its route's part: the paths route's and the members route's `work_graph`, the pattern routes' `watch_in_case`.
+    expect(TAB_RIGHTS).toEqual({ connected: "work_graph", query: "watch_in_case", metrics: "work_graph" });
     const members = { kind: "read" as const, json: MEMBERS };
     const asked: unknown[] = [];
     const ask = async (call: unknown): Promise<undefined> => {
@@ -640,7 +642,8 @@ describe("the Analyse panel as v9 draws it (028)", () => {
 
   it("AP4: a refused read in the panel says only the refusal: no count, no route, no name but the form's own, nothing lit", { timeout: 30_000 }, async () => {
     for (const [status, body, said] of [
-      [403, { detail: { error: "right_required", right: "investigate" } }, "You need the right to investigate cases to analyse this graph."],
+      // S1-P: the paths route refuses in its part (`work_graph`), and the panel names it.
+      [403, { detail: { error: "right_required", right: "work_graph" } }, "You need the right “Work graph” to analyse this graph."],
       [404, { detail: "Investigation not found" }, "This case could not be found, or you cannot open it, so nothing was found."],
       [500, { detail: "boom" }, "The connection could not be found just now. Try again in a moment."],
     ] as const) {
@@ -800,7 +803,7 @@ describe("the Analyse panel in place, with scripts (028)", () => {
 
   it("AM3: a refused read in the panel says only the refusal: the earlier answer gone, nothing lit, no count, no name", { timeout: 30_000 }, async () => {
     for (const [status, said] of [
-      [403, "You need the right to investigate cases to analyse this graph."],
+      [403, "You need the right “Work graph” to analyse this graph."],
       [404, "This case could not be found, or you cannot open it, so nothing was found."],
       [422, "The connection could not be asked as chosen. Choose the items and steps again."],
       [500, "The connection could not be found just now. Try again in a moment."],

@@ -53,7 +53,7 @@
  *    `recipient_refused`; the world's `disable_incomplete` 502; else the person, disabled;
  *  - `POST …/{id}/enable` (no body); `DELETE …/{id}`: one's own 409 `cannot_remove_yourself`, the lock-out, a team's lead 409
  *    `lead_leaves_team`, else the person, removed from the world;
- *  - `GET /v1/admin/people/rows` sends the world's cases with no Author; `PUT /v1/admin/cases/{case}/authors/{account}` is Admin ›
+ *  - `GET /v1/admin/people/rows` sends the world's cases with no Author; `PUT /v1/investigations/{case}/author/{account}?as=administrator` is Admin ›
  *    Cases' Change Author since R90, behind `administer_system` (modelled below with the units);
  *    `case_not_found` for a case the world does not hold, 409 `has_an_author` for one with an Author, else 204.
  * A test can make it fail (`people`, `roles`) to show what the page does with a Conduit that does.
@@ -66,6 +66,7 @@
  * a person's disable plan, and the guests' setting. Its `BUILT_IN` labels are held to the roles route's own golden by AP2.
  */
 import { createServer } from "node:http";
+import { withParts } from "@ospreyflow/glass-shared";
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -141,7 +142,25 @@ export interface AdminConduitOptions {
   move_preview?: Record<string, unknown>;
   /** Admin › Cases' cases (R90), as `GET /v1/admin/cases` sends them; `home` marks a dataset's home case. Changed by Change Author. */
   cases?: { id: string; name: string; unit: string; dataset: { id: string; name: string } | null; authors: { id: string; name: string | null }[]; no_author: boolean; home?: boolean }[];
+  /** W11 (0.7.7): the private rules of the world, as `GET /v1/admin/private-rules` sends them, with the unit of each one's case. The
+   *  fixture holds each rule's secret `name` and `sentence` as the store does, and never sends them: a page that showed them would be wrong. */
+  private_rules?: { rule_id: string; investigation_id: string; case_name: string; owner_id: string; status: "active" | "paused"; paused_at: string | null; unit: string; name: string; sentence: string; owner_name?: string | null; paused_by_name?: string | null }[];
+  /** W11: the answer is made to carry each rule's name and sentence too (the real route never does), to prove no page draws them. */
+  private_rules_leak?: boolean;
+  /** W11: a pause or resume answered as if another administrator got there first ("409") or the rule were gone ("404"), the error's own
+   *  message carrying the rule's name, to prove an error body is never drawn. The list the page read first still shows the rule. */
+  private_rules_race?: "409" | "404";
   units_answer?: Canned;
+  /** W12 (0.7.7): what each person owns, as `GET /v1/admin/people/{id}/ownership` sends it (`PersonOwnership`, with the new counts), by person
+   *  id; a person not named here owns nothing (the route answers zeros, never 404). `ownership_answer` is a failing or odd answer instead. */
+  ownership?: Record<string, Record<string, unknown>>;
+  ownership_answer?: Canned;
+  /** W12: what a move touches, as `GET /v1/admin/people/{id}/move?to=` works it out: the units from the person's own and `to`; the cases of the
+   *  units joined from `cases` and the datasets from `unit_datasets`; `move_numbers` is the route's `grants_ending` and
+   *  `cases_needing_new_author` by person id (the store's own counts, not worked out here). `move_answer` is a failing or odd answer instead. */
+  unit_datasets?: Record<string, number>;
+  move_numbers?: Record<string, { grants_ending: number; cases_needing_new_author: number }>;
+  move_answer?: Canned;
   /** The roles catalogue's custom roles; the built-in roles are the real ones' ids and labels. */
   custom?: { id: string; name: string; rights?: string[] }[];
   /** A failing or odd answer for the people route, given to a reader who holds the right. */
@@ -206,6 +225,8 @@ export interface AdminConduitOptions {
 export interface AdminConduit {
   url: string;
   calls: Call[];
+  /** W11: each answer sent for the private rules, as text, so a test can prove a planted secret really was sent. */
+  privateSent: string[];
   stop(): Promise<void>;
 }
 
@@ -236,7 +257,7 @@ export const LEGACY_RIGHTS: Record<string, string[]> = {
   compliance: ["read_export_ledger"],
 };
 /** The rights only their holder may give (`schemas.rights.ADMINISTRATION_RIGHTS`). */
-export const ADMINISTRATION = ["administer_system", "manage_people", "manage_dashboards", "operate_schedules", "manage_ontology", "manage_geospatial", "read_audit", "read_export_ledger", "manage_models"];
+export const ADMINISTRATION = ["administer_system", "manage_people", "operate_schedules", "manage_geospatial", "read_audit", "read_export_ledger", "manage_models"];
 /** The synthetic scheme: its classifications, lowest first, and its handling codes. */
 export const SCHEME = { classification: ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"], handling_codes: ["OPEN", "RESTRICTED", "PARTNER"] };
 /** The one-time code the fixture's identity provider makes: synthetic, and shown once by the page. */
@@ -270,6 +291,7 @@ export function account(over: Partial<Account> & Pick<Account, "id" | "username"
 
 export async function adminConduit(options: AdminConduitOptions): Promise<AdminConduit> {
   const calls: Call[] = [];
+  const privateSent: string[] = [];
   const server: Server = createServer((req, res) => {
     const url = req.url ?? "/";
     const call: Call = { method: req.method ?? "", url, headers: req.headers };
@@ -416,7 +438,7 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
       "/v1/admin/sign-in": () =>
         options.sign_in_answer ? send(options.sign_in_answer.status, options.sign_in_answer.body) : send(200, { kind: options.sign_in_kind ?? "keycloak", administrator_sets: options.administrator_sets ?? [] }),
       "/v1/me/rights": (reader) =>
-        options.rights_no_answer === true ? req.socket.destroy() : send(options.rights_answer?.status ?? 200, options.rights_answer?.body ?? { rights: [...reader.rights].sort() }),
+        options.rights_no_answer === true ? req.socket.destroy() : send(options.rights_answer?.status ?? 200, options.rights_answer?.body ?? { rights: withParts(reader.rights).sort() }),
       // Admin › People's Filter and order (`list_people_route`): a status or an order the route does not take, or a value over 200
       // characters, is its 422, as FastAPI's validation answers; the answer is the world's people as given (the test sets what comes back).
       "/v1/admin/people": () => {
@@ -496,8 +518,11 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
       options.unit_names = next;
       return send(200, { name, display_name: clean === "" ? null : clean, added_at: "2026-12-05T12:00:00Z", added_by: "admin" });
     }
-    const changeAuthor = /^\/v1\/admin\/cases\/([^/]+)\/authors\/([^/]+)$/.exec(path);
-    const candidatesOf = /^\/v1\/admin\/cases\/([^/]+)\/author-candidates$/.exec(path);
+    // P1 (0.7.7; ADR-145 Amendment 30): Admin › Cases reaches the case's own routes, saying `as=administrator`
+    // (`_author_or_unit_administrator`: `administer_system`, then the case by its unit alone, else 404 `case_not_found`).
+    const actingAs = new URL(url, "http://fake").searchParams.get("as");
+    const changeAuthor = actingAs === "administrator" ? /^\/v1\/investigations\/([^/]+)\/author\/([^/]+)$/.exec(path) : null;
+    const candidatesOf = actingAs === "administrator" ? /^\/v1\/investigations\/([^/]+)\/author-candidates$/.exec(path) : null;
     // R90: Admin › Cases (`administer_system`): every case of the administrator's unit, its Change Author choice (the people of the
     // case's unit who may be its Author, by id and name, besides its Author) and Change Author, with the routes' refusals in their order;
     // another unit's case is the missing case's 404 (the access pages review M1 and M3).
@@ -505,7 +530,9 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
     // Author or the unit's administrator, else the missing case's 404; a home case 409), the unit's removed cases (`administer_system`,
     // then none to anyone but the unit's administrator) and a restore (`administer_system`, then the store's one 404 for anything but a
     // case of the administrator's unit removed in the last 30 days).
-    const removeCase = path === "/v1/admin/cases/removed" ? null : /^\/v1\/admin\/cases\/([^/]+)$/.exec(path);
+    // P1: *Remove the case* is the case's own `DELETE /v1/investigations/{id}` (`remove_case`, then its Author or the
+    // administrator of its unit through the safety net, else the missing case's 404; a home case 409).
+    const removeCase = req.method === "DELETE" ? /^\/v1\/investigations\/([^/]+)$/.exec(path) : null;
     const restoreCase = /^\/v1\/admin\/cases\/([^/]+)\/restore$/.exec(path);
     if (path === "/v1/admin/cases/removed" || removeCase || restoreCase) {
       const wanted = removeCase ? "DELETE" : restoreCase ? "POST" : "GET";
@@ -514,8 +541,10 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
       const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
       const reader = options.readers.find((r) => r.token === token);
       if (!reader) return send(401, { detail: "Not authenticated" });
-      const right = removeCase ? "remove_case" : "administer_system";
-      if (!reader.rights.includes(right)) return send(403, { detail: { error: "right_required", right } });
+      // S1 (0.7.7): the removed cases and a restore ask administer_system's part for Cases, manage_cases, the reader's rights
+      // read as the Conduit reads them.
+      const right = removeCase ? "remove_case" : "manage_cases";
+      if (!withParts(reader.rights).includes(right)) return send(403, { detail: { error: "right_required", right } });
       const unitAdmin = (reader.roles ?? []).includes("osprey-admin");
       const unit = unitOfReader(reader);
       options.removed = options.removed ?? [];
@@ -532,11 +561,82 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
         return send(204, "");
       }
       const found = (options.cases ?? []).find((c) => c.id === id && c.unit === unit && (unitAdmin || c.authors.some((a) => a.id === `id-${reader.token.slice(0, 6)}`)));
-      if (found === undefined) return send(404, { detail: { error: "case_not_found" } });
+      if (found === undefined) return send(404, { detail: { error: "investigation_not_found" } });
       if (found.home) return send(409, { detail: { error: "home_case_kept", message: "this is its dataset's home case" } });
       options.cases = (options.cases ?? []).filter((c) => c.id !== id);
       options.removed.push({ ...found, removed_at: new Date().toISOString() });
       return send(204, "");
+    }
+    // W11 (0.7.7; ADR-146 Amendment 10): the private rules of the administrator's unit (S1: `manage_private_rules`, administer_system's
+    // part, the reader's rights read as the Conduit reads them); a rule of another unit, or one
+    // already as asked, is the store's own answer (404 `rule_not_found`; 409 for one already in the state asked). Never a rule's name or sentence.
+    // W12 (0.7.7): the two answers that grew, as `person_ownership_route` (`manage_people`) and `person_move_preview_route`
+    // (`manage_organisation`, before the query is read: `to` is required, 422; each unit must be on the list, 422 `unit_not_on_the_list`;
+    // then the person, 404 `person_not_found`). Both GET alone, and neither writes.
+    const ownsOf = /^\/v1\/admin\/people\/([^/]+)\/ownership$/.exec(path);
+    const moveOf = /^\/v1\/admin\/people\/([^/]+)\/move$/.exec(path);
+    if (ownsOf || moveOf) {
+      if (req.method !== "GET") return send(405, { detail: "Method Not Allowed" });
+      const header = req.headers["authorization"];
+      const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+      const reader = options.readers.find((r) => r.token === token);
+      if (!reader) return send(401, { detail: "Not authenticated" });
+      const needed = moveOf ? MANAGE_ORGANISATION : MANAGE_PEOPLE;
+      if (!reader.rights.includes(needed)) return send(403, { detail: { error: "right_required", right: needed } });
+      const id = decodeURIComponent(((ownsOf ?? moveOf) as RegExpExecArray)[1] as string);
+      if (ownsOf) {
+        if (options.ownership_answer) return send(options.ownership_answer.status, options.ownership_answer.body);
+        return send(200, options.ownership?.[id] ?? { person: id, items: [], counts: {}, withheld: false, not_yet_listed: ["promotions waiting for review"], only_author_cases: 0, only_author_home_cases: 0, pipeline_schedules: 0, list_schedules: 0, other_unit: false });
+      }
+      const to = new URL(url, "http://fixture").searchParams.getAll("to");
+      if (to.length === 0 || to.length > 20 || to.some((u) => u === "")) return send(422, { detail: [{ type: "missing", loc: ["query", "to"] }] });
+      const listed = options.units ?? [...new Set(options.people.map((p) => p.org_unit).filter((u): u is string => typeof u === "string" && u !== ""))].sort();
+      const off = to.find((u) => !listed.includes(u));
+      if (off !== undefined) return send(422, { detail: { error: "unit_not_on_the_list", message: `${off} is not one of the organisation's units` } });
+      const who = options.people.find((p) => p.id === id);
+      if (who === undefined) return send(404, { detail: { error: "person_not_found" } });
+      if (options.move_answer) return send(options.move_answer.status, options.move_answer.body);
+      const before = who.org_units ?? (who.org_unit ? [who.org_unit] : []);
+      const after = [...new Set(to)];
+      const joined = after.filter((u) => !before.includes(u));
+      const numbers = options.move_numbers?.[id] ?? { grants_ending: 0, cases_needing_new_author: 0 };
+      return send(200, {
+        units_before: before,
+        units_after: after,
+        units_left: before.filter((u) => !after.includes(u)),
+        units_joined: joined,
+        grants_ending: numbers.grants_ending,
+        joined_cases: joined.reduce((n, u) => n + (options.cases ?? []).filter((c) => c.unit === u).length, 0),
+        joined_datasets: joined.reduce((n, u) => n + (options.unit_datasets?.[u] ?? 0), 0),
+        cases_needing_new_author: numbers.cases_needing_new_author,
+      });
+    }
+    const ruleStep = /^\/v1\/admin\/private-rules\/([^/]+)\/(pause|resume)$/.exec(path);
+    if (path === "/v1/admin/private-rules" || ruleStep) {
+      if (req.method !== (ruleStep ? "POST" : "GET")) return send(405, { detail: "Method Not Allowed" });
+      const header = req.headers["authorization"];
+      const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+      const reader = options.readers.find((r) => r.token === token);
+      if (!reader) return send(401, { detail: "Not authenticated" });
+      if (!withParts(reader.rights).includes("manage_private_rules")) return send(403, { detail: { error: "right_required", right: "manage_private_rules" } });
+      const shown = (r: NonNullable<AdminConduitOptions["private_rules"]>[number]): Record<string, unknown> => ({ rule_id: r.rule_id, investigation_id: r.investigation_id, case_name: r.case_name, owner_id: r.owner_id, status: r.status, paused_at: r.paused_at, ...(r.owner_name !== undefined ? { owner_name: r.owner_name } : {}), paused_by_name: r.status === "paused" ? (r.paused_by_name ?? null) : null, ...(options.private_rules_leak ? { name: r.name, sentence: r.sentence } : {}) });
+      const mine = (options.private_rules ?? []).filter((r) => r.unit === unitOfReader(reader));
+      const say = (status: number, body: unknown): void => {
+        privateSent.push(JSON.stringify(body));
+        send(status, body);
+      };
+      if (!ruleStep) return say(200, { rules: mine.map(shown) });
+      if (options.private_rules_race) {
+        const secret = (mine[0] as { name: string }).name;
+        return say(Number(options.private_rules_race), { detail: { error: options.private_rules_race === "409" ? "rule_already" : "rule_not_found", message: secret } });
+      }
+      const found = mine.find((r) => r.rule_id === decodeURIComponent(ruleStep[1] as string));
+      if (found === undefined) return send(404, { detail: { error: "rule_not_found" } });
+      const to = ruleStep[2] === "pause" ? "paused" : "active";
+      if (found.status === to) return send(409, { detail: { error: "rule_already", message: "already" } });
+      found.status = to;
+      found.paused_at = to === "paused" ? "2026-12-22T10:00:00Z" : null;
+      return send(200, shown(found));
     }
     if (path === "/v1/admin/cases" || changeAuthor || candidatesOf) {
       if (req.method !== (changeAuthor ? "PUT" : "GET")) return send(405, { detail: "Method Not Allowed" });
@@ -544,7 +644,8 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
       const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
       const reader = options.readers.find((r) => r.token === token);
       if (!reader) return send(401, { detail: "Not authenticated" });
-      if (!reader.rights.includes("administer_system")) return send(403, { detail: { error: "right_required", right: "administer_system" } });
+      // S1 (0.7.7): Admin › Cases' routes ask administer_system's part for them, manage_cases (`_as_part`).
+      if (!withParts(reader.rights).includes("manage_cases")) return send(403, { detail: { error: "right_required", right: "manage_cases" } });
       const cases = (options.cases ?? []).filter((c) => c.unit === unitOfReader(reader));
       const mayBeAuthor = (p: Account, unit: string): boolean =>
         p.enabled && p.org_unit === unit && (p.roles.includes("analyst") || p.roles.includes("data_engineer"));
@@ -684,6 +785,11 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
     const had = rightsFor(before.roles);
     const given = [...rightsFor(roles as string[])].filter((r) => !had.has(r));
     const beyond = given.filter((r) => ADMINISTRATION.includes(r) && !reader.rights.includes(r)).sort();
+    // 066: `watch_ask` is never given to oneself, by any role or single grant (`custom_roles.refuse_watch_ask_to_yourself`).
+    // Per road, not the net set: a role or single grant that confers it, added to one's own roles, whether or not it is held another way.
+    const roads = (rs: string[]): Set<string> => new Set(rs.filter((r) => r === "right:watch_ask" || (r.startsWith("role:") && ((options.custom ?? []).find((c) => `role:${c.id}` === r)?.rights ?? []).includes("watch_ask"))));
+    const addedRoad = [...roads(roles as string[])].some((r) => !roads(before.roles).has(r));
+    if (addedRoad && id === `id-${reader.token.slice(0, 6)}`) return send(409, { detail: { error: "not_to_yourself", message: "You may give See and manage Ask AI's safeguards to others, not to yourself." } });
     if (beyond.length > 0) return send(409, { detail: { error: "beyond_your_rights", message: `you cannot give a right you do not hold: ${beyond.join(", ")}`, rights: beyond } });
     const teams = Object.keys(options.team_leads ?? {});
     if (before.system_account === true && (roles as string[]).some((r) => teams.includes(r))) return send(409, { detail: { error: "service_account", message: "a service account is never a team member" } });
@@ -857,6 +963,7 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
   return {
     url: `http://127.0.0.1:${port}`,
     calls,
+    privateSent,
     stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

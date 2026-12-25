@@ -51,7 +51,7 @@ test.describe("the timeline page with scripts switched off", () => {
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/graph\\?case=${CASE_ID}$`));
       await page.goBack();
       await focusThenEnter(page, page.getByRole("link", { name: "Back to Home" }));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find anyone or anything in your cases");
     });
   });
 

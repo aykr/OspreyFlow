@@ -10,7 +10,7 @@ import { CANVAS_ACTIONS } from "@ospreyflow/glass-shared";
 import { GROUP_LIVE_ACTIONS, NOT_OFFERED_LIVE_ACTIONS, OFFERED_LIVE_ACTIONS } from "../../modules/graph/liveActions.js";
 import { buildScratchAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
-import { READY, edgeOf, nodeOf, openLive, withLive, openMore, moreTool, pressTool } from "./liveGraphServer.js";
+import { READY, edgeOf, nodeOf, openLive, withLive, openMore, moreTool, openKey, pressTool } from "./liveGraphServer.js";
 import type { LiveServer } from "./liveGraphServer.js";
 
 let assets: Assets;
@@ -68,6 +68,8 @@ async function findGroups(page: Page): Promise<void> {
   await button.focus();
   await page.keyboard.press("Enter");
   await expect(button).toHaveAttribute("aria-pressed", "true");
+  // UX09b (hand-off 047; v9's Live graph): the groups' list is in the legend, which starts folded as the Key; open it to read the list.
+  await openKey(page);
   await expect(groups(page)).toHaveCount(2);
 }
 
@@ -147,6 +149,8 @@ test.describe("groups on the live graph", () => {
           const button = moreTool(p, "communities");
           await button.focus();
           await p.keyboard.press("Enter");
+          // UX09b (hand-off 047): the groups' list is in the legend, folded as the Key until it is opened.
+          await openKey(p);
         }
         await expect(groups(alex)).toHaveCount(2);
         await expect(groups(casey)).toHaveCount(1);

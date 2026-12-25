@@ -39,6 +39,8 @@ import { motion } from "../reducedMotion.js";
 interface PageData {
   page: "site-plan" | "site-check";
   basemap: string | null;
+  /** `false` where the Conduit says the basemap is not built (the adviser's 066): drawn without it, nothing asked of it. */
+  basemapBuilt?: boolean;
   worker: string;
   image: string;
   points: { px: number; py: number; lon: number; lat: number }[];
@@ -55,6 +57,8 @@ interface PageData {
 interface PinData {
   page: "site-pin";
   basemap: string | null;
+  /** `false` where the Conduit says the basemap is not built (the adviser's 066): drawn without it, nothing asked of it. */
+  basemapBuilt?: boolean;
   worker: string;
   placed: { n: number; lat: number; lon: number }[];
   /** `placed` holds `{n}`, the point's number. */
@@ -246,7 +250,7 @@ async function startPin(data: PinData): Promise<void> {
   if (!region || !container || !status) return;
   region.hidden = false;
   setMapHeight(container, STEP_MAP_HEIGHT_PX);
-  const header = data.basemap ? await basemapHeader(data.basemap) : undefined;
+  const header = data.basemap && data.basemapBuilt !== false ? await basemapHeader(data.basemap) : undefined;
   try {
     const handle = mountMap(container, pinStyle(data, window.location.origin, header !== undefined), { workerUrl: data.worker });
     const map = handle.map;
@@ -321,7 +325,7 @@ async function start(): Promise<void> {
   if (!region || !container || !status) return;
   region.hidden = false;
   setMapHeight(container, data.page === "site-check" ? STEP_MAP_HEIGHT_PX : MAP_HEIGHT_PX);
-  const header = data.basemap ? await basemapHeader(data.basemap) : undefined;
+  const header = data.basemap && data.basemapBuilt !== false ? await basemapHeader(data.basemap) : undefined;
   try {
     const handle = mountMap(container, styleOf(data, window.location.origin, header !== undefined), { workerUrl: data.worker });
     const map = handle.map;

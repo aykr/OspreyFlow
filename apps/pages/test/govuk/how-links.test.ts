@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../server/app.js";
 import { ALL_PAGES } from "../../server/allPages.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
@@ -124,7 +124,7 @@ describe("5.4: 'How this works' links, from the screens the frozen prototype (v9
     const harbour: Case = {
       id: "c-harbour", name: "Wharf watch", created_at: "2026-08-01T09:05:00Z", created_by: "acct-author", owning_unit: "harbour-unit", domains: ["fibo"],
       datasets: [{ id: "ds-01HQUAY7", name: "Quay ledger" }], brief: { priority: "", requirements: [] },
-      access: { authors: ["acct-author"], names: { "acct-author": "Avery Author" }, directory: {}, dashboards: [], history: [] },
+      access: { authors: ["acct-author"], names: { "acct-author": "Avery Author" }, directory: {}, history: [] },
     };
     const conduit = await casesConduit(
       byRole({

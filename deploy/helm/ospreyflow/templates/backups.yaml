@@ -261,7 +261,7 @@ spec:
 {{- if $parts }}
 ---
 # The set's claims put back (Amendment 7), applied by hand with every pod that mounts them stopped
-# (the Conduit, the workers and the report sync at no copies): nothing may write to a claim while
+# (the Conduit and the workers at no copies): nothing may write to a claim while
 # it is replaced, and a ReadWriteOnce claim is free to mount only then.
 apiVersion: batch/v1
 kind: Job

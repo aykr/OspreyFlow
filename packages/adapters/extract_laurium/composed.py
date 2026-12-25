@@ -36,7 +36,8 @@ DEEP_READ, LAURIUM = "deep_read", "laurium"
 
 
 #: Set by `services.api.review.run_extraction` only when its caller passes `laurium_may_read`, which
-#: the review queue's route alone does (Amendment 9 point 2). Every other caller of `extract`
+#: the review queue's route alone did (Amendment 9 point 2); that route left in 0.7.7, so no caller
+#: passes it now and Laurium is reached by none. Every other caller of `extract`
 #: (Questions, Ask to search, and email extraction and a document's content, which call
 #: `run_extraction` without the flag) is outside it and stays with Deep read.
 _LAURIUM_READS: ContextVar[bool] = ContextVar("laurium_reads", default=False)

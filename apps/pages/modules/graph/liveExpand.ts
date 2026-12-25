@@ -1,6 +1,6 @@
 // Expanding the case's live working set from the GOV.UK page, with no browser in it (slice GG2f1a; scenario GW27 to GW41;
 // `spec/02_GLASS_FRONTEND.md` §3.1's expansion budget and "At the working set's cap", §3.1d's menu): the calls the module makes through the
-// page service's `/v1` forwarder (`server/forward.ts`: same origin, the page's `X-CSRF-Token`, no credential; the forwarder adds the
+// page service's `/v1` forwarder (`areas/shell/server/forward.ts`: same origin, the page's `X-CSRF-Token`, no credential; the forwarder adds the
 // person's bearer on the server), what each answer is read as, the menu's entries, and the words. The page module wires these to the DOM
 // (`liveExpandUi.ts`).
 //
@@ -8,7 +8,7 @@
 // brought anything new, and is never applied (the store would otherwise see the same change twice). `clusters` is not read (GG4i's).
 // The cap's sentence is the shared one (`capSentence`), the gate is the shared one (`gateExpansion`, 500), and so is every notice the
 // workspace canvas says after an expansion (`describeEmptyExpansion`, `expansionLinksNotice`, `linksAmongNotice`).
-import { capSentence, edgeTypesOfferedFor, linkTypeName, previewCountFrom } from "@ospreyflow/glass-shared";
+import { capSentence, edgeTypesOfferedFor, linkTypeName, previewCountFrom, rightName } from "@ospreyflow/glass-shared";
 import type { LimitExceeded, NamedType, PreviewCount } from "@ospreyflow/glass-shared";
 
 const COUNT = new Intl.NumberFormat("en-GB");
@@ -38,10 +38,10 @@ export const EXPAND_WORDS = {
   failed: (status: number): string => `Expand failed (${status}). Try again.`,
   linksFailed: (status: number): string => `Showing the links failed (${status}). Try again.`,
   editorNeeded: "You need the Editor level on this case to change its graph.",
-  // The R54 fixes' review (N2, REQ-044): the expansion's routes need the right to investigate; a reader without it is told so, never
+  // The R54 fixes' review (N2, REQ-044): the expansion's routes need the graph's part (`work_graph`); a reader without it is told so, never
   // that a count could not be counted or that the Editor level is needed.
   rightNeeded:
-    "Expanding an item, or showing the links among the view, needs the right to investigate, which your account does not hold. Ask an administrator to give it to you.",
+    `Expanding an item, or showing the links among the view, needs the right “${rightName("work_graph")}”, which your account does not hold. Ask an administrator to give it to you.`,
   gone: "This case is no longer there, so its graph cannot be changed.",
   close: "Close",
   // The menu (§3.1d).
@@ -68,7 +68,7 @@ export interface Preview {
   /** The asked type's links the reader may see (ADR-098 Amendment 8), the menu's figure. */
   linkCount: PreviewCount;
   wouldBreach: LimitExceeded | null;
-  /** The route refused for want of the right to investigate (its 403 `right_required`): nothing was counted. */
+  /** The route refused for want of the graph's part (its 403 `right_required`): nothing was counted. */
   refusedRight?: true;
 }
 
@@ -83,7 +83,7 @@ export type Written =
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
-/** A 403 for want of the right to investigate, as the Conduit's `require_right` answers it (`{"detail": {"error": "right_required"}}`). */
+/** A 403 for want of the graph's part (`work_graph`), as the Conduit's `require_right` answers it (`{"detail": {"error": "right_required"}}`). */
 const wantsRight = (status: number, body: unknown): boolean => status === 403 && isObject(body) && isObject(body["detail"]) && body["detail"]["error"] === "right_required";
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
 

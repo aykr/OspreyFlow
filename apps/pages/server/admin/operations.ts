@@ -6,8 +6,8 @@
  *   GET  /admin?section=operations&schedule=<id>   one schedule's runs, the latest 50 at most, said when 50 are drawn
  *
  * It reads as the person, in the React section's order: `GET /v1/admin/operations/ageing`, then `GET /v1/admin/operations/runs?days=`,
- * then `GET /v1/admin/schedules`; a schedule's runs read the schedules (for its name, and to know it is one), then
- * `GET /v1/admin/schedules/{id}/runs`. Every route is behind the right to operate schedules and the Conduit decides (rules 3 and 4): a
+ * then `GET /v1/admin/schedules`; a schedule's runs read the schedules (for its name, its dataset's id, and to know it is one), then
+ * the pipeline's own `GET /v1/datasets/{dataset}/ingest/recipes/{id}/runs?via=operations` (D2, 0.7.7; ADR-145 Amendment 30). Every route is behind the right to operate schedules and the Conduit decides (rules 3 and 4): a
  * refusal on any read is the page of a path nothing serves, and nothing more is asked. A 401 is the session's; a failure or a body the
  * page cannot draw is "could not be read" (502), with no part of the section (rule 2). The page cuts, counts and filters nothing; the
  * route's own cap at 50 is said, not hidden. A window or a schedule the page did not offer is the page of a path nothing serves, and
@@ -17,10 +17,14 @@
  * (`csrf.ts`), then one call built here (the form is never passed on), then a `303` back to the section, which says once what was done
  * (held in the session, never in the address):
  *
- *   action=pause|resume|run, schedule=<id>          POST /v1/admin/schedules/{id}/pause (body {}, as React), /resume, /run
- *   action=change, schedule, cron, timezone          PUT  /v1/admin/schedules/{id}      (its form: `&schedule=<id>&change=1`)
+ *   action=pause|resume|run, schedule=<id>          POST {pipeline}/schedule/pause (body {}), /schedule/resume, /run (body {})
+ *   action=change, schedule, cron, timezone          PATCH {pipeline}/schedule {schedule_cron, schedule_timezone?}
+ *                                                    (its form: `&schedule=<id>&change=1`)
  *   action=quota, scope, key, share, runs_per_day    PUT  /v1/admin/operations/quotas/{scope}/{key}, the row's own share sent back
  *   action=alert-days, days                          PUT  /v1/admin/settings/promotion-alert-days
+ *
+ * `{pipeline}` is `/v1/datasets/{dataset}/ingest/recipes/{id}`, each asked `?via=operations` (D2): the schedule's dataset is read
+ * from `GET /v1/admin/schedules` first (its id alone), so a schedule write reads the schedules, then writes once.
  *
  * A write's refusal for the right (403) or an unlisted schedule (404) is the page of a path nothing serves; a refused run (409) is
  * "Not run:" and its words; a composite's (409) its words; a schedule the scheduler refuses (422) the change form with its words on the
@@ -106,7 +110,9 @@ async function operationsGet(req: Request, access: Access): Promise<SectionOutco
     if (schedules === undefined) return unreadable();
     const schedule = schedules.find((s) => s.id === query.id);
     if (schedule === undefined) return { kind: "not-found" };
-    const runs = judged(await ask(conduit, v1("admin", "schedules", query.id, "runs")));
+    // D2 (0.7.7; ADR-145 Amendment 30): the pipeline's own runs read, asked as Admin › Operations.
+    if (schedule.datasetId === null) return { kind: "not-found" };
+    const runs = judged(await ask(conduit, v1("datasets", schedule.datasetId, "ingest", "recipes", query.id, "runs"), OPERATIONS));
     if (stops(runs)) return runs;
     const view = runsView(runs.json);
     if (view === undefined) return unreadable();
@@ -222,11 +228,18 @@ async function operationsPost(req: Request, access: Access): Promise<SectionOutc
   if (!onSchedule) return { kind: "not-found" };
   if ("failed" in access) return message(access.failed, ADMIN_OPERATIONS_WORDS.notDone);
   const id = schedule as string;
+  // D2 (0.7.7; ADR-145 Amendment 30): the pipeline's own routes, asked as Admin › Operations, need the schedule's dataset:
+  // read from the schedules list first, as the change form reads it (the Conduit decides which schedule is one).
+  const listed = judged(await ask(access.conduit, v1("admin", "schedules")));
+  if (stops(listed)) return listed;
+  const row = schedulesView(listed.json)?.find((s) => s.id === id);
+  if (row === undefined || row.datasetId === null) return { kind: "not-found" };
+  const dataset = row.datasetId;
   if (action === "change") {
     const cron = field(req.body, "cron") ?? "";
     const timezone = field(req.body, "timezone")?.trim() ?? "";
-    const json = timezone === "" ? { cron } : { cron, timezone };
-    const reply = judgedWrite(await call(access, { method: "PUT", path: v1("admin", "schedules", id), json }));
+    const json = timezone === "" ? { schedule_cron: cron } : { schedule_cron: cron, schedule_timezone: timezone };
+    const reply = judgedWrite(await call(access, { method: "PATCH", path: v1("datasets", dataset, "ingest", "recipes", id, "schedule"), json, query: OPERATIONS }));
     if (stops(reply)) return reply;
     const body = reply.json as { error?: unknown; detail?: unknown } | null | undefined;
     if (reply.status === 422 && body?.error === "schedule_refused" && typeof body.detail === "string") {
@@ -238,7 +251,16 @@ async function operationsPost(req: Request, access: Access): Promise<SectionOutc
     return done(req, ADMIN_OPERATIONS_WORDS.changed(labelOf(reply.json), typeof words === "string" ? words : cron));
   }
   // Pause sends an empty body, as the React section does; resume and run send none.
-  const reply = judgedWrite(await call(access, action === "pause" ? { method: "POST", path: v1("admin", "schedules", id, "pause"), json: {} } : { method: "POST", path: v1("admin", "schedules", id, action as string) }));
+  const reply = judgedWrite(
+    await call(
+      access,
+      action === "pause"
+        ? { method: "POST", path: v1("datasets", dataset, "ingest", "recipes", id, "schedule", "pause"), json: {}, query: OPERATIONS }
+        : action === "resume"
+          ? { method: "POST", path: v1("datasets", dataset, "ingest", "recipes", id, "schedule", "resume"), query: OPERATIONS }
+          : { method: "POST", path: v1("datasets", dataset, "ingest", "recipes", id, "run"), json: {}, query: OPERATIONS },
+    ),
+  );
   if (stops(reply)) return reply;
   const body = reply.json as { error?: unknown; detail?: unknown } | null | undefined;
   if (reply.status === 409 && typeof body?.detail === "string") {
@@ -259,6 +281,9 @@ async function call(access: { conduit: Conduit }, request: Call): Promise<Reply 
     throw error;
   }
 }
+
+/** D2 (0.7.7; ADR-145 Amendment 30 point 4): the pipeline's own schedule routes, asked as Admin › Operations. */
+export const OPERATIONS = { via: "operations" } as const;
 
 export const operations: AdminSection = {
   id: "operations",

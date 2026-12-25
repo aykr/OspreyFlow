@@ -69,6 +69,8 @@ export interface PictureItem {
   drawn: boolean;
   /** The line under the name: the type, and where the item stands once the submissions were read (`withStands`). */
   typeLine: string;
+  /** ET-S (0.7.7): the type line in full where the box cuts it (a new type, its class and who it waits for), for the panel's line. */
+  said?: string;
   stand: Stand | undefined;
 }
 

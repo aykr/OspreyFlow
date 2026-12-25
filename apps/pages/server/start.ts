@@ -17,16 +17,16 @@ import { appearanceSource } from "./appearance.js";
 import { defaultSigninAssetsDir } from "./signinAssets.js";
 import type { AssetsSetting } from "./assets.js";
 import { loadConfig } from "./config.js";
-import { unconfiguredProvider } from "./identity.js";
-import { configureSessionHours } from "./sessionPolicy.js";
-import type { CodeFlowProvider, IdentityProvider } from "./identity.js";
-import { createOidcFlow } from "./oidc.js";
+import { unconfiguredProvider } from "../areas/shell/server/identity.js";
+import { configureSessionHours } from "../areas/shell/server/sessionPolicy.js";
+import type { CodeFlowProvider, IdentityProvider } from "../areas/shell/server/identity.js";
+import { createOidcFlow } from "../areas/shell/server/oidc.js";
 import { ALL_PAGES } from "./allPages.js";
-import type { SessionEventReporter } from "./sessionEvents.js";
-import { ValkeySessionStore } from "./sessionStore.js";
-import { attachStreamProxy } from "./stream.js";
-import type { SessionStore } from "./sessionStore.js";
-import { valkeyOptions } from "./valkey.js";
+import type { SessionEventReporter } from "../areas/shell/server/sessionEvents.js";
+import { ValkeySessionStore } from "../areas/shell/server/sessionStore.js";
+import { attachStreamProxy } from "../areas/shell/server/stream.js";
+import type { SessionStore } from "../areas/shell/server/sessionStore.js";
+import { valkeyOptions } from "../areas/shell/server/valkey.js";
 
 /** Where the service says things, and how it ends. The process's own, unless a test passes others. */
 export interface Io {

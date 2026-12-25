@@ -26,7 +26,7 @@
  * sorts or counts (decision 5). What a reader may see is the route's to decide (`QuestionsService.history`, rule 3). Plain words,
  * British English.
  */
-import { MODEL_DEADLINE_MS, MODEL_DEADLINE_WORDS, answerIds, answerViewName, candidateLabel, candidateSource, rightName, utcStampOf } from "@ospreyflow/glass-shared";
+import { MODEL_DEADLINE_MS, MODEL_DEADLINE_WORDS, answerIds, answerViewName, candidateLabel, candidateSource, rightName, utcStampOf, withParts } from "@ospreyflow/glass-shared";
 import type { AnswerIds, EmailCandidate } from "@ospreyflow/glass-shared";
 
 import { ADD_WORDS } from "./batchWords.js";
@@ -119,9 +119,9 @@ export const CENSUS = {
   // answered", `flagged` as the flag lines, `sentences` as the source numbers and the "No source" marks, `trace` as "How this was answered"
   // and the checklist, `help_citations` as Sources. 0.7.6 P1b (item 3.6): `revision_of` and `version` group an answer's versions as tabs, and
   // `revision` (what the person changed: the sources left out, the model, the note) is said in "Revised by you". Left out still:
-  // `author_name` (who asked, the 0.7.0 ruling) and `marked_wrong` ("Wrong?" needs a write this page does not make yet: no new call in P1).
+  // `author_name` (who asked, the 0.7.0 ruling) and `marked_wrong` was left out until 0.7.7 W3 ("Wrong?" needed a write P1 did not make); drawn since, on the reader's own answer.
   // ADR-098 Amendment 16 (proposed): `read_names` as the names in "What it read" and its "and N more", for an answer the reader asked.
-  QuestionAnswer: { drawn: ["question", "answer", "citations", "candidates", "unplaced", "created_at", "graph_citations", "engine", "model", "read", "search_citations", "id", "in_dataset", "author", "conversation_id", "carried", "flagged", "sentences", "trace", "help_citations", "revision_of", "version", "revision", "read_names"], left: ["author_name", "marked_wrong"] },
+  QuestionAnswer: { drawn: ["question", "answer", "citations", "candidates", "unplaced", "created_at", "graph_citations", "engine", "model", "read", "search_citations", "id", "in_dataset", "author", "conversation_id", "carried", "flagged", "sentences", "trace", "help_citations", "revision_of", "version", "revision", "read_names", "marked_wrong"], left: ["author_name"] },
   // D-207 (hand-off 044): each citation's `classification`, as the reader reads it, drawn as the marking line of the send to a dossier.
   Citation: { drawn: ["title", "classification"], left: ["document_id"] },
   ExtractionCandidateRecord: { drawn: ["id", "entity_type", "properties", "confidence", "model", "status"], left: ["document_id", "locator", "excerpt_hash", "handling", "owning_unit", "created_by", "created_at", "reviewed_by", "reviewed_at", "node_id", "dataset_id", "view_id", "placed_board_id", "placed_item_id", "review_reason"] },
@@ -262,6 +262,8 @@ export interface Answer {
   revision: { revises: string; note: string | null; left_out: string[]; engine: string | null; changed: string[] } | null;
   /** ADR-098 Amendment 16 (proposed): what it read, by name, the first ten and how many more; `null` for a help answer. */
   read_names: { names: { id: string; name: string; type: string }[]; more: number } | null;
+  /** 3.13 (0.7.7 W3): the asker marked it "Wrong?"; drawn on the reader's own answer alone. */
+  marked_wrong: boolean;
 }
 
 /** AS-17's record (`AnswerTrace`), the fields P1 draws. */
@@ -408,15 +410,17 @@ const ADMINISTRATOR = "Ask an administrator to give it to you.";
  * (`require_right`), so the route's 403 `right_required` is the same for any case, one that does not exist included: naming the right
  * reveals nothing of the case. Each page says what was refused, the right by its name (never its code: REQ-058) and who gives it.
  */
-export type RefusedFor = "read" | "ask" | "show" | "save" | "review" | "send";
+export type RefusedFor = "read" | "ask" | "show" | "save" | "review" | "send" | "wrong";
 export const RIGHT_WORDS: Record<RefusedFor, { title: string; toDo: string; nothing: string }> = {
   read: { title: "You cannot read this case's conversation", toDo: "read a case's conversation with the model", nothing: "" },
   ask: { title: "You cannot ask questions in this case", toDo: "ask the model a question", nothing: " Nothing was sent to the model." },
   show: { title: "You cannot change this case's graph", toDo: "put an answer's items on a case's graph", nothing: " Nothing was added." },
   save: { title: "You cannot save views in this case", toDo: "save a view", nothing: " Nothing was saved." },
   review: { title: "You cannot review the model's proposals in this case", toDo: "review the model's proposals", nothing: " Nothing was changed." },
-  // 0.7.6 item 3.10: a send to a dossier, refused by the dossier routes' own right (`record_assessment`, then `investigate`).
+  // 0.7.6 item 3.10: a send to a dossier, refused by the dossier routes' own right (`record_assessment`, then `work_dossiers`).
   send: { title: "You cannot send to a dossier in this case", toDo: "add to a case's dossiers", nothing: " Nothing was sent." },
+  // 0.7.7 W3: "Wrong?" on the reader's own answer, refused by `mark_answer_wrong_route`'s rights (`ask_model`, then `investigate`).
+  wrong: { title: "You cannot mark answers as wrong in this case", toDo: "mark an answer as wrong", nothing: " Nothing was changed." },
 };
 export const needsRightWords = (name: string, refused: RefusedFor): { happened: string; todo: string } => ({
   happened: `You need the right “${name}” to ${RIGHT_WORDS[refused].toDo}.${RIGHT_WORDS[refused].nothing}`,
@@ -570,24 +574,41 @@ export const EXTRACT_FILES = "extract_files";
  * Editor or Author (`GET /v1/investigations`, as the case's page reads the level). `undefined` when either body is not the route's:
  * nothing is offered, and it is said. Words only: the routes refuse a post all the same.
  */
-export function offers(rights: unknown, cases: unknown, caseId: string): { ask: boolean; askNeeds: string[]; review: boolean; show: boolean; save: boolean; revise: boolean; send: boolean } | undefined {
+export function offers(rights: unknown, cases: unknown, caseId: string): { ask: boolean; askNeeds: string[]; review: boolean; show: boolean; revise: boolean; send: boolean; wrong: boolean } | undefined {
   if (!isObject(rights) || !isTexts(rights["rights"])) return undefined;
   if (!Array.isArray(cases) || !(cases as unknown[]).every((row) => isObject(row) && isText(row["id"]) && oneOf(LEVELS)(row["level"]))) return undefined;
-  const held = rights["rights"] as string[];
+  // S1 (0.7.7): a split whole is read as its parts, as the Conduit reads it.
+  const held = withParts(rights["rights"] as string[]);
   const level = (cases as Record<string, unknown>[]).some((row) => row["id"] === caseId && ASKING_LEVELS.includes(row["level"] as string));
   const anyLevel = (cases as Record<string, unknown>[]).some((row) => row["id"] === caseId);
-  // Slice A2 (REQ-044): when the form is not offered, what it needs, the right first (an administrator gives it), then the level.
-  const askNeeds = [...(held.includes(ASK_MODEL) ? [] : [ASK_FORM_WORDS.needsRight(rightName(ASK_MODEL))]), ...(level ? [] : [ASK_FORM_WORDS.needsLevel])];
-  // Slice GA1e, as the routes are: *Show all on graph* adds to the case's graph (`investigate` at Editor or Author, `InvestigationEditorDep`);
-  // *Save as a view* saves a view private to its maker (`investigate`, the Viewer's gate). 0.7.6 P1b: *Revise* is `revise_question_route`'s
-  // (`services/api/app.py`): `ask_model` and `investigate`, at Editor or Author (`InvestigationEditorDep`).
-  // 0.7.6 item 3.10: *Choose for a dossier* is the dossier writes' (`_CHANGE_DOSSIERS` in `services/api/app.py`): `record_assessment` and
-  // `investigate`, at Editor or Author (`InvestigationEditorDep`). Words only: each write asks the route, which decides.
-  return { ask: level && held.includes(ASK_MODEL), askNeeds, review: level && held.includes(EXTRACT_FILES), show: level && held.includes(INVESTIGATE), save: anyLevel && held.includes(INVESTIGATE), revise: level && held.includes(ASK_MODEL) && held.includes(INVESTIGATE), send: level && held.includes(RECORD_ASSESSMENT) && held.includes(INVESTIGATE) };
+  // Slice A2 (REQ-044): when the form is not offered, what it needs, the rights first (an administrator gives them), then the level. S1-P:
+  // the ask (`POST …/questions`) asks `ask_model` and the brief's part (`work_brief`), as the conversation's own read does.
+  const lacking = [...(held.includes(ASK_MODEL) ? [] : [ASK_MODEL]), ...(held.includes(WORK_BRIEF) ? [] : [WORK_BRIEF])];
+  const askNeeds = [...lacking.map((right) => ASK_FORM_WORDS.needsRight(rightName(right))), ...(level ? [] : [ASK_FORM_WORDS.needsLevel])];
+  // Slice GA1e, as the routes are (S1-P: each the part of `investigate` its route asks): *Show all on graph* adds to the case's graph
+  // (`POST …/working-set/add-by-ids`: `work_graph` at Editor or Author, `InvestigationEditorDep`). (*Save as a view* went with R146.)
+  // 0.7.6 P1b: *Revise* is `revise_question_route`'s (`services/api/app.py`): `ask_model` and `work_brief`, at Editor or Author
+  // (`InvestigationEditorDep`). 0.7.6 item 3.10: *Choose for a dossier* is the dossier writes' (`_CHANGE_DOSSIERS` in `services/api/app.py`):
+  // `record_assessment` and `work_dossiers`, at Editor or Author (`InvestigationEditorDep`). Words only: each write asks the route, which decides.
+  // 0.7.7 W3: *Wrong?* is `mark_answer_wrong_route`'s: `ask_model` and the brief's part (`work_brief`; S1-P), at any level on
+  // the case (`InvestigationViewerDep`).
+  const wrong = anyLevel && held.includes(ASK_MODEL) && held.includes(WORK_BRIEF);
+  return {
+    ask: level && lacking.length === 0,
+    askNeeds,
+    review: level && held.includes(EXTRACT_FILES),
+    show: level && held.includes(WORK_GRAPH),
+    revise: level && held.includes(ASK_MODEL) && held.includes(WORK_BRIEF),
+    send: level && held.includes(RECORD_ASSESSMENT) && held.includes(WORK_DOSSIERS),
+    wrong,
+  };
 }
 
-/** The right both of an answer's writes ask (slice GA1e). */
-export const INVESTIGATE = "investigate";
+/** S1-P: the parts of `investigate` an answer's actions ask: *Show all on graph* the graph's, the ask and *Revise* the brief's, a
+ * dossier's writes the dossiers'. */
+export const WORK_GRAPH = "work_graph";
+export const WORK_BRIEF = "work_brief";
+export const WORK_DOSSIERS = "work_dossiers";
 /** The right a dossier's writes ask first (0.7.6 item 3.10; `Right.RECORD_ASSESSMENT`). */
 export const RECORD_ASSESSMENT = "record_assessment";
 
@@ -778,6 +799,22 @@ export function askFields(posted: unknown): { question: string; action: AskActio
  * `engine` (a radio's value; empty is none) and `note`; each field once, and the anti-forgery token checked before. `undefined` for
  * anything else. Whether the answer's id is a plain value is the page's own check (`plain`).
  */
+/** 0.7.7 W3: *Wrong?* or its *Undo* as posted (`askAnswer`'s `wrong` form): exactly `answer_id` and `wrong` (`true` or `false`), each once,
+ * and the anti-forgery token, checked before; `undefined` for anything else. */
+export function wrongFields(posted: unknown): { answerId: string; wrong: boolean } | undefined {
+  if (!isObject(posted)) return undefined;
+  const { answer_id: answerId, wrong, ...rest } = posted;
+  if (wrong === undefined || Object.keys(rest).some((key) => key !== "_csrf")) return undefined;
+  if (typeof answerId !== "string" || (wrong !== "true" && wrong !== "false")) return undefined;
+  return { answerId, wrong: wrong === "true" };
+}
+
+/** 0.7.7 W3: what the page says when a mark may not have been made. */
+export const WRONG_WORDS = {
+  notMarkedTitle: "Your mark may not have been saved",
+  notMarked: "No answer came back from the server, so the answer may or may not be marked as wrong. Look at the case's conversation before you try again.",
+} as const;
+
 export function reviseFields(posted: unknown): { answerId: string; keep: string[]; engine?: string; note: string } | undefined {
   if (!isObject(posted)) return undefined;
   const { action, answer_id: answerId, keep, engine, note, ...rest } = posted;

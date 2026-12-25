@@ -96,6 +96,51 @@ def admin_token(*, issuer: str, admin_user: str, admin_password: str) -> str:
     return str(token_response["access_token"])
 
 
+def _differs(current: dict[str, Any], rendered: dict[str, Any]) -> bool:
+    """Whether a held mapper differs from the rendered one in what was rendered: its kind, or a
+    config key the rendering names. Keys Keycloak adds of its own do not count (INT's note)."""
+    if any(current.get(k) != rendered.get(k) for k in ("protocol", "protocolMapper")):
+        return True
+    held = current.get("config") or {}
+    return any(held.get(k) != v for k, v in (rendered.get("config") or {}).items())
+
+
+def _ensure_mappers(
+    *, issuer: str, realm: str, token: str, existing: dict[str, Any], client: dict[str, Any]
+) -> str:
+    """INT's read of 046 (B2 a): a Keycloak that already holds the realm skips the import, and a
+    client's update does not change its protocol mappers (they have their own endpoints), so an
+    existing client kept the mappers it was made with: the single-valued `org_unit` one among them,
+    which carries a person's first unit only. Each rendered mapper is added where the client lacks
+    it and brought to the rendered one where it differs; a mapper of the client's own is kept.
+    Returns what was done, as the tail of `ensure_client`'s line."""
+    held = {m.get("name"): m for m in existing.get("protocolMappers") or []}
+    base = f"{issuer}/admin/realms/{realm}/clients/{existing['id']}/protocol-mappers/models"
+    changed: list[str] = []
+    for mapper in client.get("protocolMappers") or []:
+        current = held.get(mapper["name"])
+        if current is None:
+            status, body = _call(base, token=token, data=mapper)
+            if status not in (200, 201, 409):
+                raise RealmConfigurationFailed(
+                    f"could not add the {mapper['name']} mapper to {client['clientId']!r}: "
+                    f"{status} {body}"
+                )
+            changed.append(f"{mapper['name']} added")
+        elif _differs(current, mapper):
+            status, body = _call(
+                f"{base}/{current['id']}", token=token,
+                data={**mapper, "id": current["id"]}, method="PUT",
+            )  # fmt: skip
+            if status not in (200, 204):
+                raise RealmConfigurationFailed(
+                    f"could not bring the {mapper['name']} mapper of {client['clientId']!r} up to "
+                    f"date: {status} {body}"
+                )
+            changed.append(f"{mapper['name']} brought up to date")
+    return f"; mappers: {', '.join(changed)}" if changed else ""
+
+
 def ensure_client(*, issuer: str, realm: str, token: str, client: dict[str, Any]) -> str:
     """Create a client unless it exists. Keycloak's 409 for a duplicate is the expected answer on
     a second run, not a failure. An existing client keeps everything it has except the addresses it
@@ -131,19 +176,26 @@ def ensure_client(*, issuer: str, realm: str, token: str, client: dict[str, Any]
         if "secret" in client:
             # A confidential client's secret comes from the env file; keep Keycloak in step with it.
             wanted["secret"] = client["secret"]
+        mappers = _ensure_mappers(
+            issuer=issuer, realm=realm, token=token, existing=existing, client=client
+        )
         if all(existing.get(k) == v for k, v in wanted.items()):
-            return "already registered"
+            return "already registered" + mappers
+        # INT's second read of 046: the body names no protocol mappers. An update naming them
+        # replaces them (measured on Keycloak 26), and `existing` holds the ones read before
+        # `_ensure_mappers` repaired them; named none, Keycloak keeps the client's own.
+        body_out = {k: v for k, v in {**existing, **wanted}.items() if k != "protocolMappers"}
         status, body = _call(
             f"{issuer}/admin/realms/{realm}/clients/{existing['id']}",
             token=token,
-            data={**existing, **wanted},
+            data=body_out,
             method="PUT",
         )
         if status not in (200, 204):
             raise RealmConfigurationFailed(
                 f"could not update client {client['clientId']!r}: {status} {body}"
             )
-        return "already registered; redirect address brought up to date"
+        return "already registered; redirect address brought up to date" + mappers
     status, body = _call(f"{issuer}/admin/realms/{realm}/clients", token=token, data=client)
     if status == 409:
         return "already registered"
@@ -297,9 +349,7 @@ def ensure_realm_look(*, issuer: str, realm: str, token: str, theme: str, displa
 def ensure_user(*, issuer: str, realm: str, token: str, user: dict[str, Any]) -> str:
     """As `ensure_client`, for a subject. The subject is created without a password."""
     username = user["username"]
-    status, found = _call(
-        f"{issuer}/admin/realms/{realm}/users?username={username}&exact=true", token=token
-    )
+    status, found = _call(_users_url(issuer, realm, username), token=token)
     if status == 200 and found:
         wanted = user.get("attributes") or {}
         stored = found[0].get("attributes") or {}
@@ -338,9 +388,7 @@ def withdraw_roles(*, issuer: str, realm: str, token: str, username: str, roles:
     """Removes the named roles from an account's `roles` attribute and nothing else — the one way a
     role leaves a demo account, each use backed by a ruling (`harness.realm.WITHDRAWN_DEMO_ROLES`).
     An absent account or role is not an error: there is nothing to withdraw."""
-    status, found = _call(
-        f"{issuer}/admin/realms/{realm}/users?username={username}&exact=true", token=token
-    )
+    status, found = _call(_users_url(issuer, realm, username), token=token)
     if status != 200 or not found:
         return "not present"
     stored = found[0].get("attributes") or {}
@@ -361,30 +409,153 @@ def withdraw_roles(*, issuer: str, realm: str, token: str, username: str, roles:
     return f"withdrew {', '.join(r for r in held if r in roles)}"
 
 
-def add_roles(*, issuer: str, realm: str, token: str, username: str, roles: list[str]) -> list[str]:
-    """Adds the named roles to an account's `roles` attribute and changes nothing else; returns the
-    ones it added. A role already held is not added again (so a second call adds nothing), and an
-    absent account is refused, since a grant to nobody would be said and not made. 0.7.6 item 8.38
-    (D-135): the one use, a demo pack's single grant to the first administrator."""
-    status, found = _call(
-        f"{issuer}/admin/realms/{realm}/users?username={username}&exact=true", token=token
-    )
-    if status != 200 or not found:
-        raise RealmConfigurationFailed(f"there is no account {username!r} to give roles to")
+class AccountAbsent(RealmConfigurationFailed):
+    """The realm holds no account of that name (INT's read of 046: told apart from a refusal)."""
+
+
+def _users_url(issuer: str, realm: str, username: str) -> str:
+    return f"{issuer}/admin/realms/{realm}/users?username={urllib.parse.quote(username)}&exact=true"
+
+
+def _add_values(
+    *, issuer: str, realm: str, token: str, username: str, attribute: str, values: list[str],
+    what: str,
+) -> list[str]:  # fmt: skip
+    """Adds `values` to one of an account's attributes, after what it holds, and changes nothing
+    else; returns the ones it added. A value already held is not added again (so a second call
+    adds nothing), and an absent account is refused, since a grant to nobody would be said and
+    not made."""
+    status, found = _call(_users_url(issuer, realm, username), token=token)
+    if status != 200:
+        raise RealmConfigurationFailed(f"looking up {username!r} was refused: {status}")
+    if not found:
+        raise AccountAbsent(f"there is no account {username!r} to give {what} to")
     stored = found[0].get("attributes") or {}
-    held = list(stored.get("roles") or [])
-    added = [r for r in roles if r not in held]
+    held = list(stored.get(attribute) or [])
+    added = [v for v in values if v not in held]
     if not added:
         return []
     status, body = _call(
         f"{issuer}/admin/realms/{realm}/users/{found[0]['id']}",
         token=token,
-        data={**found[0], "attributes": {**stored, "roles": [*held, *added]}},
+        data={**found[0], "attributes": {**stored, attribute: [*held, *added]}},
         method="PUT",
     )
     if status not in (200, 204):
-        raise RealmConfigurationFailed(f"could not give roles to {username!r}: {status} {body}")
+        raise RealmConfigurationFailed(f"could not give {what} to {username!r}: {status} {body}")
     return added
+
+
+def add_roles(*, issuer: str, realm: str, token: str, username: str, roles: list[str]) -> list[str]:
+    """Adds the named roles to an account's `roles` attribute and changes nothing else; returns the
+    ones it added. 0.7.6 item 8.38 (D-135): a demo pack's single grant to the first
+    administrator."""
+    return _add_values(
+        issuer=issuer, realm=realm, token=token, username=username, attribute="roles",
+        values=roles, what="roles",
+    )  # fmt: skip
+
+
+def add_units(*, issuer: str, realm: str, token: str, username: str, units: list[str]) -> list[str]:
+    """Adds units to an account's `org_unit` attribute, after its first (R92: a person may be in
+    several), and changes nothing else; returns the ones it added. 046: Public money's unit, given
+    to the demo accounts by that pack's load."""
+    return _add_values(
+        issuer=issuer, realm=realm, token=token, username=username, attribute="org_unit",
+        values=units, what="units",
+    )  # fmt: skip
+
+
+def _user(*, issuer: str, realm: str, token: str, username: str) -> dict[str, Any] | None:
+    status, found = _call(_users_url(issuer, realm, username), token=token)
+    if status != 200:
+        raise RealmConfigurationFailed(f"looking up {username!r} was refused: {status}")
+    return found[0] if found else None
+
+
+def holds_user(*, issuer: str, realm: str, token: str, username: str) -> bool:
+    """Whether the realm holds an account of that name."""
+    return _user(issuer=issuer, realm=realm, token=token, username=username) is not None
+
+
+def delete_user(*, issuer: str, realm: str, token: str, username: str) -> str:
+    """046: an account removed, its password with it; one already gone is not a failure."""
+    found = _user(issuer=issuer, realm=realm, token=token, username=username)
+    if found is None:
+        return "not present"
+    status, body = _call(
+        f"{issuer}/admin/realms/{realm}/users/{found['id']}", token=token, method="DELETE"
+    )
+    if status not in (204, 404):
+        raise RealmConfigurationFailed(f"removing {username!r} was refused: {status} {body}")
+    return "removed"
+
+
+def disable_user(*, issuer: str, realm: str, token: str, username: str) -> str:
+    """046: an account kept and disabled, so it signs in to nothing; its subject, and the work
+    recorded under it, stay. One already gone is not a failure."""
+    found = _user(issuer=issuer, realm=realm, token=token, username=username)
+    if found is None:
+        return "not present"
+    status, body = _call(
+        f"{issuer}/admin/realms/{realm}/users/{found['id']}",
+        token=token,
+        data={**found, "enabled": False},
+        method="PUT",
+    )
+    if status not in (200, 204):
+        raise RealmConfigurationFailed(f"disabling {username!r} was refused: {status} {body}")
+    # INT's read of 046 (should-fix 1): its stored password removed too, so nothing signs in as it.
+    url = f"{issuer}/admin/realms/{realm}/users/{found['id']}/credentials"
+    status, credentials = _call(url, token=token)
+    if status != 200:
+        raise RealmConfigurationFailed(f"reading {username!r}'s credentials was refused: {status}")
+    for credential in credentials or []:
+        status, body = _call(f"{url}/{credential['id']}", token=token, method="DELETE")
+        if status not in (204, 404):
+            raise RealmConfigurationFailed(
+                f"removing {username!r}'s password was refused: {status} {body}"
+            )
+    return "disabled, its password removed"
+
+
+def enable_user(*, issuer: str, realm: str, token: str, username: str) -> str:
+    """INT's second read of 046: an account disabled when its case went is enabled again when its
+    pack is loaded again. An absent account is refused."""
+    found = _user(issuer=issuer, realm=realm, token=token, username=username)
+    if found is None:
+        raise AccountAbsent(f"there is no account {username!r} to enable")
+    if found.get("enabled", True) is True:
+        return "enabled"
+    status, body = _call(
+        f"{issuer}/admin/realms/{realm}/users/{found['id']}",
+        token=token,
+        data={**found, "enabled": True},
+        method="PUT",
+    )
+    if status not in (200, 204):
+        raise RealmConfigurationFailed(f"enabling {username!r} was refused: {status} {body}")
+    return "enabled again"
+
+
+def set_units(*, issuer: str, realm: str, token: str, username: str, units: list[str]) -> str:
+    """INT's read of 046 (B2 b): an account's units set to exactly `units` (not added to: what it
+    held before is replaced), its other attributes kept. An absent account is refused."""
+    found = _user(issuer=issuer, realm=realm, token=token, username=username)
+    if found is None:
+        raise AccountAbsent(f"there is no account {username!r} to set the units of")
+    stored = found.get("attributes") or {}
+    if list(stored.get("org_unit") or []) == units:
+        return "units as they should be"
+    status, body = _call(
+        f"{issuer}/admin/realms/{realm}/users/{found['id']}",
+        token=token,
+        data={**found, "attributes": {**stored, "org_unit": units}},
+        method="PUT",
+    )
+    if status not in (200, 204):
+        raise RealmConfigurationFailed(f"setting {username!r}'s units was refused: {status} {body}")
+    return f"units set to {', '.join(units)}"
 
 
 def user_id(*, issuer: str, realm: str, token: str, username: str) -> str:
@@ -392,9 +563,7 @@ def user_id(*, issuer: str, realm: str, token: str, username: str) -> str:
     case
     grant is written to. Raises, naming the account, when the realm has no such account (a Keycloak
     restart drops accounts created after its first start: `make register-sign-in` restores them)."""
-    status, found = _call(
-        f"{issuer}/admin/realms/{realm}/users?username={username}&exact=true", token=token
-    )
+    status, found = _call(_users_url(issuer, realm, username), token=token)
     if status != 200 or not found:
         raise RealmConfigurationFailed(
             f"{username!r} is not in the realm; run `ospreyflow repair-sign-in` and try again"
@@ -404,9 +573,7 @@ def user_id(*, issuer: str, realm: str, token: str, username: str) -> str:
 
 def set_user_password(*, issuer: str, realm: str, token: str, username: str, password: str) -> None:
     """Sets a non-temporary password on a subject that must already exist."""
-    status, found = _call(
-        f"{issuer}/admin/realms/{realm}/users?username={username}&exact=true", token=token
-    )
+    status, found = _call(_users_url(issuer, realm, username), token=token)
     if status != 200 or not found:
         raise RealmConfigurationFailed(
             f"{username!r} not found in the realm — was it rendered with demo_analyst=True, or "

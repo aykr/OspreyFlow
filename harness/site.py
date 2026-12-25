@@ -145,7 +145,8 @@ def render_caddyfile(config: OspreyConfig, *, doors: bool = True) -> str:
             # origin's port: the proxy listens there for this name too (the compose proxy alone:
             # `doors`, which a cluster, with no alias, does not have). The port is `derive`'s.
             address = f"{address}, {address}:{derived.extra_listener}"
-        lines += ["", f"{address} {{", *given, *handlers, "}"]
+        hsts = _strict_transport(config, name, names)
+        lines += ["", f"{address} {{", *given, *hsts, *handlers, "}"]
     # ADR-114 Amendment 7: the doors this machine alone uses, through the proxy, so the services
     # behind them need no published port — and so no route out (measured: a published port needs
     # a network that reaches the internet).
@@ -166,6 +167,35 @@ def render_caddyfile(config: OspreyConfig, *, doors: bool = True) -> str:
     lines += ["", f"{catch_all} {{", *([NOINDEX] if gate else []), "\trespond /healthz 200",
               "\trespond 404", "}", ""]  # fmt: skip
     return "\n".join(lines)
+
+
+#: Item 0.21 (D-419): Keycloak sends `Strict-Transport-Security: max-age=31536000;
+#: includeSubDomains` on its sign-in page. On Lite that pins a laptop to the identity name for a
+#: year, so a Lite whose own authority is made again (`harness.local_ca`: a restore without its
+#: key, or a reinstall) has a sign-in page the browser refuses with no way past. Caddy holds a
+#: header's removal until the answer is written, so Keycloak's own is taken off (measured against
+#: the pinned Caddy: `test_proxy_tls_caddy.py`).
+UNPIN = "\theader -Strict-Transport-Security"
+
+
+#: ADR-163 step 4 (decision 5; the owner's Q3, answer (a)): the front proxy's own HSTS on Small
+#: and Cluster over HTTPS, a year, no `includeSubDomains`, no `preload`. Deferred (`>`), so Caddy
+#: sets it as the answer is written and it replaces whatever the upstream sent (Keycloak's own,
+#: with `includeSubDomains`) rather than being added beside it (measured against the pinned Caddy:
+#: `test_proxy_tls_caddy.py`). The page service sends none (`apps/pages/server/headers.ts`).
+STRICT_TRANSPORT = '\theader >Strict-Transport-Security "max-age=31536000"'
+
+
+def _strict_transport(config: OspreyConfig, name: str, names: Sites) -> list[str]:
+    """What each HTTPS name's block says of `Strict-Transport-Security`:
+    - Lite: `UNPIN` on its identity name alone (item 0.21), never a value;
+    - Small and Cluster over HTTPS: `STRICT_TRANSPORT` on every name (ADR-163 step 4);
+    - plain HTTP, on any shape: nothing (the redirect and health blocks are not built here)."""
+    if config.profile is Profile.LOCAL_LITE:
+        return [UNPIN] if name == names.identity_host else []
+    if config.profile in (Profile.SMALL, Profile.CLUSTER) and names.scheme == "https":
+        return [STRICT_TRANSPORT]
+    return []
 
 
 #: ADR-114 Amendment 41: every answer of a deployment that asks for the key says so to a crawler.
@@ -542,6 +572,13 @@ def organisation_label(config: OspreyConfig) -> str | None:
     return governance.organisation_provider.label.strip() or None
 
 
+def entra_authority(entra: EntraSignInConfig) -> str:
+    """Entra ID's v2.0 authority for the tenant: what the Glass is told, and the issuer the page
+    service discovers the provider from on the cloud platform (PL7e). The v2.0 endpoints issue v2.0
+    ID tokens whatever the API's `token_version`, so this does not follow it."""
+    return f"https://login.microsoftonline.com/{entra.tenant_id}/v2.0"
+
+
 def render_glass_settings(config: OspreyConfig, *, entra: EntraSignInConfig | None = None) -> str:
     """What the Glass reads at start (`/deployment.json`): where its identity provider is, the
     marking it shows before any case data is on screen, the welcome page's settings and the
@@ -580,7 +617,7 @@ def render_glass_settings(config: OspreyConfig, *, entra: EntraSignInConfig | No
         del settings["identity_provider"], settings["realm"]
         settings["sign_in"] = {
             "kind": "entra",
-            "authority": f"https://login.microsoftonline.com/{entra.tenant_id}/v2.0",
+            "authority": entra_authority(entra),
             "client_id": entra.client_id,
             # `profile` for the names the Glass shows (`preferred_username`, `given_name`).
             "scope": f"openid profile {entra.id_uri}/{entra.scope}",

@@ -53,6 +53,13 @@ def logical_type_name(physical_name: str) -> str:
     return name.split(STORAGE_SEPARATOR, 1)[0]
 
 
+def physical_type_labels(logical_name: str) -> list[str]:
+    """Every stored label a type's filter must match, a link type's or an entity type's: its own,
+    then its aliases' (ET-P, 0.7.7: an entity type proposed in a case is stored under its own
+    label, `<name>__<proposal id>`, an alias of its name, as a proposed link type's links are)."""
+    return physical_edge_labels(logical_name)
+
+
 def physical_edge_labels(logical_name: str) -> list[str]:
     """Every stored label a link type's filter must match: its own, then its aliases'."""
     return [physical_type_name(logical_name)] + [

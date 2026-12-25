@@ -29,6 +29,7 @@ import { closeAll, openPage, recording } from "../kit/page.js";
 import type { Recording } from "../kit/page.js";
 import { checkPage } from "../kit/pageRules.js";
 import { submit } from "../kit/scriptsOff.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 afterEach(closeAll);
 
@@ -103,7 +104,7 @@ describe("Ask beside the graph (R50 B, F)", () => {
   });
 
   it("B8G5: a person without ask_model is offered no question form beside the graph, and told which right it needs", async () => {
-    const page = await openPage(OPEN, { recording: withRights("investigate") });
+    const page = await openPage(OPEN, { recording: withRights(...INVESTIGATE_PARTS) });
     const ask = docOf(page.html).querySelector("#graph-ask");
     expect(ask?.querySelector("textarea")).toBeNull();
     expect(words(ask)).toContain(rightName("ask_model"));

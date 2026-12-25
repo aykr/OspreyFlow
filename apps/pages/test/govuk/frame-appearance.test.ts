@@ -32,9 +32,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../server/app.js";
 import { APPEARANCE_KEPT_MS, APPEARANCE_LOG, appearanceSource, readAppearance } from "../../server/appearance.js";
 import type { FrameSettings, PagesTree } from "../../server/config.js";
-import type { IdentityProvider } from "../../server/identity.js";
+import type { IdentityProvider } from "../../areas/shell/server/identity.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { testClock } from "../support/clock.js";
@@ -46,6 +46,7 @@ import { ADMINISTER_SYSTEM, ANSWERS, LOGO_POLICY, logoFile, themesConduit } from
 import type { Appearance, Canned, Reader, ThemesConduit } from "./adminThemesConduit.js";
 import { loadConfig } from "../../server/config.js";
 import { closedAddress } from "./pageChecks.js";
+import { INVESTIGATE_PARTS } from "../support/rights.js";
 
 const CORE = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 /** GF1's settings, from the environment: what the frame falls back to, and never what it draws while the route answers. */
@@ -91,7 +92,7 @@ function readersInTurn(readers: Reader[]): IdentityProvider {
 }
 
 async function world(options: WorldOptions = {}): Promise<World> {
-  const readers = options.readers ?? [{ token: bearer(), rights: ["investigate"] }];
+  const readers = options.readers ?? [{ token: bearer(), rights: [...INVESTIGATE_PARTS] }];
   const conduit = await themesConduit({
     readers,
     appearance: options.appearance ?? ROUTE,
@@ -188,7 +189,7 @@ describe("the GOV.UK frame from the appearance in force (scenario TH, slice AD4c
 
   it("TH42: access control: two readers of different rights, and one reader before and after a change of rights, are drawn the same frame", async () => {
     const low: Reader = { token: bearer(), rights: [] };
-    const high: Reader = { token: bearer(), rights: ["investigate", "manage_people", ADMINISTER_SYSTEM] };
+    const high: Reader = { token: bearer(), rights: [...INVESTIGATE_PARTS, "manage_people", ADMINISTER_SYSTEM] };
     const w = await world({ readers: [low, high] });
     const a = await signIn(w.app);
     const b = await signIn(w.app);
@@ -196,7 +197,7 @@ describe("the GOV.UK frame from the appearance in force (scenario TH, slice AD4c
     const second = appearanceOf((await getAs(w.app, b.cookie)).text);
     expect(second).toBe(first);
     expect(first).toContain("Test service");
-    low.rights.push("investigate", "manage_people");
+    low.rights.push(...INVESTIGATE_PARTS, "manage_people");
     expect(appearanceOf((await getAs(w.app, a.cookie)).text)).toBe(first);
     // One answer for everyone: the readers' renders asked the Conduit once between them, within the 30 seconds.
     expect(appearanceCalls(w.conduit)).toHaveLength(1);
@@ -361,7 +362,7 @@ describe("the GOV.UK frame from the appearance in force (scenario TH, slice AD4c
   });
 
   it("FR35: the service as it starts on the GOV.UK tree draws the frame from GET /v1/appearance, its own settings the fallback", async () => {
-    const reader: Reader = { token: bearer(), rights: ["investigate"] };
+    const reader: Reader = { token: bearer(), rights: [...INVESTIGATE_PARTS] };
     const conduit = await themesConduit({ readers: [reader], appearance: ROUTE });
     conduits.push(conduit);
     const said: string[] = [];
@@ -392,7 +393,7 @@ describe("the GOV.UK frame from the appearance in force (scenario TH, slice AD4c
   });
 
   it("TH61: the wider list drawn: header links after the places, footer links then the statement links in place of GF1's, then the statement", async () => {
-    const reader: Reader = { token: bearer(), rights: ["investigate"] };
+    const reader: Reader = { token: bearer(), rights: [...INVESTIGATE_PARTS] };
     const w = await world({
       readers: [reader],
       appearance: {

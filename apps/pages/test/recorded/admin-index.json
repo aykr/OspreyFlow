@@ -789,7 +789,7 @@
       ]
     },
     {
-      "request": "GET /v1/admin/connections",
+      "request": "GET /v1/ingest/connections?view=administer",
       "status": 200,
       "body": [
         {
@@ -823,28 +823,6 @@
           "datasets": [
             "ds-suppliers"
           ]
-        }
-      ]
-    },
-    {
-      "request": "GET /v1/admin/dashboards",
-      "status": 200,
-      "body": [
-        {
-          "client_id": "osprey-dashboard-orders",
-          "account_id": "svc-orders-0001",
-          "name": "orders",
-          "clearance": "OFFICIAL",
-          "org_unit": "North unit",
-          "receivable_handling_codes": [
-            "P"
-          ],
-          "last_pulled": "2026-11-28T09:15:00Z",
-          "last_failure": null,
-          "failed_at": null,
-          "cases_pulled": 2,
-          "removal_pending": false,
-          "cases_read": []
         }
       ]
     },
@@ -1444,6 +1422,7 @@
       "body": [
         {
           "recipe_id": "pl-harbour",
+          "dataset_id": "ds-harbour",
           "label": "Harbour nightly",
           "case_id": "case-estuary",
           "cron": "0 6 * * 1-5",
@@ -1653,14 +1632,19 @@
       "body": {
         "rights": [
           "administer_system",
-          "manage_people",
-          "manage_dashboards",
-          "operate_schedules",
-          "manage_ontology",
+          "manage_appearance",
+          "manage_cases",
+          "manage_connections",
+          "manage_datasets",
           "manage_geospatial",
+          "manage_markings",
+          "manage_models",
+          "manage_people",
+          "manage_private_rules",
+          "manage_system",
+          "operate_schedules",
           "read_audit",
-          "read_export_ledger",
-          "manage_models"
+          "read_export_ledger"
         ]
       }
     }

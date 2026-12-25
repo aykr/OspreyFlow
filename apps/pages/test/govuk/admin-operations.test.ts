@@ -19,7 +19,7 @@ import { COUNTS_WITHHELD_REASON, OPERATIONS_WORDS } from "@ospreyflow/glass-shar
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
-import { MemorySessionStore } from "../../server/sessionStore.js";
+import { MemorySessionStore } from "../../areas/shell/server/sessionStore.js";
 import { ADMIN_OPERATIONS_WORDS } from "../../server/views/adminOperationsWords.js";
 import { testClock } from "../support/clock.js";
 import { FRAME_READS } from "../support/frameRead.js";
@@ -255,7 +255,7 @@ describe("Admin › Operations (the govuk tree)", () => {
     expect(calls(w.conduit)).toEqual(["GET /v1/admin/operations/ageing", "GET /v1/admin/operations/runs?days=7", "GET /v1/admin/schedules", "GET /v1/units/display-names?unit=unit-north", "GET /v1/me/rights", ...FRAME_READS]);
     const v = await world();
     expect((await getAs(v, RUNS_OF)).status).toBe(200);
-    expect(calls(v.conduit)).toEqual(["GET /v1/admin/schedules", "GET /v1/admin/schedules/pl-harbour/runs", "GET /v1/me/rights", ...FRAME_READS]);
+    expect(calls(v.conduit)).toEqual(["GET /v1/admin/schedules", "GET /v1/datasets/ds-harbour/ingest/recipes/pl-harbour/runs?via=operations", "GET /v1/me/rights", ...FRAME_READS]);
   });
 
   it("OP11: no form but the window's GET form and the sign-out, no write control, no script; the schedules with their runs links and no owner", async () => {

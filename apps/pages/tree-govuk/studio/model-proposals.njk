@@ -51,7 +51,18 @@
 {% if fm.wrong == "reason" %}<p id="decision-reason-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ pv.problem }}</p>
 {% endif %}<textarea class="govuk-textarea" id="decision-reason" name="reason" rows="3"{% if fm.wrong == "reason" %} aria-describedby="decision-reason-error"{% endif %}>{{ fm.reason }}</textarea>
 </div>
-{% if fm.decision == "accept" %}<div class="govuk-form-group{% if fm.wrong == 'basis' %} govuk-form-group--error{% endif %}">
+{% if fm.decision == "accept" and fm.entity %}<input type="hidden" name="kind" value="entity">
+<div class="govuk-form-group{% if fm.wrong == 'class' %} govuk-form-group--error{% endif %}">
+<fieldset class="govuk-fieldset" aria-describedby="decision-class-hint{% if fm.wrong == 'class' %} decision-class-error{% endif %}">
+<legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ fm.entity.legend }}</legend>
+<div id="decision-class-hint" class="govuk-hint">{{ fm.entity.hint }}</div>
+{% if fm.wrong == "class" %}<p id="decision-class-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ pv.problem }}</p>
+{% endif %}<div class="govuk-radios govuk-radios--small">
+{% for c in fm.entity.classes %}<div class="govuk-radios__item"><input class="govuk-radios__input" id="decision-class-{{ c.value }}" name="pole_class" type="radio" value="{{ c.value }}"{% if c.checked %} checked{% endif %}><label class="govuk-label govuk-radios__label" for="decision-class-{{ c.value }}">{{ c.text }}</label></div>
+{% endfor %}</div>
+</fieldset>
+</div>
+{% elif fm.decision == "accept" %}<div class="govuk-form-group{% if fm.wrong == 'basis' %} govuk-form-group--error{% endif %}">
 <fieldset class="govuk-fieldset"{% if fm.wrong == "basis" %} aria-describedby="decision-basis-error"{% endif %}>
 <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ pw.basisLegend }}</legend>
 {% if fm.wrong == "basis" %}<p id="decision-basis-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ pv.problem }}</p>
